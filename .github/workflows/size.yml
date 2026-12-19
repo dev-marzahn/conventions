@@ -1,0 +1,17 @@
+name: Size
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: size-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  pr-size:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pr-size.yml

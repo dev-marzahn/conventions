@@ -1,0 +1,47 @@
+name: PR size
+
+on:
+  workflow_call:
+    inputs:
+      limit:
+        description: The most changed lines of code a pull request may have without the oversize label
+        type: number
+        default: 1500
+      exclude:
+        description: More globs left out of the count, one per line; a glob without a slash matches in every directory
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  size:
+    name: Count changed lines
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      PR_BASE: ${{ github.event.pull_request.base.sha || format('origin/{0}', github.event.repository.default_branch) }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      LIMIT: ${{ inputs.limit }}
+      OVERSIZE: ${{ contains(github.event.pull_request.labels.*.name, 'oversize') }}
+      EXCLUDE: ${{ inputs.exclude }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PR_HEAD }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .pr-size
+          sparse-checkout: .github/pr-size
+          persist-credentials: false
+      - name: Count the changed lines
+        shell: bash
+        run: |
+          .pr-size/.github/pr-size/count.sh "$PR_BASE" "$PR_HEAD" "$LIMIT" "$OVERSIZE" <<<"$EXCLUDE" |
+            tee -a "$GITHUB_STEP_SUMMARY"

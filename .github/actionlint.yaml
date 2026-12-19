@@ -1,4 +1,4 @@
 paths:
-  .github/workflows/{publish-prerelease,prerelease-version,release}.yml:
+  .github/workflows/{publish-prerelease,prerelease-version,release,pr-size}.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'
