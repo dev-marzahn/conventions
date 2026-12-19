@@ -42,7 +42,7 @@ version `dev`. Published bytecode targets Java 17.
 | --- | --- |
 | Catalog | The build generates it; a release is resolved from a consumer's clean Gradle cache before it ships. |
 | Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied. |
-| Detekt rules | Unit tests in `rules/src/test`, one per rule: each case it flags and each case it must stay silent on. |
+| Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
 | Workflows | `actionlint` on every workflow file, and a run on the pull request's branch. |
 | Renovate preset and drift check | The drift job run against a consumer pinned one and two releases back. |
 
