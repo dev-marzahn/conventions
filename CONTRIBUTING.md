@@ -91,9 +91,43 @@ the tag is the bare version, with no `v`.
    alias or workflow input is a major release: `100.4.2` becomes `101.0.0`.
    A new epoch starts at the next hundred, `200.0.0`.
 2. Tag `main`: `git tag X.Y.Z && git push origin X.Y.Z`.
-3. Write the notes with `git-cliff --latest --strip header` (config in
-   `cliff.toml`) and publish them as the GitHub release for the tag.
-4. JitPack builds the tag on its first request, running `jitpack.yml`:
-   `./gradlew publishToMavenLocal -Pversion=$VERSION`, with no secrets.
-   Open `https://jitpack.io/#dev-marzahn/conventions/X.Y.Z` to start the
-   build and read its log.
+
+The tag push runs the `Release this repo` workflow
+(`.github/workflows/release-this-repo.yml`). It:
+
+1. Asks JitPack to build the tag and waits up to 30 minutes for the build.
+   JitPack runs `jitpack.yml`, `./gradlew publishToMavenLocal
+   -Pversion=$VERSION`, with no secrets.
+2. Checks that JitPack built the tag's commit and that the `catalog`,
+   `plugins`, `rules` and `testing` artifacts resolve at the tag.
+3. Checks that the tag still points at that commit, so it was not moved
+   during the wait, then creates the GitHub release for the tag, titled `X.Y.Z`. Its notes are the git-cliff
+   notes (`cliff.toml`) since the previous stable tag, then a JitPack
+   section: the commit built, links to the JitPack page and build log, and
+   the coordinates that resolve.
+
+A failed or unfinished JitPack build fails the run with a link to the
+build log, and no release is created. Each run's summary shows the title
+and notes it published. To see a release:
+
+| What | Where |
+| --- | --- |
+| The run | The `Release this repo` workflow on the repo's Actions tab |
+| The GitHub release | `https://github.com/dev-marzahn/conventions/releases/tag/X.Y.Z` |
+| The JitPack build | `https://jitpack.io/#dev-marzahn/conventions/X.Y.Z` |
+| The JitPack build log | `https://jitpack.io/com/github/dev-marzahn/conventions/X.Y.Z/build.log` |
+
+To release a tag that is already pushed but has no GitHub release, such as
+one whose run failed, dispatch the workflow with its `tag` input:
+
+```sh
+gh workflow run release-this-repo.yml --repo dev-marzahn/conventions -f tag=X.Y.Z
+```
+
+To see the title and notes without releasing anything, run the dry run
+from a checkout that has the tag. It needs `curl`, `jq` and `npx`, and
+waits for JitPack like the workflow:
+
+```sh
+.github/release-this-repo/release.sh dev-marzahn/conventions X.Y.Z
+```

@@ -1,0 +1,36 @@
+name: Release this repo
+
+on:
+  push:
+    tags: ['[1-9][0-9]+[0-9].[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The existing X.Y.Z tag to release
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-this-repo-${{ inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    name: Release ${{ inputs.tag || github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      SCRIPTS: .github/release-this-repo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Wait for JitPack and publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$SCRIPTS/release.sh" --publish "$GITHUB_REPOSITORY" "$TAG" >>"$GITHUB_STEP_SUMMARY"'

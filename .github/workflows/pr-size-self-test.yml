@@ -1,0 +1,22 @@
+name: PR size self-test
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: The limit to count the branch against, compared with the default branch
+        required: true
+        type: number
+
+permissions: {}
+
+jobs:
+  size:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'pr-size-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pr-size.yml
+    with:
+      limit: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('{0}', inputs.limit) || '1') }}

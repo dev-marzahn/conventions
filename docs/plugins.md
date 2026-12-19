@@ -196,6 +196,13 @@ An app that moves its modules onto these plugins meets these failures, each with
   `kotlin { sourceSets { getByName("jvmSharedMain").dependencies { ... } } }`.
 - **Unit tests run on the JUnit Platform** with `kotlin-test-junit5`, which brings no JUnit 4. JUnit 4 tests run
   once the module declares `junit:junit`: [test tiers](quality.md#test-tiers).
+- **A module's own `kotlin-test-junit` conflicts with `kotlin-test-junit5`**: both provide the capability
+  `org.jetbrains.kotlin:kotlin-test-framework-impl`, so the unit tests' dependencies do not resolve:
+  `Cannot select module because of conflict with org.jetbrains.kotlin:kotlin-test-junit5:<version>`, followed by
+  `Both provide capability 'org.jetbrains.kotlin:kotlin-test-framework-impl:<version>'`. Remove `kotlin-test-junit`
+  from the module's test dependencies, and any `kotlin-test` artifact pinned to a Kotlin version other than the
+  Kotlin plugin's (the catalog's `kotlin`). `kotlin-test-junit5` brings `kotlin.test`. `kotlin-test-junit` was what
+  brought `junit:junit`, so JUnit 4 tests need it declared as in the previous item.
 - **Detekt reports every finding of its default config**, since the plugins run it from `check` and `fastCheck` and
   fail on warnings. Record the existing ones in a baseline ([existing findings](quality.md#existing-findings)), or
   change the settings for every module from the root ([settings and config files](quality.md#settings-and-config-files)).

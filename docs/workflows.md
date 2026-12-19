@@ -1,7 +1,7 @@
 # Reusable workflows
 
-The check, canary, nightly and release workflows: their files and the inputs a consumer passes. Call each one at
-the release tag the consumer pins ([pinning a release](../README.md#pinning-a-release)).
+The check, pull request size, canary, nightly and release workflows: their files and the inputs a consumer passes.
+Call each one at the release tag the consumer pins ([pinning a release](../README.md#pinning-a-release)).
 
 No workflow takes a secret. Each job asks for the least permission it needs, so the caller grants that much to the
 calling job.
@@ -9,6 +9,7 @@ calling job.
 | File | Runs | Caller grants |
 | --- | --- | --- |
 | `gradle-check.yml` | `./gradlew fastCheck` | `contents: read` |
+| `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `release.yml` | Android Lint, then the GitHub release for the pushed tag | `contents: write` |
@@ -37,6 +38,46 @@ jobs:
       contents: read
     uses: dev-marzahn/conventions/.github/workflows/gradle-check.yml@X.Y.Z
 ```
+
+## Pull request size
+
+`pr-size.yml` fails a pull request with more changed lines of code than its limit, unless the pull request has the
+`oversize` label. Its job summary gives the count and lists each counted file, biggest first.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `limit` | `1500` | The most changed lines of code that pass without the label, a whole number |
+| `exclude` | empty | More globs to leave out, one per line, from the repository root; a glob without a `/` matches in every directory |
+
+Call it from a workflow of its own, not from the check: adding or removing the label then reruns only the count.
+It needs the `labeled` and `unlabeled` events, since rerunning a job reuses the event it first ran for.
+
+```yaml
+name: Size
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+concurrency:
+  group: size-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pr-size:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/pr-size.yml@X.Y.Z
+```
+
+A changed line is one added or deleted between the merge base and the head of the pull request. A renamed file counts
+only the lines its rename changed, and a binary file counts none. These are left out, in every directory:
+
+- tests: `test/`, `tests/`, any directory whose name contains `Test` (such as `commonTest/`), `__tests__/`, and files
+  named `*.test.*`, `*_test.*` or `*.spec.*`
+- generated code: `generated/`, and any file the head's `.gitattributes` marks `linguist-generated`
+- lockfiles: `*.lock`, `*.lockfile`, `*.lockb`, `package-lock.json`, `pnpm-lock.yaml`, `go.sum`
+- goldens and snapshots: `golden/`, `goldens/`, `*.golden`, `__snapshots__/`, `snapshots/`, `*.snap`
+
+The `oversize` label is for a mechanical change only, such as a rename, a move or a generated migration, with a line
+in the pull request's description saying why. Anything else is split into pull requests under the limit.
 
 ## Canary and nightly
 
@@ -96,10 +137,10 @@ and since the last stable tag, both through the caller's git-cliff configuration
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `channel` | required | `canary` or `nightly` |
-| `built-version` | empty | Refuse to publish if the computed version no longer matches the build |
+| `built-version` | empty | Refuse to publish if the computed version does not match the build |
 | `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached. Duplicate filenames across directories or artifacts stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
 | `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`. |
-| `app-name` | empty | Ignored. It stays so that a call written for `release-workflows` still runs. |
+| `app-name` | empty | Ignored. It is accepted so that a call written for `release-workflows` runs. |
 
 ## Release
 
@@ -137,24 +178,32 @@ jobs:
 
 A caller of `dev-marzahn/release-workflows` changes only its `uses:` lines, to
 `dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z` and
-`dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z`. Every input it passes is still accepted:
+`dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z`. Every input it passes is accepted here:
 
 | `release-workflows` input | Here | Change |
 | --- | --- | --- |
 | `channel` (required) | `channel` (required) | None |
-| `app-name` (required) | `app-name` (optional) | Ignored: the title no longer names the app. Drop it when convenient. |
+| `app-name` (required) | `app-name` (optional) | Ignored: the title here does not name the app. Drop it when convenient. |
 | `built-version` | `built-version` | None |
 | `assets-artifact` | `assets-artifact` | None |
 | `extra-notes` | `extra-notes` | None |
 
-`prerelease-version.yml` takes no inputs in either repository and still outputs `version`. Two things change for
-the reader, not the caller: the prerelease title, from `Example canary 102.11.0+5 (abc1234)` to `Canary 102.11.0+5`,
-and the stable tag the version counts from, which may now be a bare `X.Y.Z` as well as `vX.Y.Z`.
+`prerelease-version.yml` takes no inputs in either repository, and both output `version`. Two things differ for
+the reader, not the caller: the prerelease title, `Example canary 102.11.0+5 (abc1234)` there and `Canary 102.11.0+5`
+here, and the stable tag the version counts from, which here may be a bare `X.Y.Z` as well as `vX.Y.Z`.
 
 ## Testing a change
 
-The `Workflow tests` workflow runs `actionlint` on every workflow and the scripts' tests in `.github/prerelease/` on
-every pull request that touches `.github/`.
+The `Workflow tests` workflow runs `actionlint` on every workflow and the scripts' tests in `.github/prerelease/`,
+`.github/pr-size/` and `.github/release-this-repo/` on every pull request that touches `.github/`.
+
+`pr-size-self-test.yml` runs `pr-size.yml` on a pull request's branch at a limit of 1, so it fails unless the branch
+changes at most one counted line. It runs when the pull request gets the `pr-size-self-test` label; remove the label
+afterwards. To try another limit, dispatch it on the branch with a `limit` input:
+
+```sh
+gh workflow run pr-size-self-test.yml --repo dev-marzahn/conventions --ref <branch> -f limit=<lines>
+```
 
 `canary-self-test.yml` publishes a real canary of this repository through the workflows on a pull request's
 branch. It runs only when the pull request gets the `canary-self-test` label. It needs a stable tag reachable from
