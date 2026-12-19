@@ -1,0 +1,38 @@
+name: Release gating device failure self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: release-gating-device-failure-${{ github.ref }}
+
+permissions: {}
+
+jobs:
+  nightly:
+    if: github.event.label.name == 'release-gating-device-failure'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/nightly.yml
+    with:
+      working-directory: .github/release-gating/device-fixture
+      heavy-test-task: ':testFailingDebugUnitTest'
+      lint-task: ''
+      device-test-task: ':connectedFailingDebugAndroidTest'
+      device-api-levels: '[26]'
+  release:
+    if: github.event.label.name == 'release-gating-device-failure'
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      working-directory: .github/release-gating/device-fixture
+      heavy-test-task: ':testFailingDebugUnitTest'
+      lint-task: ''
+      device-test-task: ':connectedFailingDebugAndroidTest'
+      device-api-levels: '[26]'
+      nightly-workflow: release-gating-device-failure.yml
+      dry-run: true

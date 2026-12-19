@@ -66,15 +66,17 @@ import sys, yaml
 with open(sys.argv[1]) as workflow:
     jobs = yaml.safe_load(workflow)["jobs"]
 gate, = [s for s in jobs["gate"]["steps"] if s.get("id") == "gate"]
-checkout = jobs["tests"]["steps"][0]
-print(gate["with"]["on-lookup-error"], checkout["uses"].split("@")[0], checkout["with"]["ref"])' \
+checkouts = [jobs[job]["steps"][0] for job in ("tests", "device-tests")]
+print(gate["with"]["on-lookup-error"], *[c["uses"].split("@")[0] + " " + c["with"]["ref"] for c in checkouts],
+      *sorted(jobs.get("publish", {}).get("needs", [])))' \
     "$here/../workflows/$1.yml"
 }
 judged="actions/checkout \${{ needs.gate.outputs.commit }}"
-[ "$(wiring nightly)" = "run-tests $judged" ] ||
-  { echo "FAIL: the nightly gate or its tests checkout is wired wrong: $(wiring nightly)" >&2; failed=1; }
-[ "$(wiring release)" = "fail $judged" ] ||
-  { echo "FAIL: the release gate or its tests checkout is wired wrong: $(wiring release)" >&2; failed=1; }
+[ "$(wiring nightly)" = "run-tests $judged $judged" ] ||
+  { echo "FAIL: the nightly gate or its tests checkouts are wired wrong: $(wiring nightly)" >&2; failed=1; }
+[ "$(wiring release)" = "fail $judged $judged device-tests gate tests" ] ||
+  { echo "FAIL: the release gate, its tests checkouts or what publish waits on are wired wrong: $(wiring release)" >&2
+    failed=1; }
 "$here/gate.sh" push nightly.yml abc1234 >/dev/null 2>&1 && { echo 'FAIL: three arguments pass' >&2; failed=1; }
 "$here/gate.sh" push nightly.yml abc1234 skip >/dev/null 2>&1 && { echo 'FAIL: an unknown lookup choice passes' >&2; failed=1; }
 

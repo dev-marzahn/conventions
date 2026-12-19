@@ -1,0 +1,69 @@
+name: Run the device tests on an emulator
+description: Boots an emulator of one API level from a cached system image and snapshot, then runs the instrumented tests on it
+
+inputs:
+  device-test-task:
+    description: The Gradle task that runs the instrumented tests on the connected emulator
+    required: true
+  api-level:
+    description: The API level of the emulator, as the SDK names it, e.g. 26 or 37.0
+    required: true
+  java-version:
+    description: The JDK the build runs on, Temurin
+    required: true
+  working-directory:
+    description: The directory holding the Gradle build, relative to the repository root
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+    - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+    - name: Let the emulator use KVM
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+          sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - id: image
+      shell: bash
+      env:
+        API_LEVEL: ${{ inputs.api-level }}
+      run: echo "path=$ANDROID_HOME/system-images/android-$API_LEVEL/google_apis/x86_64" >>"$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ${{ steps.image.outputs.path }}
+          ~/.android/avd/*
+          ~/.android/adb*
+        key: emulator-${{ inputs.api-level }}-google_apis-x86_64
+    - name: Create the emulator and its boot snapshot
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+      with:
+        api-level: ${{ inputs.api-level }}
+        target: google_apis
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: false
+        script: echo "Saved the boot snapshot."
+    - name: Run the device tests
+      uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+      env:
+        DEVICE_TEST_TASK: ${{ inputs.device-test-task }}
+      with:
+        api-level: ${{ inputs.api-level }}
+        target: google_apis
+        arch: x86_64
+        force-avd-creation: false
+        emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        disable-animations: true
+        working-directory: ${{ inputs.working-directory }}
+        script: ./gradlew "$DEVICE_TEST_TASK" --continue

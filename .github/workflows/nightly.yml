@@ -11,6 +11,14 @@ on:
         description: The Gradle task that runs Android Lint; empty runs no Lint
         type: string
         default: lint
+      device-test-task:
+        description: The Gradle task that runs the instrumented tests on an emulator, e.g. connectedDebugAndroidTest; empty starts no emulator
+        type: string
+        default: ''
+      device-api-levels:
+        description: The emulators' API levels as a JSON list, e.g. [26, "37.0"] for the minSdk and the compileSdk; needed with device-test-task
+        type: string
+        default: ''
       java-version:
         description: The JDK the build runs on, Temurin
         type: string
@@ -76,5 +84,36 @@ jobs:
         with:
           heavy-test-task: ${{ inputs.heavy-test-task }}
           lint-task: ${{ inputs.lint-task }}
+          java-version: ${{ inputs.java-version }}
+          working-directory: ${{ inputs.working-directory }}
+
+  device-tests:
+    name: Run the device tests on API ${{ matrix.api-level }}
+    needs: gate
+    if: needs.gate.outputs.run-tests == 'true' && inputs.device-test-task != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: ${{ fromJSON(inputs.device-api-levels) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: .github/release-gating
+          persist-credentials: false
+      - uses: ./.release-gating/.github/release-gating/device-tests
+        with:
+          device-test-task: ${{ inputs.device-test-task }}
+          api-level: ${{ matrix.api-level }}
           java-version: ${{ inputs.java-version }}
           working-directory: ${{ inputs.working-directory }}

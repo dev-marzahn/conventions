@@ -30,3 +30,29 @@ jobs:
       lint-task: ':rules:detekt'
       nightly-workflow: release-gating-self-test.yml
       dry-run: true
+  device-nightly:
+    if: github.event.label.name == 'release-gating-self-test'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/nightly.yml
+    with:
+      working-directory: .github/release-gating/device-fixture
+      heavy-test-task: ':testPassingDebugUnitTest'
+      lint-task: ''
+      device-test-task: ':connectedPassingDebugAndroidTest'
+      device-api-levels: '[26, "37.0"]'
+  device-release:
+    if: github.event.label.name == 'release-gating-self-test'
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      working-directory: .github/release-gating/device-fixture
+      heavy-test-task: ':testPassingDebugUnitTest'
+      lint-task: ''
+      device-test-task: ':connectedPassingDebugAndroidTest'
+      device-api-levels: '[26, "37.0"]'
+      nightly-workflow: release-gating-self-test.yml
+      dry-run: true
