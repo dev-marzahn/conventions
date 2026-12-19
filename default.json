@@ -1,0 +1,38 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Keeps a consumer on the latest conventions release: the catalog, plugins, rules, workflow refs and the Gradle wrapper move together in one pull request.",
+  "customDatasources": {
+    "conventions-gradle": {
+      "defaultRegistryUrlTemplate": "https://cdn.jsdelivr.net/gh/dev-marzahn/conventions@latest/gradle-version.txt",
+      "format": "plain"
+    }
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["gradle-wrapper"],
+      "overrideDatasource": "custom.conventions-gradle",
+      "groupName": "conventions",
+      "separateMajorMinor": false
+    },
+    {
+      "matchManagers": ["gradle"],
+      "matchPackageNames": ["com.github.dev-marzahn.conventions:**"],
+      "enabled": false
+    },
+    {
+      "matchDepNames": ["dev-marzahn/conventions"],
+      "groupName": "conventions",
+      "separateMajorMinor": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)[^/]*\\.gradle\\.kts$/", "/(^|/)[^/]*\\.versions\\.toml$/"],
+      "matchStrings": ["['\"]com\\.github\\.dev-marzahn\\.conventions:[a-z-]+:(?<currentValue>\\d+\\.\\d+\\.\\d+)['\"]"],
+      "depNameTemplate": "dev-marzahn/conventions",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver"
+    }
+  ]
+}

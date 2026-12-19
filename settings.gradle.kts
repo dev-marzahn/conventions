@@ -5,4 +5,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "conventions"
-include("catalog", "plugins", "rules")
+include("catalog", "plugins", "rules", "keeping-up")
