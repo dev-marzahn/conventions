@@ -19,9 +19,11 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaCompoundVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.session.analyze
+import org.jetbrains.kotlin.analysis.api.symbols.KaBackingFieldSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.markers.KaNamedSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.builtins.jvm.JavaToKotlinClassMap
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -34,7 +36,6 @@ import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtImportDirective
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtOperationReferenceExpression
-import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtReferenceExpression
 import org.jetbrains.kotlin.psi.KtSuperTypeCallEntry
 import org.jetbrains.kotlin.psi.KtUnaryExpression
@@ -45,7 +46,9 @@ class ConventionsRuleSetProvider : RuleSetProvider {
     override fun instance() = RuleSet(ruleSetId, listOf(::NewApi))
 }
 
-class NewApi(config: Config) : Rule(config, "Platform members newer than minSdk."), RequiresAnalysisApi {
+class NewApi(config: Config) :
+    Rule(config, "Platform members, and members annotated @RequiresApi, newer than minSdk."),
+    RequiresAnalysisApi {
     private val minSdk: Int by config(0)
     private val apiDatabase: String by config("")
     private val database by lazy { ApiDatabase.load(apiDatabase) }
@@ -82,17 +85,47 @@ class NewApi(config: Config) : Rule(config, "Platform members newer than minSdk.
     }
 
     private fun checkMember(session: KaSession, expression: KtElement, member: KaCallableSymbol) {
-        val owner = member.jvmOwner() ?: return
-        if (owner !in database || owner == "android/os/Build\$VERSION_CODES") return
-        val signature = session.signature(member)
-        val since = database.since(owner, signature)
-        if (since != null && since > minSdk && since > VersionGuards(session, expression).level()) {
-            report(Finding(Entity.from(expression), "$owner.$signature requires API ${since.level()} (minSdk $minSdk)"))
+        val requirements = listOfNotNull(
+            platformRequirement(session, member),
+            declaredRequirement(session, expression, member),
+        ).filter { it.api > minSdk }
+        if (requirements.isEmpty()) return
+        val guarded = VersionGuards(session, expression).level()
+        for (requirement in requirements.filter { it.api > guarded }) {
+            report(Finding(Entity.from(expression), requirement.message(minSdk)))
         }
     }
+
+    private fun platformRequirement(session: KaSession, member: KaCallableSymbol): Requirement? {
+        val owner = member.jvmOwner()?.takeIf { it in database && it != "android/os/Build\$VERSION_CODES" }
+            ?: return null
+        val signature = session.signature(member)
+        return database.since(owner, signature)?.let { Requirement("$owner.$signature", it) }
+    }
+
+    private fun declaredRequirement(session: KaSession, expression: KtElement, member: KaCallableSymbol): Requirement? =
+        with(session) {
+            val name = calleeName(member) ?: return null
+            declaredApi(member, accessAt(expression), REQUIRING_ANNOTATIONS)?.let { Requirement(name, it.toDouble()) }
+        }
 }
 
-private fun Double.level() = if (this % 1.0 == 0.0) toInt().toString() else toString()
+private data class Requirement(val member: String, val api: Double) {
+    fun message(minSdk: Int) = "$member requires API ${api.level()} (minSdk $minSdk)"
+}
+
+private fun Double.level(): String = if (this % 1.0 == 0.0) toInt().toString() else toString()
+
+private fun KaSession.calleeName(member: KaCallableSymbol): String? = when (member) {
+    is KaConstructorSymbol -> className(member)?.let { "$it.<init>" }
+    is KaBackingFieldSymbol -> calleeName(member.owningProperty)
+    is KaNamedSymbol -> member.callableId?.asSingleFqName()?.asString() ?: member.name.asString()
+    else -> null
+}
+
+private fun KaSession.className(constructor: KaConstructorSymbol): String? =
+    constructor.containingClassId?.asSingleFqName()?.asString()
+        ?: (constructor.containingDeclaration as? KaNamedSymbol)?.name?.asString()
 
 private fun KaCallableSymbol.jvmOwner(): String? {
     val owner = (if (this is KaConstructorSymbol) containingClassId else callableId?.classId) ?: return null
@@ -140,17 +173,11 @@ private fun KaSession.accessors(
     reference: KtNameReferenceExpression,
     property: KaSyntheticJavaPropertySymbol,
 ): List<KaCallableSymbol> {
-    val lhs = (reference.parent as? KtQualifiedExpression)?.takeIf { it.selectorExpression == reference } ?: reference
-    val parent = lhs.parent
-    val getter = property.javaGetterSymbol
-    val setter = property.javaSetterSymbol ?: return listOf(getter)
-    return when {
-        parent is KtBinaryExpression && parent.left == lhs && parent.operationToken == KtTokens.EQ -> listOf(setter)
-        parent is KtBinaryExpression && parent.left == lhs &&
-            parent.resolveCall() is KaCompoundVariableAccessCall -> listOf(getter, setter)
-        parent is KtUnaryExpression && parent.resolveCall() is KaCompoundVariableAccessCall -> listOf(getter, setter)
-        else -> listOf(getter)
-    }
+    val access = access(reference)
+    return listOfNotNull(
+        property.javaGetterSymbol.takeIf { access.reads },
+        property.javaSetterSymbol?.takeIf { access.writes },
+    )
 }
 
 private fun KaSession.signature(member: KaCallableSymbol): String {

@@ -8,6 +8,8 @@ import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPropertyAccessor
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtThrowExpression
 import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
@@ -61,17 +63,15 @@ internal class VersionGuards(private val session: KaSession, private val target:
         .reduceOrNull(Bounds::or) ?: Bounds.UNKNOWN
 
     private fun requiredApi(declaration: KtDeclaration): Int = with(session) {
-        if (declaration.annotationEntries.isEmpty()) return 0
-        declaration.symbol.annotations
-            .filter { it.classId?.asFqNameString() in REQUIRES_API }
-            .flatMap { it.arguments }
-            .maxOfOrNull { it.expression.intValue() ?: 0 } ?: 0
-    }
-
-    private companion object {
-        val REQUIRES_API = setOf("androidx.annotation.RequiresApi", "android.annotation.TargetApi")
+        when (declaration) {
+            is KtPropertyAccessor -> memberApi(declaration.property.symbol, declaration.access, GUARDING_ANNOTATIONS)
+            is KtProperty -> memberApi(declaration.symbol, Access.INITIALIZE, GUARDING_ANNOTATIONS)
+            else -> declaration.takeIf { it.annotationEntries.isNotEmpty() }?.symbol?.annotatedApi(GUARDING_ANNOTATIONS)
+        } ?: 0
     }
 }
+
+private val KtPropertyAccessor.access get() = if (isGetter) Access.READ else Access.WRITE
 
 private fun KtExpression?.exits() = when (this) {
     is KtReturnExpression, is KtThrowExpression -> true

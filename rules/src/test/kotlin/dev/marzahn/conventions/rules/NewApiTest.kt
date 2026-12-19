@@ -31,10 +31,20 @@ class NewApiTest(private val source: String, private val expected: String?) {
                 val inverted = SDK_INT >= 33
                     get() = !field
                 val block: Boolean get() { return SDK_INT >= 33 }
+                @RequiresApi(33) fun share() = Unit
+                @RequiresApi(26) fun legacy() = Unit
+                class Camera { @RequiresApi(33) constructor(id: String); constructor() }
+                @RequiresApi(33) val flash = true
+                @get:RequiresApi(33) val zoom get() = 2
+                var mode = 0
+                    @RequiresApi(33) set
+                @RequiresApi(33) class Lens { fun focus() = Unit; companion object { fun open() = Lens() } }
                 $source
             """.trimIndent(),
             """
                 package androidx.annotation
+                import kotlin.annotation.AnnotationTarget.*
+                @Target(ANNOTATION_CLASS, CLASS, FUNCTION, PROPERTY_GETTER, PROPERTY_SETTER, CONSTRUCTOR, FIELD, FILE)
                 annotation class RequiresApi(val value: Int = 1, val api: Int = 1)
                 annotation class ChecksSdkIntAtLeast(val api: Int = -1, val parameter: Int = -1)
             """.trimIndent(),
@@ -78,9 +88,65 @@ class NewApiTest(private val source: String, private val expected: String?) {
             arrayOf("@RequiresApi(31) class P : Device(\"x\")", null),
         )
 
+        private val unguardedRequiresApi = listOf(
+            arrayOf("fun f() = share()", "share requires API 33"),
+            arrayOf("val f = ::share", "share requires API 33"),
+            arrayOf("fun f() = Camera(\"x\")", "Camera.<init> requires API 33"),
+            arrayOf("fun f() = Lens()", "Lens.<init> requires API 33"),
+            arrayOf("fun f() = flash", "flash requires API 33"),
+            arrayOf("fun f() = zoom", "zoom requires API 33"),
+            arrayOf("fun f() { mode = 1 }", "mode requires API 33"),
+            arrayOf("fun f() { mode += 1 }", "mode requires API 33"),
+            arrayOf("fun f(l: Lens) = l.focus()", "Lens.focus requires API 33"),
+            arrayOf("fun f() = Lens.open()", "Lens.Companion.open requires API 33"),
+            arrayOf(
+                """
+                |fun f() {
+                |    @RequiresApi(33) fun g() = Unit
+                |    g()
+                |}
+                """.trimMargin(),
+                "g requires API 33",
+            ),
+            arrayOf("fun f() { @RequiresApi(33) class Local; Local() }", "Local.<init> requires API 33"),
+            arrayOf("fun f() { if (SDK_INT >= 32) share() }", "share requires API 33"),
+        )
+
+        private val guardedRequiresApi = listOf(
+            arrayOf("fun f() = Camera()", null),
+            arrayOf("fun f() = legacy()", null),
+            arrayOf("fun f() = mode", null),
+            arrayOf("fun f() { if (SDK_INT >= 33) share() }", null),
+            arrayOf("fun f() { if (SDK_INT >= TIRAMISU) share() }", null),
+            arrayOf("fun f() { if ((SDK_INT) >= 33) share() }", null),
+            arrayOf("fun f() { if (32 >= SDK_INT) Unit else share() }", null),
+            arrayOf("fun f() { if (SDK_INT == 33) share() }", null),
+            arrayOf("fun f() { if (SDK_INT != 33) return; share() }", null),
+            arrayOf("fun f() { val ok = SDK_INT > 32; if (ok) share() }", null),
+            arrayOf("fun f() { if (SDK_INT < 33) Unit else Camera(\"x\") }", null),
+            arrayOf("fun f() { if (SDK_INT < 33) return; flash }", null),
+            arrayOf("fun f() { if (SDK_INT < 33) throw Error(); mode = 1 }", null),
+            arrayOf("fun f() = SDK_INT >= 33 && zoom > 0", null),
+            arrayOf("fun f() = SDK_INT < 33 || zoom > 0", null),
+            arrayOf("fun f(l: Lens) { when { SDK_INT >= 33 -> l.focus(); else -> Unit } }", null),
+            arrayOf("fun f() { when { SDK_INT < 33 -> Unit; else -> share() } }", null),
+            arrayOf("fun f(x: Boolean) { when { x -> Unit; SDK_INT >= 33 -> share() } }", null),
+            arrayOf("fun f() { if (modern) Lens.open() }", null),
+            arrayOf("fun f() { if (block) share() }", null),
+            arrayOf("fun f() { if (supported()) share() }", null),
+            arrayOf("fun f() { if (atLeast(33)) share() }", null),
+            arrayOf("fun f() { if (atLeast(flag = true, n = 33)) share() }", null),
+            arrayOf("@RequiresApi(33) fun f() = share()", null),
+            arrayOf("@RequiresApi(api = 33) fun f() = share()", null),
+            arrayOf("@TargetApi(33) fun f() = Lens()", null),
+            arrayOf("@TargetApi(TIRAMISU) class Screen { fun f() = share() }", null),
+            arrayOf("@get:RequiresApi(33) val p: Unit get() = share()", null),
+            arrayOf("@RequiresApi(33) val p = share()", null),
+        )
+
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun cases() = operators + mappedTypesAndConstructors + listOf(
+        fun cases() = operators + mappedTypesAndConstructors + unguardedRequiresApi + guardedRequiresApi + listOf(
             arrayOf("fun f(d: Device) = d.start()", START),
             arrayOf("fun f(d: Device) = d.pause()", "android/os/Stoppable.pause()V requires API 34"),
             arrayOf("fun f() { val d = Device(); d.start() }", START),
