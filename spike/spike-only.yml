@@ -1,0 +1,11 @@
+gloriana:
+  HardcodedUiText:
+    active: false
+  NewApiByImports:
+    active: true
+    minSdk: 26
+    apiDatabase: '/Users/lmarzahn/Library/Android/sdk/platforms/android-37.0/data/api-versions.xml'
+  NewApiResolved:
+    active: true
+    minSdk: 26
+    apiDatabase: '/Users/lmarzahn/Library/Android/sdk/platforms/android-37.0/data/api-versions.xml'

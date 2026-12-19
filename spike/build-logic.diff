@@ -1,0 +1,37 @@
+diff --git a/build-logic/src/main/kotlin/gloriana.detekt-core.gradle.kts b/build-logic/src/main/kotlin/gloriana.detekt-core.gradle.kts
+index 7d9ef5bb3..e3d4ddd6e 100644
+--- a/build-logic/src/main/kotlin/gloriana.detekt-core.gradle.kts
++++ b/build-logic/src/main/kotlin/gloriana.detekt-core.gradle.kts
+@@ -8,6 +8,10 @@ detekt {
+   config.setFrom(isolated.rootProject.projectDirectory.file("config/detekt/detekt.yml"))
+   source.setFrom(layout.projectDirectory.dir("src"))
+   basePath.unsetConvention()
++  providers.gradleProperty("spikeDetektOnly").orNull?.let {
++    buildUponDefaultConfig = false
++    config.setFrom(isolated.rootProject.projectDirectory.file("config/detekt/spike-only.yml"))
++  }
+ }
+ 
+ dependencies {
+diff --git a/build-logic/src/main/kotlin/gloriana.kmp-library.gradle.kts b/build-logic/src/main/kotlin/gloriana.kmp-library.gradle.kts
+index daeeed269..2b75ffae2 100644
+--- a/build-logic/src/main/kotlin/gloriana.kmp-library.gradle.kts
++++ b/build-logic/src/main/kotlin/gloriana.kmp-library.gradle.kts
+@@ -11,6 +11,7 @@ private val sdk = androidSdk
+ 
+ lint {
+   failOnWarningsInShippedCode()
++  providers.gradleProperty("spikeLintCheckOnly").orNull?.let { checkOnly += it.split(",") }
+ }
+ 
+ tasks.named { it.startsWith("lint") && "Jvm" in it }.configureEach {
+@@ -37,6 +38,9 @@ kotlin {
+   android {
+     compileSdk = sdk.compile
+     minSdk = sdk.min
++    lint {
++      providers.gradleProperty("spikeAndroidLintCheckOnly").orNull?.let { checkOnly += it.split(",") }
++    }
+     if (project.file("src/androidDeviceTest").exists()) {
+       withDeviceTest {
+         instrumentationRunner = ANDROID_TEST_RUNNER
