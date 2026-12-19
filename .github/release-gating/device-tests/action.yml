@@ -1,5 +1,5 @@
 name: Run the device tests on an emulator
-description: Boots an emulator of one API level from a cached system image and snapshot, then runs the instrumented tests on it
+description: Cold-boots an emulator from a cached system image and runs the instrumented tests on it
 
 inputs:
   device-test-task:
@@ -30,30 +30,13 @@ runs:
           sudo tee /etc/udev/rules.d/99-kvm4all.rules
         sudo udevadm control --reload-rules
         sudo udevadm trigger --name-match=kvm
-    - id: image
+    - id: sdk
       shell: bash
-      env:
-        API_LEVEL: ${{ inputs.api-level }}
-      run: echo "path=$ANDROID_HOME/system-images/android-$API_LEVEL/google_apis/x86_64" >>"$GITHUB_OUTPUT"
-    - id: cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      run: echo "home=$ANDROID_HOME" >>"$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        path: |
-          ${{ steps.image.outputs.path }}
-          ~/.android/avd/*
-          ~/.android/adb*
-        key: emulator-${{ inputs.api-level }}-google_apis-x86_64
-    - name: Create the emulator and its boot snapshot
-      if: steps.cache.outputs.cache-hit != 'true'
-      uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-      with:
-        api-level: ${{ inputs.api-level }}
-        target: google_apis
-        arch: x86_64
-        force-avd-creation: false
-        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-        disable-animations: false
-        script: echo "Saved the boot snapshot."
+        path: ${{ steps.sdk.outputs.home }}/system-images/android-${{ inputs.api-level }}/google_apis/x86_64
+        key: system-image-${{ inputs.api-level }}-google_apis-x86_64
     - name: Run the device tests
       uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
       env:
@@ -62,8 +45,6 @@ runs:
         api-level: ${{ inputs.api-level }}
         target: google_apis
         arch: x86_64
-        force-avd-creation: false
-        emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-        disable-animations: true
+        emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
         working-directory: ${{ inputs.working-directory }}
         script: ./gradlew "$DEVICE_TEST_TASK" --continue
