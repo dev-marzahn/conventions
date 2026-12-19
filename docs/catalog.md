@@ -1,3 +1,98 @@
 # Version catalog
 
-What the catalog holds, its aliases, the Gradle version consumers' wrappers use, and how to upgrade them.
+The catalog, `com.github.dev-marzahn.conventions:catalog`, holds the versions the apps share: Kotlin, AGP,
+Compose Multiplatform, detekt, the libraries more than one app uses, and the Gradle version every consumer's
+wrapper runs. An app's own libraries stay in the app.
+
+## Importing it
+
+In the consumer's `settings.gradle.kts`, at the tag it pins ([pinning a release](../CONTRIBUTING.md#pinning-a-release)),
+which the [Renovate preset](keeping-up.md#the-renovate-preset) bumps:
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.dev-marzahn.conventions") }
+        }
+    }
+    versionCatalogs {
+        create("conventions") {
+            from("com.github.dev-marzahn.conventions:catalog:X.Y.Z")
+        }
+    }
+}
+```
+
+The plugin aliases resolve from `pluginManagement { repositories { ... } }`: `google()` for the AGP plugins,
+`android-application` and `android-kotlin-multiplatform-library`, and `gradlePluginPortal()` for every other.
+
+## Using the aliases
+
+Each alias's dashes become dots in its accessor: `ktor-client-core` is `conventions.ktor.client.core`, the plugin
+`kotlin-jvm` is `conventions.plugins.kotlin.jvm`, the version `kotlin` is `conventions.versions.kotlin`.
+
+```kotlin
+plugins {
+    alias(conventions.plugins.kotlin.jvm)
+}
+
+dependencies {
+    implementation(conventions.ktor.client.core)
+    testImplementation(platform(conventions.junit.bom))
+    testRuntimeOnly(conventions.junit.platform.launcher)
+}
+```
+
+`junit-platform-launcher` has no version of its own: the JUnit BOM gives it one, so add
+`platform(conventions.junit.bom)` wherever the launcher is used.
+
+The libraries, plugins and versions are in [conventions.versions.toml](../catalog/conventions.versions.toml).
+The published catalog adds three entries that are not in that file:
+
+| Entry | Accessor | Source |
+| --- | --- | --- |
+| Version `gradle` | `conventions.versions.gradle` | [gradle-version.txt](../gradle-version.txt) |
+| Version `detekt` | `conventions.versions.detekt` | The detekt this repo builds the rules with, in `gradle/libs.versions.toml` |
+| Plugin `detekt` | `conventions.plugins.detekt` | The same, plugin `dev.detekt` |
+
+## Adding the app's own entries
+
+Gradle imports the app's `gradle/libs.versions.toml` as `libs` beside `conventions`, with no code in
+`settings.gradle.kts`. A `version.ref` there reaches only `libs`'s own versions.
+
+An entry that must follow a shared version goes into the `conventions` block instead, after `from(...)`, where
+`versionRef` reaches the catalog's versions:
+
+```kotlin
+create("conventions") {
+    from("com.github.dev-marzahn.conventions:catalog:X.Y.Z")
+    library("kotlin-reflect", "org.jetbrains.kotlin", "kotlin-reflect").versionRef("kotlin")
+}
+```
+
+## The Gradle version
+
+The version `gradle` is the Gradle release every consumer's wrapper runs. The consumer's root `build.gradle.kts`
+hands it to the wrapper task:
+
+```kotlin
+tasks.wrapper {
+    gradleVersion = conventions.versions.gradle.get()
+}
+```
+
+`./gradlew wrapper` then writes it to `gradle/wrapper/gradle-wrapper.properties`; a second `./gradlew wrapper`,
+running on that Gradle, updates the wrapper's scripts and jar. The
+[Renovate preset](keeping-up.md#the-renovate-preset) moves the wrapper in the bump pull request a release brings.
+
+## Changing the catalog
+
+- Libraries, plugins and their versions: `catalog/conventions.versions.toml`.
+- The Gradle version: `gradle-version.txt`, one version on one line.
+- detekt: `gradle/libs.versions.toml`, so the catalog's detekt is always the one the rules are built against.
+
+A version-less library needs the alias of the BOM that manages it in `platformAliases` in
+`catalog/consumer/build.gradle.kts`, or the catalog's check fails naming it.

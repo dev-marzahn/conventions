@@ -20,8 +20,9 @@ or DNS record, and JitPack builds any tag without a token. It is set in
 `gradle.properties`; changing it breaks every consumer, so it needs a major
 release.
 
-The repo builds itself with the catalog in `gradle/libs.versions.toml`. That
-file is the repo's own build, not the published catalog.
+The repo builds itself with the catalog in `gradle/libs.versions.toml`. Of
+that file, only the detekt version and plugin reach the published catalog
+([changing the catalog](docs/catalog.md#changing-the-catalog)).
 
 ## Building and checking
 
@@ -40,7 +41,7 @@ version `dev`. Published bytecode targets Java 17.
 
 | Part | How it is tested |
 | --- | --- |
-| Catalog | The build generates it; a release is resolved from a consumer's clean Gradle cache before it ships. |
+| Catalog | `./gradlew :catalog:check` publishes the catalog to Maven local, imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. |
 | Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied. |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
 | Workflows | `actionlint` on every workflow file, and a run on the pull request's branch. |
@@ -88,25 +89,10 @@ the tag is the bare version, with no `v`.
 A consumer names one tag everywhere it uses this repo, and the Renovate
 preset bumps them together.
 
-In `settings.gradle.kts`:
-
-```kotlin
-dependencyResolutionManagement {
-    repositories {
-        mavenCentral()
-        maven("https://jitpack.io")
-    }
-    versionCatalogs {
-        create("conventions") {
-            from("com.github.dev-marzahn.conventions:catalog:X.Y.Z")
-        }
-    }
-}
-```
-
-The plugins and the rules use the same tag; their docs show where it goes.
-Workflows are called at the tag:
-`uses: dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z`.
+- The catalog: [importing it](docs/catalog.md#importing-it).
+- The rules: [turning the rules on](docs/rules.md#turning-the-rules-on).
+- The workflows, called at the tag:
+  `uses: dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z`.
 
 To try a change before it is tagged, run the check above and point a
 consumer at `mavenLocal()` with version `dev`.
