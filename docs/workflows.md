@@ -1,11 +1,7 @@
 # Reusable workflows
 
 The check, canary, nightly and release workflows: their files and the inputs a consumer passes. Call each one at
-the release tag the consumer pins, the same tag as its catalog and plugins:
-
-```yaml
-uses: dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z
-```
+the release tag the consumer pins ([pinning a release](../README.md#pinning-a-release)).
 
 No workflow takes a secret. Each job asks for the least permission it needs, so the caller grants that much to the
 calling job.
@@ -157,7 +153,7 @@ and the stable tag the version counts from, which may now be a bare `X.Y.Z` as w
 
 ## Testing a change
 
-The `Workflow tests` job runs `actionlint` on every workflow and the scripts' tests in `.github/prerelease/` on
+The `Workflow tests` workflow runs `actionlint` on every workflow and the scripts' tests in `.github/prerelease/` on
 every pull request that touches `.github/`.
 
 `canary-self-test.yml` publishes a real canary of this repository through the workflows on a pull request's

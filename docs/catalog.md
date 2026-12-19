@@ -6,7 +6,7 @@ wrapper runs. An app's own libraries stay in the app.
 
 ## Importing it
 
-In the consumer's `settings.gradle.kts`, at the tag it pins ([pinning a release](../CONTRIBUTING.md#pinning-a-release)),
+In the consumer's `settings.gradle.kts`, at the tag it pins ([pinning a release](../README.md#pinning-a-release)),
 which the [Renovate preset](keeping-up.md#the-renovate-preset) bumps:
 
 ```kotlin

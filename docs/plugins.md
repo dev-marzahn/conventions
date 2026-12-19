@@ -13,7 +13,7 @@ The detekt, test-tier and Android Lint plugins they apply are in [quality.md](qu
 
 Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`. JitPack serves no plugin markers,
 so the consumer's `settings.gradle.kts` maps the `conventions` ids to that artifact, at the tag it pins
-([pinning a release](../CONTRIBUTING.md#pinning-a-release)):
+([pinning a release](../README.md#pinning-a-release)):
 
 ```kotlin
 pluginManagement {

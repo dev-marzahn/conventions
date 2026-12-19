@@ -1,20 +1,21 @@
 # Contributing
 
-This repo is the one source for how the apps build, check and release. Every
-consumer pins one release of it; nothing is copied into a consumer by hand.
+How to build, test and release this repo. What it publishes and how a
+consumer pins it is in the [README](README.md).
 
 ## Layout
 
-| Part | Where | Published as | Details |
-| --- | --- | --- | --- |
-| Version catalog and the Gradle version | `catalog/` | `com.github.dev-marzahn.conventions:catalog` | [docs/catalog.md](docs/catalog.md) |
-| Convention plugins: KMP library, Android app, JVM app | `plugins/` | `com.github.dev-marzahn.conventions:plugins` | [docs/plugins.md](docs/plugins.md) |
-| Convention plugins: detekt, test tiers, Android Lint | `plugins/` | `com.github.dev-marzahn.conventions:plugins` | [docs/quality.md](docs/quality.md) |
-| Detekt rules | `rules/` | `com.github.dev-marzahn.conventions:rules` | [docs/rules.md](docs/rules.md) |
-| Reusable GitHub workflows | `.github/workflows/` | `dev-marzahn/conventions/.github/workflows/<file>@<tag>` | [docs/workflows.md](docs/workflows.md) |
-| Renovate preset and drift check | repo root | `github>dev-marzahn/conventions` | [docs/keeping-up.md](docs/keeping-up.md) |
+| Part | Where | Details |
+| --- | --- | --- |
+| Version catalog and the Gradle version | `catalog/` | [docs/catalog.md](docs/catalog.md) |
+| Convention plugins: KMP library, Android app, JVM app | `plugins/` | [docs/plugins.md](docs/plugins.md) |
+| Convention plugins: detekt, test tiers, Android Lint | `plugins/` | [docs/quality.md](docs/quality.md) |
+| Detekt rules | `rules/` | [docs/rules.md](docs/rules.md) |
+| Reusable GitHub workflows | `.github/workflows/` | [docs/workflows.md](docs/workflows.md) |
+| Renovate preset | `default.json` | [docs/keeping-up.md](docs/keeping-up.md#the-renovate-preset) |
+| Drift check | `keeping-up/`, `.github/workflows/drift.yml` | [docs/keeping-up.md](docs/keeping-up.md#the-drift-check) |
 
-Each Gradle module is one published artifact. The group is JitPack's own for
+Each Gradle module but `keeping-up` is one published artifact. The group is JitPack's own for
 a multi-module repo, `com.github.dev-marzahn.conventions`: it needs no domain
 or DNS record, and JitPack builds any tag without a token. It is set in
 `gradle.properties`; changing it breaks every consumer, so it needs a major
@@ -26,8 +27,10 @@ that file, only the detekt version and plugin reach the published catalog
 
 ## Building and checking
 
-You need JDK 17 or newer and an Android SDK with platforms 36 and 37, named
-by `ANDROID_HOME` or by `sdk.dir` in the repo's `local.properties`. One
+You need JDK 17 or newer, Node.js with `npm` and `npx` (the version is in
+[the drift check's tests](docs/keeping-up.md#tests)), and an Android SDK with
+platforms 36 and 37, named by `ANDROID_HOME` or by `sdk.dir` in the repo's
+`local.properties`. One
 command runs everything a pull request must pass, the same command the
 `check` job runs:
 
@@ -39,6 +42,9 @@ It compiles every module, runs the tests, runs detekt on the repo's own
 Kotlin and publishes every artifact to Maven local the way JitPack does, as
 version `dev`. Published bytecode targets Java 17.
 
+To try a change in a consumer before it is tagged, run the check and point
+the consumer at `mavenLocal()` with version `dev`.
+
 ## Testing
 
 | Part | How it is tested |
@@ -46,8 +52,8 @@ version `dev`. Published bytecode targets Java 17.
 | Catalog | `./gradlew :catalog:check` publishes the catalog to Maven local, imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. |
 | Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the plugins and rules published to Maven local. Run them with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
-| Workflows | `actionlint` on every workflow file, and a run on the pull request's branch. |
-| Renovate preset and drift check | The drift job run against a consumer pinned one and two releases back. |
+| Workflows | The `Workflow tests` workflow and a labelled canary run ([testing a change](docs/workflows.md#testing-a-change)). |
+| Renovate preset and drift check | `./gradlew :keeping-up:nodeTest`, part of `check` ([tests](docs/keeping-up.md#tests)). |
 
 Before a release, run it against every consumer's checkout without
 committing there: each still builds and passes its own check.
@@ -70,8 +76,8 @@ as footers and omits them from the release notes.
 
 ## Releasing
 
-One version covers the whole repo: every artifact, workflow and the preset
-ship together under one tag. Versions are epoch semver,
+One version covers the whole repo: every artifact and workflow ships under
+one tag, and consumers pin them all to it. Versions are epoch semver,
 `{EPOCH * 100 + MAJOR}.MINOR.PATCH`, so the first release is `100.0.0` and
 the tag is the bare version, with no `v`.
 
@@ -85,17 +91,3 @@ the tag is the bare version, with no `v`.
    `./gradlew publishToMavenLocal -Pversion=$VERSION`, with no secrets.
    Open `https://jitpack.io/#dev-marzahn/conventions/X.Y.Z` to start the
    build and read its log.
-
-## Pinning a release
-
-A consumer names one tag everywhere it uses this repo, and the Renovate
-preset bumps them together.
-
-- The catalog: [importing it](docs/catalog.md#importing-it).
-- The plugins, in `settings.gradle.kts`: [applying them](docs/plugins.md#applying-them).
-- The rules: [turning the rules on](docs/rules.md#turning-the-rules-on).
-- The workflows, called at the tag:
-  `uses: dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z`.
-
-To try a change before it is tagged, run the check above and point a
-consumer at `mavenLocal()` with version `dev`.
