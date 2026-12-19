@@ -1,0 +1,7 @@
+[versions]
+kotlin = "2.5.0"
+detekt = "2.0.0-alpha.8"
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }

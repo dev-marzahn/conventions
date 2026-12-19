@@ -1,0 +1,11 @@
+config:
+  warningsAsErrors: true
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+
+conventions:
+  active: true
+  NewApi:
+    active: false

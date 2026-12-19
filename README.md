@@ -1,0 +1,40 @@
+# conventions
+
+How the dev-marzahn apps build, check and release, published as one release that each app pins: a Gradle version
+catalog, convention plugins, detekt rules, reusable GitHub workflows and a Renovate preset.
+
+It is internal: built for those apps alone, with no promise of support or stability to anyone else.
+
+## What it publishes
+
+| Part | Published as | Docs |
+| --- | --- | --- |
+| The version catalog, with the Gradle version for the wrapper | `com.github.dev-marzahn.conventions:catalog` | [Version catalog](docs/catalog.md) |
+| The plugins `conventions.kmp-library`, `conventions.android-app`, `conventions.kotlin-jvm` | `com.github.dev-marzahn.conventions:plugins` | [Convention plugins](docs/plugins.md) |
+| The plugins `conventions.detekt`, `conventions.test-tiers`, `conventions.android-lint` | `com.github.dev-marzahn.conventions:plugins` | [Quality plugins](docs/quality.md) |
+| The JUnit 4 category `Heavy`, which `conventions.test-tiers` adds to the unit tests | `com.github.dev-marzahn.conventions:testing` | [Test tiers](docs/quality.md#test-tiers) |
+| The detekt rule set `conventions` | `com.github.dev-marzahn.conventions:rules` | [Detekt rules](docs/rules.md) |
+| The workflows `gradle-check.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
+| The drift check `drift.yml` | `dev-marzahn/conventions/.github/workflows/drift.yml` | [The drift check](docs/keeping-up.md#the-drift-check) |
+| The Renovate preset | `github>dev-marzahn/conventions` | [The Renovate preset](docs/keeping-up.md#the-renovate-preset) |
+
+## Pinning a release
+
+A consumer names one release tag, `X.Y.Z`, everywhere it uses this repo:
+
+| Where | Pin | The whole setup |
+| --- | --- | --- |
+| `settings.gradle.kts`, `versionCatalogs` | `from("com.github.dev-marzahn.conventions:catalog:X.Y.Z")` | [Importing the catalog](docs/catalog.md#importing-it) |
+| `settings.gradle.kts`, `pluginManagement`, for every `conventions.*` id | `useModule("com.github.dev-marzahn.conventions:plugins:X.Y.Z")` | [Applying the plugins](docs/plugins.md#applying-them) |
+| A job in `.github/workflows/` | `uses: dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z` | [Reusable workflows](docs/workflows.md) |
+
+A build that applies `conventions.detekt` pins no rules artifact ([detekt](docs/quality.md#detekt)); one without it
+pins the rules as in [turning the rules on](docs/rules.md#turning-the-rules-on). The Renovate preset takes no pin and
+moves the others: see [the Renovate preset](docs/keeping-up.md#the-renovate-preset).
+
+To try a change before it is tagged, see [CONTRIBUTING.md](CONTRIBUTING.md#building-and-checking), which also covers
+the layout, testing and releases.
+
+## License
+
+GPL-3.0-only: [LICENSE](LICENSE).

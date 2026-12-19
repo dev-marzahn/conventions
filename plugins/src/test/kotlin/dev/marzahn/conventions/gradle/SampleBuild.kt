@@ -1,0 +1,131 @@
+package dev.marzahn.conventions.gradle
+
+import java.io.DataInputStream
+import java.io.File
+import kotlin.test.assertTrue
+import org.gradle.testkit.runner.BuildResult
+import org.gradle.testkit.runner.GradleRunner
+
+class SampleBuild(
+    private val dir: File,
+    pluginId: String,
+    buildScript: String,
+    catalogPlugins: List<String> = emptyList(),
+) {
+    private val version = requireNotNull(System.getProperty("conventions.version")) {
+        "System property conventions.version is unset: run the samples through ./gradlew :plugins:test, which sets it."
+    }
+
+    init {
+        write("gradle.properties", "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g")
+        write("settings.gradle.kts", settings())
+        val pluginLines = listOf(pluginRequest(pluginId)) + catalogPlugins.map { "alias(conventions.plugins.$it)" }
+        write(
+            "build.gradle.kts",
+            buildString {
+                appendLine("plugins {")
+                pluginLines.forEach(::appendLine)
+                appendLine("}")
+                appendLine()
+                append(buildScript.trimIndent())
+            },
+        )
+    }
+
+    fun pluginRequest(pluginId: String): String = """id("$pluginId") version "$version""""
+
+    fun include(vararg modules: String) {
+        val includes = buildString { modules.forEach { appendLine("""include("$it")""") } }
+        dir.resolve("settings.gradle.kts").appendText(includes)
+    }
+
+    fun write(path: String, text: String) {
+        dir.resolve(path).apply { parentFile.mkdirs() }.writeText(text.trimIndent() + "\n")
+    }
+
+    fun read(path: String): String = dir.resolve(path).readText()
+
+    fun writeKotlinClass(sourceDirectory: String, name: String) {
+        write(
+            "$sourceDirectory/sample/$name.kt",
+            """
+            package sample
+
+            class $name
+            """,
+        )
+    }
+
+    fun run(vararg tasks: String): BuildResult = runner(*tasks).build()
+
+    fun runAndFail(vararg tasks: String): BuildResult = runner(*tasks).buildAndFail()
+
+    fun testsRunBy(testTask: String): Set<String> =
+        dir.resolve("build/test-results/$testTask").walk()
+            .filter { it.isFile && it.extension == "xml" }
+            .flatMap { TEST_CASE.findAll(it.readText()).map { match -> match.groupValues[1] } }
+            .toSet()
+
+    private fun runner(vararg tasks: String): GradleRunner =
+        GradleRunner.create()
+            .withProjectDir(dir)
+            .withArguments(*tasks, "--stacktrace", "--configuration-cache")
+            .forwardOutput()
+
+    fun classFileJavaVersions(className: String): Set<Int> {
+        val classFiles = dir.resolve("build").walk().filter { it.name == "$className.class" }.toList()
+        assertTrue(classFiles.isNotEmpty(), "No $className.class under ${dir.resolve("build")}")
+        return classFiles.map(::javaVersionOf).toSet()
+    }
+
+    private fun javaVersionOf(classFile: File): Int =
+        DataInputStream(classFile.inputStream().buffered()).use { input ->
+            input.readInt()
+            input.readUnsignedShort()
+            input.readUnsignedShort() - CLASS_FILE_VERSION_OF_JAVA_ZERO
+        }
+
+    private fun settings() =
+        """
+        pluginManagement {
+            repositories {
+                mavenLocal {
+                    content { includeGroup("$GROUP") }
+                }
+                google()
+                mavenCentral()
+                gradlePluginPortal()
+            }
+            resolutionStrategy {
+                eachPlugin {
+                    if (requested.id.namespace == "conventions") {
+                        useModule("$GROUP:plugins:" + requested.version)
+                    }
+                }
+            }
+        }
+
+        dependencyResolutionManagement {
+            repositories {
+                mavenLocal {
+                    content { includeGroup("$GROUP") }
+                }
+                google()
+                mavenCentral()
+            }
+            versionCatalogs {
+                create("conventions") {
+                    from("$GROUP:catalog:$version")
+                }
+            }
+        }
+
+        rootProject.name = "sample"
+        """
+
+    private companion object {
+        const val GROUP = "com.github.dev-marzahn.conventions"
+        const val CLASS_FILE_VERSION_OF_JAVA_ZERO = 44
+        val TEST_CASE = Regex("""<testcase name="(\w+)(?:\(\))?"""")
+    }
+}

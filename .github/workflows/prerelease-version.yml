@@ -1,0 +1,38 @@
+name: Prerelease version
+
+on:
+  workflow_call:
+    outputs:
+      version:
+        description: The prerelease version of the commit, <last stable>+<commits since>.<short sha>
+        value: ${{ jobs.version.outputs.version }}
+
+permissions: {}
+
+jobs:
+  version:
+    name: Work out the prerelease version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .prerelease/workflows
+          sparse-checkout: .github/prerelease
+          persist-credentials: false
+      - name: Work out the version
+        id: version
+        run: |
+          version=$(.prerelease/workflows/.github/prerelease/version.sh "$GITHUB_SHA")
+          test -n "$version"
+          echo "version=$version" >>"$GITHUB_OUTPUT"

@@ -1,0 +1,28 @@
+name: Workflow tests
+
+on:
+  pull_request:
+    paths: &workflow-paths
+      - '.github/**'
+  push:
+    branches: [main]
+    paths: *workflow-paths
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/workflow-test"
+          "$RUNNER_TEMP/workflow-test/bin/pip" install PyYAML==6.0.2
+          PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/prerelease/test-workflows.sh
+      - run: .github/prerelease/test-publish.sh
+      - run: .github/prerelease/test-version.sh
