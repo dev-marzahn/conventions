@@ -1,0 +1,39 @@
+<api version="3">
+    <class name="android/os/Device" since="1">
+        <method name="&lt;init>()V"/>
+        <method name="&lt;init>(Ljava/lang/String;)V" since="31"/>
+        <method name="start()V" since="33"/>
+        <method name="start(I)V" since="26"/>
+        <method name="start(Ljava/lang/String;)V" since="34"/>
+        <method name="getLevel()I"/>
+        <method name="setLevel(I)V" since="32"/>
+        <field name="state" since="29"/>
+        <field name="MODE" since="36.1"/>
+        <method name="get(I)I" since="31"/>
+        <method name="set(II)V" since="32"/>
+        <method name="plus(I)I" since="33"/>
+        <method name="unaryMinus()I" since="34"/>
+        <implements name="android/os/Stoppable" since="30"/>
+    </class>
+    <class name="android/os/Stoppable" since="1">
+        <method name="pause()V" since="34"/>
+        <method name="stop()V"/>
+    </class>
+    <class name="android/os/Build$VERSION_CODES" since="4">
+        <field name="TIRAMISU" since="33"/>
+    </class>
+    <class name="java/security/SecureRandom" since="1">
+        <extends name="java/util/Random"/>
+        <method name="nextBytes([BLjava/security/SecureRandomParameters;)V" since="35"/>
+    </class>
+    <class name="java/util/Map" since="1">
+        <method name="get(Ljava/lang/Object;)Ljava/lang/Object;"/>
+        <method name="getOrDefault(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" since="27"/>
+    </class>
+    <class name="java/util/List" since="1">
+        <method name="removeFirst()Ljava/lang/Object;" since="35"/>
+    </class>
+    <class name="java/util/Random" since="1">
+        <method name="nextBytes([B)V"/>
+    </class>
+</api>
