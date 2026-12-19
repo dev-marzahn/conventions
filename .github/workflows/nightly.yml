@@ -1,0 +1,119 @@
+name: Nightly tests
+
+on:
+  workflow_call:
+    inputs:
+      heavy-test-task:
+        description: The Gradle task that runs the heavy tests
+        type: string
+        default: heavyTest
+      lint-task:
+        description: The Gradle task that runs Android Lint; empty runs no Lint
+        type: string
+        default: lint
+      device-test-task:
+        description: The Gradle task that runs the instrumented tests on an emulator, e.g. connectedDebugAndroidTest; empty starts no emulator
+        type: string
+        default: ''
+      device-api-levels:
+        description: The emulators' API levels as a JSON list, e.g. [26, "37.0"] for the minSdk and the compileSdk; needed with device-test-task
+        type: string
+        default: ''
+      java-version:
+        description: The JDK the build runs on, Temurin
+        type: string
+        default: '25'
+      working-directory:
+        description: The directory holding the Gradle build, relative to the repository root
+        type: string
+        default: .
+    outputs:
+      tested:
+        description: true when this run tested the commit; false when it skipped a commit a nightly already passed on
+        value: ${{ jobs.gate.outputs.run-tests }}
+
+permissions: {}
+
+jobs:
+  gate:
+    name: Find a green nightly on the commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run-tests: ${{ steps.gate.outputs.run-tests }}
+      commit: ${{ steps.gate.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: |
+            .github/prerelease
+            .github/release-gating
+          persist-credentials: false
+      - id: gate
+        uses: ./.release-gating/.github/release-gating/gate
+        with:
+          on-lookup-error: run-tests
+
+  tests:
+    name: Run the heavy tests and Android Lint
+    needs: gate
+    if: needs.gate.outputs.run-tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: .github/release-gating
+          persist-credentials: false
+      - uses: ./.release-gating/.github/release-gating/tests
+        with:
+          heavy-test-task: ${{ inputs.heavy-test-task }}
+          lint-task: ${{ inputs.lint-task }}
+          java-version: ${{ inputs.java-version }}
+          working-directory: ${{ inputs.working-directory }}
+
+  device-tests:
+    name: Run the device tests on API ${{ matrix.api-level }}
+    needs: gate
+    if: needs.gate.outputs.run-tests == 'true' && inputs.device-test-task != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: ${{ fromJSON(inputs.device-api-levels) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: .github/release-gating
+          persist-credentials: false
+      - uses: ./.release-gating/.github/release-gating/device-tests
+        with:
+          device-test-task: ${{ inputs.device-test-task }}
+          api-level: ${{ matrix.api-level }}
+          java-version: ${{ inputs.java-version }}
+          working-directory: ${{ inputs.working-directory }}
