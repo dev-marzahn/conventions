@@ -1,3 +1,132 @@
 # Convention plugins
 
 The KMP library, Android app and JVM app plugins: their ids, what each sets, and the values a consumer sets itself.
+The detekt, test-tier and Android Lint plugins they apply are in [quality.md](quality.md).
+
+| Id | For | Applies |
+| --- | --- | --- |
+| `conventions.kmp-library` | A Kotlin Multiplatform library with a JVM and an Android target | `org.jetbrains.kotlin.multiplatform`, `com.android.kotlin.multiplatform.library`, `conventions.detekt`, `conventions.test-tiers`, `conventions.android-lint` |
+| `conventions.android-app` | An Android app | `com.android.application`, `conventions.detekt`, `conventions.test-tiers`, `conventions.android-lint` |
+| `conventions.kotlin-jvm` | A Kotlin JVM app or library | `org.jetbrains.kotlin.jvm`, `conventions.detekt`, `conventions.test-tiers` |
+
+## Applying them
+
+Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`. JitPack serves no plugin markers,
+so the consumer's `settings.gradle.kts` maps the `conventions` ids to that artifact, at the tag it pins
+([pinning a release](../CONTRIBUTING.md#pinning-a-release)):
+
+```kotlin
+pluginManagement {
+    repositories {
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.dev-marzahn.conventions") }
+        }
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.namespace == "conventions") {
+                useModule("com.github.dev-marzahn.conventions:plugins:X.Y.Z")
+            }
+        }
+    }
+}
+```
+
+Renovate bumps it: [the Renovate preset](keeping-up.md#the-renovate-preset).
+
+The JitPack repository must also be in `dependencyResolutionManagement`, as in
+[importing the catalog](catalog.md#importing-it), for the [rules artifact](quality.md#detekt) the detekt plugin
+adds.
+
+The artifact brings the Kotlin Gradle plugin and AGP at the catalog's `kotlin` and `agp` versions, and the detekt
+Gradle plugin at the catalog's `detekt`. Load the plugins once in the root `build.gradle.kts`:
+
+```kotlin
+plugins {
+    id("conventions.kmp-library") apply false
+    id("conventions.android-app") apply false
+}
+```
+
+and apply one in each module, with no version:
+
+```kotlin
+plugins {
+    id("conventions.android-app")
+}
+```
+
+## What each sets
+
+| Setting | `kmp-library` | `android-app` | `kotlin-jvm` |
+| --- | --- | --- | --- |
+| Targets | `jvm()` and `android`, with a `jvmShared` source set group over both (`jvmSharedMain`, `jvmSharedTest`) | | |
+| JVM target | 17, on both targets | 17, through `compileOptions` | 17 |
+| Compiles against the JDK API of the JVM target | `jvm` target: `-Xjdk-release` | | `-Xjdk-release` for Kotlin, `release` for Java |
+| `compileSdk` | 37 | 37 | |
+| `minSdk` | 26 | 26 | |
+| `targetSdk` | | 37 | |
+| Kotlin warnings are errors | yes | yes | yes |
+| Release build | | minified, resources shrunk, `proguard-android-optimize.txt` | |
+
+## Setting your own values
+
+Each plugin writes its values into the Kotlin and Android DSL when it is applied. The module's build script runs
+after it, so a value set there wins. The `-Xjdk-release` and Java `release` levels follow the JVM target the module
+ends up with.
+
+Every Android module sets its own `namespace`. An app also sets its application id, version, signing and ProGuard
+files; `proguardFiles(...)` in its release build type adds to the shared one.
+
+A KMP library:
+
+```kotlin
+kotlin {
+    jvm {
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_21
+        }
+    }
+    android {
+        namespace = "com.example.library"
+        compileSdk = 36
+        minSdk = 31
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_21
+        }
+    }
+}
+```
+
+An Android app, whose Kotlin follows `targetCompatibility`:
+
+```kotlin
+android {
+    namespace = "com.example.app"
+    compileSdk = 36
+    defaultConfig {
+        minSdk = 31
+        targetSdk = 36
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+}
+```
+
+A JVM module:
+
+```kotlin
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_21
+    }
+}
+```
+
+`JvmTarget` is `org.jetbrains.kotlin.gradle.dsl.JvmTarget`. The detekt `NewApi` rule reads the `minSdk` each
+Android variant ends up with ([quality.md](quality.md#the-api-level-rule)).

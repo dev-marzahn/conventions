@@ -26,8 +26,10 @@ that file, only the detekt version and plugin reach the published catalog
 
 ## Building and checking
 
-You need JDK 17 or newer. One command runs everything a pull request must
-pass, the same command the `check` job runs:
+You need JDK 17 or newer and an Android SDK with platforms 36 and 37, named
+by `ANDROID_HOME` or by `sdk.dir` in the repo's `local.properties`. One
+command runs everything a pull request must pass, the same command the
+`check` job runs:
 
 ```sh
 ./gradlew build publishToMavenLocal
@@ -42,7 +44,7 @@ version `dev`. Published bytecode targets Java 17.
 | Part | How it is tested |
 | --- | --- |
 | Catalog | `./gradlew :catalog:check` publishes the catalog to Maven local, imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. |
-| Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied. |
+| Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the plugins and rules published to Maven local. Run them with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
 | Workflows | `actionlint` on every workflow file, and a run on the pull request's branch. |
 | Renovate preset and drift check | The drift job run against a consumer pinned one and two releases back. |
@@ -90,6 +92,7 @@ A consumer names one tag everywhere it uses this repo, and the Renovate
 preset bumps them together.
 
 - The catalog: [importing it](docs/catalog.md#importing-it).
+- The plugins, in `settings.gradle.kts`: [applying them](docs/plugins.md#applying-them).
 - The rules: [turning the rules on](docs/rules.md#turning-the-rules-on).
 - The workflows, called at the tag:
   `uses: dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z`.
