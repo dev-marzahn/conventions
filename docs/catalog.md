@@ -85,7 +85,16 @@ tasks.wrapper {
 ```
 
 `./gradlew wrapper` then writes it to `gradle/wrapper/gradle-wrapper.properties`; a second `./gradlew wrapper`,
-running on that Gradle, updates the wrapper's scripts and jar. The
+running on that Gradle, updates the wrapper's scripts and jar.
+
+A wrapper whose `gradle-wrapper.properties` has a `distributionSha256Sum` refuses to move to another version without
+the new distribution's checksum. Pass it to the first run, with the version in place of `<gradle>`:
+
+```sh
+./gradlew wrapper --gradle-distribution-sha256-sum "$(curl -sL https://services.gradle.org/distributions/gradle-<gradle>-bin.zip.sha256)"
+```
+
+The second run, on the same version, keeps the checksum and needs no option. The
 [Renovate preset](keeping-up.md#the-renovate-preset) moves the wrapper in the bump pull request a release brings.
 
 ## Changing the catalog

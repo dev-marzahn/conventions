@@ -12,6 +12,7 @@ It is internal: built for those apps alone, with no promise of support or stabil
 | The version catalog, with the Gradle version for the wrapper | `com.github.dev-marzahn.conventions:catalog` | [Version catalog](docs/catalog.md) |
 | The plugins `conventions.kmp-library`, `conventions.android-app`, `conventions.kotlin-jvm` | `com.github.dev-marzahn.conventions:plugins` | [Convention plugins](docs/plugins.md) |
 | The plugins `conventions.detekt`, `conventions.test-tiers`, `conventions.android-lint` | `com.github.dev-marzahn.conventions:plugins` | [Quality plugins](docs/quality.md) |
+| The JUnit 4 category `Heavy`, which `conventions.test-tiers` adds to the unit tests | `com.github.dev-marzahn.conventions:testing` | [Test tiers](docs/quality.md#test-tiers) |
 | The detekt rule set `conventions` | `com.github.dev-marzahn.conventions:rules` | [Detekt rules](docs/rules.md) |
 | The workflows `gradle-check.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
 | The drift check `drift.yml` | `dev-marzahn/conventions/.github/workflows/drift.yml` | [The drift check](docs/keeping-up.md#the-drift-check) |

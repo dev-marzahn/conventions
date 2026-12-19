@@ -11,8 +11,10 @@ The detekt, test-tier and Android Lint plugins they apply are in [quality.md](qu
 
 ## Applying them
 
-Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`. JitPack serves no plugin markers,
-so the consumer's `settings.gradle.kts` maps the `conventions` ids to that artifact, at the tag it pins
+Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`. JitPack serves the plugin markers
+under its own group, as `com.github.dev-marzahn.conventions:conventions.<name>.gradle.plugin`, not at
+`conventions.<name>:conventions.<name>.gradle.plugin`, where Gradle looks a plugin id up. So the consumer's
+`settings.gradle.kts` maps the `conventions` ids to the artifact, at the tag it pins
 ([pinning a release](../README.md#pinning-a-release)):
 
 ```kotlin
@@ -130,3 +132,22 @@ kotlin {
 
 `JvmTarget` is `org.jetbrains.kotlin.gradle.dsl.JvmTarget`. The detekt `NewApi` rule reads the `minSdk` each
 Android variant ends up with ([quality.md](quality.md#the-api-level-rule)).
+
+## What adopting them breaks
+
+An app that moves its modules onto these plugins meets these failures, each with its fix:
+
+- **Kotlin warnings fail the compile**, in main and test code: `e: warnings found and -Werror specified`, followed by
+  each warning. Fix the code, or suppress one warning where it is raised with `@Suppress`.
+- **The JDK API is the JVM target's** in a JVM module and a KMP library's `jvm` target. At 17, a JDK 18+ API is an
+  unresolved reference: `Math.ceilDiv` gives `Unresolved reference 'ceilDiv'`. Raise the module's JVM target as in
+  [setting your own values](#setting-your-own-values).
+- **A KMP library's JVM and Android code shares one source set group**, `jvmShared`: code both targets use goes in
+  `src/jvmSharedMain/kotlin` and its tests in `src/jvmSharedTest/kotlin`. Its dependencies go in
+  `kotlin { sourceSets { getByName("jvmSharedMain").dependencies { ... } } }`.
+- **Unit tests run on the JUnit Platform** with `kotlin-test-junit5`, which brings no JUnit 4. JUnit 4 tests run
+  once the module declares `junit:junit`: [test tiers](quality.md#test-tiers).
+- **Detekt reports every finding of its default config**, since the plugins run it from `check` and `fastCheck` and
+  fail on warnings. Record the existing ones in a baseline ([existing findings](quality.md#existing-findings)), or
+  change the settings for every module from the root ([settings and config files](quality.md#settings-and-config-files)).
+  A module that ran compose-rules adds the catalog's release of it ([compose rules](quality.md#compose-rules)).
