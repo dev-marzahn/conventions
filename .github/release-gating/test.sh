@@ -60,23 +60,40 @@ api=down on_lookup_error=run-tests gate 'a failed lookup runs the tests of a gat
   '0:run-tests=true'
 grep -q '^::warning::Could not look up' "$work/out" ||
   { echo 'FAIL: a failed lookup that runs the tests warns of nothing' >&2; failed=1; }
-wiring() {
-  python3 -I -c '
+
+python3 -I -c '
 import sys, yaml
-with open(sys.argv[1]) as workflow:
-    jobs = yaml.safe_load(workflow)["jobs"]
-gate, = [s for s in jobs["gate"]["steps"] if s.get("id") == "gate"]
-checkouts = [jobs[job]["steps"][0] for job in ("tests", "device-tests")]
-print(gate["with"]["on-lookup-error"], *[c["uses"].split("@")[0] + " " + c["with"]["ref"] for c in checkouts],
-      *sorted(jobs.get("publish", {}).get("needs", [])))' \
-    "$here/../workflows/$1.yml"
-}
-judged="actions/checkout \${{ needs.gate.outputs.commit }}"
-[ "$(wiring nightly)" = "run-tests $judged $judged" ] ||
-  { echo "FAIL: the nightly gate or its tests checkouts are wired wrong: $(wiring nightly)" >&2; failed=1; }
-[ "$(wiring release)" = "fail $judged $judged device-tests gate tests" ] ||
-  { echo "FAIL: the release gate, its tests checkouts or what publish waits on are wired wrong: $(wiring release)" >&2
-    failed=1; }
+from pathlib import Path
+
+def expect(field, actual, expected):
+    if actual != expected:
+        sys.exit(f"FAIL: {field}: expected {expected!r}, got {actual!r}")
+
+_, directory, consumer, judged_commit = sys.argv
+
+def wiring(name, lookup_error):
+    with (Path(directory) / f"{name}.yml").open() as workflow:
+        jobs = yaml.safe_load(workflow)["jobs"]
+    gate, = [s for s in jobs["gate"]["steps"] if s.get("id") == "gate"]
+    expect(f"{name}.gate.on-lookup-error", gate.get("with", {}).get("on-lookup-error"), lookup_error)
+    for job in ("tests", "device-tests"):
+        checkouts = [step.get("with", {}) for step in jobs[job]["steps"]
+                     if step.get("uses", "").startswith("actions/checkout@")
+                     and step.get("with", {}).get("repository", consumer) == consumer]
+        expect(f"{name}.{job} consumer checkout count", len(checkouts), 1)
+        expect(f"{name}.{job} consumer checkout ref", checkouts[0].get("ref"), judged_commit)
+    return jobs
+
+nightly = wiring("nightly", "run-tests")
+release = wiring("release", "fail")
+for field in ("if", "strategy", "timeout-minutes"):
+    expect(f"release.device-tests.{field} vs nightly", release["device-tests"].get(field), nightly["device-tests"][field])
+
+missing = {"gate", "tests", "device-tests"} - set(release["publish"].get("needs", []))
+if missing:
+    sys.exit(f"FAIL: release.publish.needs missing {sorted(missing)}")
+' "$here/../workflows" "\${{ github.repository }}" "\${{ needs.gate.outputs.commit }}" || failed=1
+
 "$here/gate.sh" push nightly.yml abc1234 >/dev/null 2>&1 && { echo 'FAIL: three arguments pass' >&2; failed=1; }
 "$here/gate.sh" push nightly.yml abc1234 skip >/dev/null 2>&1 && { echo 'FAIL: an unknown lookup choice passes' >&2; failed=1; }
 
