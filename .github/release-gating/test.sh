@@ -60,6 +60,21 @@ api=down on_lookup_error=run-tests gate 'a failed lookup runs the tests of a gat
   '0:run-tests=true'
 grep -q '^::warning::Could not look up' "$work/out" ||
   { echo 'FAIL: a failed lookup that runs the tests warns of nothing' >&2; failed=1; }
+wiring() {
+  python3 -I -c '
+import sys, yaml
+with open(sys.argv[1]) as workflow:
+    jobs = yaml.safe_load(workflow)["jobs"]
+gate, = [s for s in jobs["gate"]["steps"] if s.get("id") == "gate"]
+checkout = jobs["tests"]["steps"][0]
+print(gate["with"]["on-lookup-error"], checkout["uses"].split("@")[0], checkout["with"]["ref"])' \
+    "$here/../workflows/$1.yml"
+}
+judged="actions/checkout \${{ needs.gate.outputs.commit }}"
+[ "$(wiring nightly)" = "run-tests $judged" ] ||
+  { echo "FAIL: the nightly gate or its tests checkout is wired wrong: $(wiring nightly)" >&2; failed=1; }
+[ "$(wiring release)" = "fail $judged" ] ||
+  { echo "FAIL: the release gate or its tests checkout is wired wrong: $(wiring release)" >&2; failed=1; }
 "$here/gate.sh" push nightly.yml abc1234 >/dev/null 2>&1 && { echo 'FAIL: three arguments pass' >&2; failed=1; }
 "$here/gate.sh" push nightly.yml abc1234 skip >/dev/null 2>&1 && { echo 'FAIL: an unknown lookup choice passes' >&2; failed=1; }
 
