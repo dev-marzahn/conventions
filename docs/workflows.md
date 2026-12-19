@@ -12,7 +12,8 @@ calling job.
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
-| `release.yml` | Android Lint, then the GitHub release for the pushed tag | `contents: write` |
+| `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
+| `release.yml` | Checks the tagged commit and publishes the GitHub release | `actions: read`, `contents: write` |
 
 ## Check
 
@@ -81,10 +82,10 @@ in the pull request's description saying why. Anything else is split into pull r
 
 ## Canary and nightly
 
-The caller decides when to publish: canary on each merge to the default branch, nightly on a schedule once the
-heavy tests pass. Serialize publishes per channel so two runs never move the same tag at once. Keep a `cliff.toml`
-at the root of the calling repository and at least one stable tag, `X.Y.Z` or `vX.Y.Z`, reachable from the build
-commit.
+Trigger a canary on pushes to the default branch and a nightly on a schedule. Serialize publishes per channel
+so two runs never move the same tag at once. The examples keep the running workflow and the latest pending run.
+Keep a `cliff.toml` at the root of the calling repository and at least one stable tag, `X.Y.Z` or `vX.Y.Z`,
+reachable from the build commit.
 
 ```yaml
 name: Canary
@@ -93,7 +94,7 @@ on:
     branches: [main]
 concurrency:
   group: canary
-  queue: max
+  cancel-in-progress: false
 jobs:
   version:
     permissions:
@@ -109,13 +110,42 @@ jobs:
       built-version: ${{ needs.version.outputs.version }}
 ```
 
-For Android nightlies, the caller must run Android Lint as well as the heavy tests. The publisher runs neither.
-Given jobs named `version`, `heavy-tests` and `android-lint`, gate publication like this. Non-Android callers
-omit `android-lint`.
+### Nightly tests
+
+A scheduled nightly skips the suite only if your nightly workflow has a successful run on the same commit.
+Failed, cancelled and unfinished runs don't count. If the run history lookup returns HTTP 404, the nightly
+runs the suite without a warning. Other API errors trigger a warning and the suite still runs.
+
+The example skips publication when the gate skips the suite (`tested: 'false'`). A manual run
+(`workflow_dispatch`) always runs the suite (`tested: 'true'`) and publishes again on success, even on the
+same commit. Keep the normal job success check so a failed test stops publication.
 
 ```yaml
+name: Nightly
+on:
+  schedule:
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+jobs:
+  tests:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/nightly.yml@X.Y.Z
+    with:
+      device-test-task: connectedDebugAndroidTest
+      device-api-levels: '[26, "37.0"]'
+  version:
+    needs: tests
+    if: needs.tests.outputs.tested == 'true'
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
   publish:
-    needs: [version, heavy-tests, android-lint]
+    needs: version
     permissions:
       contents: write
     uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
@@ -123,6 +153,25 @@ omit `android-lint`.
       channel: nightly
       built-version: ${{ needs.version.outputs.version }}
 ```
+
+### Shared test inputs
+
+Pass the same inputs to `nightly.yml` and `release.yml`. The release checks the nightly's result, not which
+checks you enabled. For a JVM project, set `lint-task: ''` and omit both device inputs.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `heavy-test-task` | `heavyTest` | Gradle task for the heavy tests |
+| `lint-task` | `lint` | Android Lint task. An empty string skips Lint. |
+| `device-test-task` | empty | Gradle task for instrumented tests. Leave empty to start no emulator. |
+| `device-api-levels` | empty | Required with `device-test-task`. Pass a JSON array as a string, using the SDK's API level names. |
+| `java-version` | `25` | Temurin JDK for the build |
+| `working-directory` | `.` | Gradle build directory relative to the repository root |
+
+Choose levels such as your `minSdk` and `compileSdk`. Each level gets a separate job with a ten-minute limit.
+The emulator cold-boots a `google_apis` x86_64 image, even on a cache hit.
+
+### Prerelease version and publication
 
 `prerelease-version.yml` takes no inputs. Its `version` output is `<stable>+<commits since>.<short sha>`: for
 example, `102.11.0+5.abc1234` is five commits after `102.11.0` (or `v102.11.0`), the highest stable tag reachable
@@ -144,34 +193,36 @@ and since the last stable tag, both through the caller's git-cliff configuration
 
 ## Release
 
-`release.yml` runs on a stable tag push, `X.Y.Z` or `vX.Y.Z`, and refuses any other ref. Its `lint` job runs Android
-Lint; an error Lint reports fails the job, and the release is not published. The `publish` job then creates the
-GitHub release for the tag, titled with the version without a `v`, with the caller's git-cliff notes for the tag
-and the assets attached. Building and signing the assets stays in the caller: a job of its own that uploads them as
-artifacts, which `release` waits for through `needs`.
+Call `release.yml` on a stable tag push (`X.Y.Z` or `vX.Y.Z`). Grant `actions: read` to look up nightly runs
+and `contents: write` to publish. A successful nightly on the tagged commit lets the release skip the suite.
+Without one, even if the nightly workflow is missing (HTTP 404), the release runs the heavy tests, Lint and
+any device tests you configured through the [shared test inputs](#shared-test-inputs). Other lookup errors
+stop the release. A failed check on any API level blocks publication.
 
-| Input | Default | Meaning |
+The `publish` job creates the GitHub release with the version as its title (without the `v`), git-cliff notes
+for the tag and any assets you supply. To attach binaries, build, sign and upload them as artifacts in a job
+of your own, then add that job to `release.needs`.
+
+| Release-only input | Default | Meaning |
 | --- | --- | --- |
-| `lint-task` | `lint` | The Gradle task that runs Android Lint |
-| `java-version` | `25` | The JDK Lint runs on |
-| `working-directory` | `.` | The directory holding the Gradle build |
+| `nightly-workflow` | `nightly.yml` | Filename of the nightly workflow in your repository |
+| `dry-run` | `false` | Set to `true` to skip the tag check, apply the test gate and write `--unreleased` notes without creating a release |
 | `assets-artifact` | empty | A pattern of artifact names; every file is attached and filenames must be unique |
 
 ```yaml
 name: Release
 on:
   push:
-    tags: ['[0-9]*.[0-9]*.[0-9]*']
+    tags: ['[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+']
 jobs:
-  apk:
-    uses: ./.github/workflows/package-apk.yml
   release:
-    needs: apk
     permissions:
+      actions: read
       contents: write
     uses: dev-marzahn/conventions/.github/workflows/release.yml@X.Y.Z
     with:
-      assets-artifact: apk-*
+      device-test-task: connectedDebugAndroidTest
+      device-api-levels: '[26, "37.0"]'
 ```
 
 ## Moving from release-workflows
@@ -194,12 +245,21 @@ here, and the stable tag the version counts from, which here may be a bare `X.Y.
 
 ## Testing a change
 
-The `Workflow tests` workflow runs `actionlint` on every workflow and the scripts' tests in `.github/prerelease/`,
-`.github/pr-size/` and `.github/release-this-repo/` on every pull request that touches `.github/`.
+On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint` and the tests
+in `.github/prerelease/`, `.github/pr-size/`, `.github/release-this-repo/` and `.github/release-gating/`.
 
-`pr-size-self-test.yml` runs `pr-size.yml` on a pull request's branch at a limit of 1, so it fails unless the branch
-changes at most one counted line. It runs when the pull request gets the `pr-size-self-test` label; remove the label
-afterwards. To try another limit, dispatch it on the branch with a `limit` input:
+To check the nightly and release on a pull request, add one of these labels, then remove it. Both callers use
+`dry-run: true` for the release.
+
+- `release-gating-self-test`: on a fresh commit, check that the Android fixture passes on API 26 and 37.0
+  and the rules jobs start no emulator. After a successful run, reapply the label on the same commit to see
+  both workflows skip the suite.
+- `release-gating-device-failure`: check that the failing fixture on API 26 fails the nightly and the release
+  skips its `publish` job.
+
+Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
+More than one counted line fails the check unless the pull request also has the `oversize` label.
+Remove `pr-size-self-test` afterwards. To try another limit, dispatch it on the branch with a `limit` input:
 
 ```sh
 gh workflow run pr-size-self-test.yml --repo dev-marzahn/conventions --ref <branch> -f limit=<lines>
@@ -213,5 +273,5 @@ the branch. Afterwards, delete the `canary` release and tag:
 gh release delete canary --repo dev-marzahn/conventions --cleanup-tag --yes
 ```
 
-To see the release workflow stop on Lint, plant a Lint error in a consumer's checkout, such as a call above its
-`minSdk`, and run the `lint` job's step there: `./gradlew lint` fails, so `publish` never starts.
+To reproduce a Lint failure from the `tests` job, run `./gradlew lint --continue` in the consumer's Gradle
+build directory. Substitute the caller's `lint-task` if it differs from the default.
