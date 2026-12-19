@@ -1,0 +1,25 @@
+name: Canary self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: canary
+
+permissions: {}
+
+jobs:
+  version:
+    if: github.event.label.name == 'canary-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/prerelease-version.yml
+  publish:
+    needs: version
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: canary
+      built-version: ${{ needs.version.outputs.version }}

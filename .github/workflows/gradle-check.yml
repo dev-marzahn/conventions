@@ -1,0 +1,36 @@
+name: Gradle check
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: The JDK the build runs on, Temurin
+        type: string
+        default: '25'
+      working-directory:
+        description: The directory holding the Gradle build, relative to the repository root
+        type: string
+        default: .
+
+permissions: {}
+
+jobs:
+  check:
+    name: Run fastCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - run: ./gradlew fastCheck
