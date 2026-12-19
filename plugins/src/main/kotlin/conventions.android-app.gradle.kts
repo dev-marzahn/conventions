@@ -1,0 +1,37 @@
+import dev.marzahn.conventions.gradle.SHARED_COMPILE_SDK
+import dev.marzahn.conventions.gradle.SHARED_JAVA_VERSION
+import dev.marzahn.conventions.gradle.SHARED_MIN_SDK
+import dev.marzahn.conventions.gradle.SHARED_TARGET_SDK
+import dev.marzahn.conventions.gradle.failOnWarnings
+
+plugins {
+    id("com.android.application")
+}
+
+android {
+    compileSdk = SHARED_COMPILE_SDK
+
+    defaultConfig {
+        minSdk = SHARED_MIN_SDK
+        targetSdk = SHARED_TARGET_SDK
+    }
+
+    compileOptions {
+        sourceCompatibility = SHARED_JAVA_VERSION
+        targetCompatibility = SHARED_JAVA_VERSION
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        failOnWarnings()
+    }
+}
