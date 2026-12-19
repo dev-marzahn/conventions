@@ -26,3 +26,5 @@ jobs:
           PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/prerelease/test-workflows.sh
       - run: .github/prerelease/test-publish.sh
       - run: .github/prerelease/test-version.sh
+      - run: .github/prerelease/test-tag-unmoved.sh
+      - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/release-this-repo/test.sh

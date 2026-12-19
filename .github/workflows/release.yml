@@ -95,7 +95,6 @@ jobs:
           "$SCRIPTS/check-assets.sh"
           assets=()
           while IFS= read -r -d '' file; do assets+=("$file"); done <"$RUNNER_TEMP/assets.list"
-          remote=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq '.sha')
-          [ "$remote" = "$GITHUB_SHA" ] || { echo '::error::Release tag moved since Lint'; exit 1; }
+          "$SCRIPTS/tag-unmoved.sh" "$TAG" "$GITHUB_SHA" Lint
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "${TAG#v}" --notes-file "$NOTES_FILE" -- ${assets[@]+"${assets[@]}"}
