@@ -6,6 +6,9 @@ import dev.marzahn.conventions.gradle.failOnWarnings
 
 plugins {
     id("com.android.application")
+    id("conventions.detekt")
+    id("conventions.test-tiers")
+    id("conventions.android-lint")
 }
 
 android {

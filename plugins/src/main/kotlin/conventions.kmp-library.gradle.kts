@@ -9,6 +9,9 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")
+    id("conventions.detekt")
+    id("conventions.test-tiers")
+    id("conventions.android-lint")
 }
 
 kotlin {

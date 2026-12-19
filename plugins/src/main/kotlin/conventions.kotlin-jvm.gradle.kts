@@ -5,6 +5,8 @@ import dev.marzahn.conventions.gradle.failOnWarnings
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
+    id("conventions.detekt")
+    id("conventions.test-tiers")
 }
 
 kotlin {

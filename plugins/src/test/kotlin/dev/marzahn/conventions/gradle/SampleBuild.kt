@@ -12,6 +12,7 @@ class SampleBuild(private val dir: File, pluginId: String, buildScript: String) 
     }
 
     init {
+        write("gradle.properties", "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g")
         write("settings.gradle.kts", settings())
         write(
             "build.gradle.kts",
@@ -25,8 +26,10 @@ class SampleBuild(private val dir: File, pluginId: String, buildScript: String) 
     }
 
     fun write(path: String, text: String) {
-        dir.resolve(path).apply { parentFile.mkdirs() }.writeText(text.trimIndent())
+        dir.resolve(path).apply { parentFile.mkdirs() }.writeText(text.trimIndent() + "\n")
     }
+
+    fun read(path: String): String = dir.resolve(path).readText()
 
     fun writeKotlinClass(sourceDirectory: String, name: String) {
         write(
@@ -39,12 +42,21 @@ class SampleBuild(private val dir: File, pluginId: String, buildScript: String) 
         )
     }
 
-    fun run(vararg tasks: String): BuildResult =
+    fun run(vararg tasks: String): BuildResult = runner(*tasks).build()
+
+    fun runAndFail(vararg tasks: String): BuildResult = runner(*tasks).buildAndFail()
+
+    fun testsRunBy(testTask: String): Set<String> =
+        dir.resolve("build/test-results/$testTask").walk()
+            .filter { it.isFile && it.extension == "xml" }
+            .flatMap { TEST_CASE.findAll(it.readText()).map { match -> match.groupValues[1] } }
+            .toSet()
+
+    private fun runner(vararg tasks: String): GradleRunner =
         GradleRunner.create()
             .withProjectDir(dir)
-            .withArguments(*tasks, "--stacktrace")
+            .withArguments(*tasks, "--stacktrace", "--configuration-cache")
             .forwardOutput()
-            .build()
 
     fun classFileJavaVersions(className: String): Set<Int> {
         val classFiles = dir.resolve("build").walk().filter { it.name == "$className.class" }.toList()
@@ -81,6 +93,9 @@ class SampleBuild(private val dir: File, pluginId: String, buildScript: String) 
 
         dependencyResolutionManagement {
             repositories {
+                mavenLocal {
+                    content { includeGroup("$GROUP") }
+                }
                 google()
                 mavenCentral()
             }
@@ -92,5 +107,6 @@ class SampleBuild(private val dir: File, pluginId: String, buildScript: String) 
     private companion object {
         const val GROUP = "com.github.dev-marzahn.conventions"
         const val CLASS_FILE_VERSION_OF_JAVA_ZERO = 44
+        val TEST_CASE = Regex("""<testcase name="(\w+)\(\)"""")
     }
 }
