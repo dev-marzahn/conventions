@@ -84,8 +84,15 @@ tasks.wrapper {
 }
 ```
 
-`./gradlew wrapper` then writes it to `gradle/wrapper/gradle-wrapper.properties`; a second `./gradlew wrapper`,
-running on that Gradle, updates the wrapper's scripts and jar.
+The [convention plugins](plugins.md) need the catalog's Gradle. On Gradle 8.13 every build that applies them fails,
+`./gradlew wrapper` included, with `NoClassDefFoundError: org/gradle/features/binding/ProjectTypeBinding`. So a
+consumer moves its wrapper first:
+
+1. Import the catalog ([importing it](#importing-it)) and add the wrapper task above, with the build's own plugins
+   left as they are.
+2. Run `./gradlew wrapper`. It writes the catalog's Gradle to `gradle/wrapper/gradle-wrapper.properties`.
+3. Apply the convention plugins ([applying them](plugins.md#applying-them)).
+4. Run `./gradlew wrapper` again. Running on the catalog's Gradle, it updates the wrapper's scripts and jar.
 
 A wrapper whose `gradle-wrapper.properties` has a `distributionSha256Sum` refuses to move to another version without
 the new distribution's checksum. Pass it to the first run, with the version in place of `<gradle>`:

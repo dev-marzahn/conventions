@@ -11,6 +11,8 @@ The detekt, test-tier and Android Lint plugins they apply are in [quality.md](qu
 
 ## Applying them
 
+Move the build's wrapper first: [the Gradle version](catalog.md#the-gradle-version).
+
 Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`. JitPack serves the plugin markers
 under its own group, as `com.github.dev-marzahn.conventions:conventions.<name>.gradle.plugin`, not at
 `conventions.<name>:conventions.<name>.gradle.plugin`, where Gradle looks a plugin id up. So the consumer's
@@ -60,6 +62,53 @@ plugins {
     id("conventions.android-app")
 }
 ```
+
+Every Kotlin compiler plugin the build applies runs at the catalog's `kotlin` version, and Koin's compiler plugin at
+the catalog's `koin-plugin`. A plugin the catalog has an alias for comes from that alias, not the app's own catalog:
+
+| Plugin | Alias |
+| --- | --- |
+| `org.jetbrains.kotlin.plugin.compose` | `conventions.plugins.kotlin.compose` |
+| `org.jetbrains.kotlin.plugin.serialization` | `conventions.plugins.kotlin.serialization` |
+| `io.insert-koin.compiler.plugin` | `conventions.plugins.koin.compiler` |
+
+Any other Kotlin compiler plugin, such as `org.jetbrains.kotlin.plugin.allopen`, goes into the `conventions` block
+with `versionRef("kotlin")` ([adding the app's own entries](catalog.md#adding-the-apps-own-entries)):
+
+```kotlin
+create("conventions") {
+    from("com.github.dev-marzahn.conventions:catalog:X.Y.Z")
+    plugin("kotlin-allopen", "org.jetbrains.kotlin.plugin.allopen").versionRef("kotlin")
+}
+```
+
+A module applies the catalog's aliases and its own entries the same way:
+
+```kotlin
+plugins {
+    id("conventions.kmp-library")
+    alias(conventions.plugins.kotlin.compose)
+    alias(conventions.plugins.kotlin.serialization)
+    alias(conventions.plugins.kotlin.allopen)
+}
+```
+
+A build-logic module imports the catalog in its own `settings.gradle.kts` the same way and takes the same aliases as
+dependencies, each as its plugin marker artifact:
+
+```kotlin
+fun pluginArtifact(plugin: Provider<PluginDependency>) =
+    plugin.map { "${it.pluginId}:${it.pluginId}.gradle.plugin:${it.version.requiredVersion}" }
+
+dependencies {
+    implementation(pluginArtifact(conventions.plugins.kotlin.compose))
+    implementation(pluginArtifact(conventions.plugins.kotlin.allopen))
+}
+```
+
+With a Kotlin compiler plugin newer than the catalog's `kotlin`, the build classpath does not resolve:
+`Could not resolve org.jetbrains:annotations:{strictly 13.0}`. The catalog's Koin compiler plugin is the release this
+repo's tests compile with the catalog's Kotlin under warnings as errors.
 
 ## What each sets
 
