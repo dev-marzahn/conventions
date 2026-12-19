@@ -24,7 +24,7 @@ print(body)' ".github/workflows/$1.yml" "$2" "$3"
 
 prepare=$(step release publish 'Create the download directory')
 publish=$(step release publish 'Publish the GitHub release')
-guard=$(step release lint 'Check the tag')
+guard=$(step release gate 'Check the tag')
 for workflow in release publish-prerelease; do
   if grep -q 'merge-multiple: true' ".github/workflows/$workflow.yml"; then
     printf '%s merges artifacts before validation\n' "$workflow" >&2

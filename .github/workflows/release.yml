@@ -3,10 +3,18 @@ name: Release
 on:
   workflow_call:
     inputs:
+      heavy-test-task:
+        description: The Gradle task that runs the heavy tests when no nightly passed on the tagged commit
+        type: string
+        default: heavyTest
       lint-task:
-        description: The Gradle task that runs Android Lint; any error it reports stops the release
+        description: The Gradle task that runs Android Lint; any error it reports stops the release; empty runs no Lint
         type: string
         default: lint
+      nightly-workflow:
+        description: The file name of the caller's nightly workflow, whose green run on the tagged commit spares the tests
+        type: string
+        default: nightly.yml
       java-version:
         description: The JDK the build runs on, Temurin
         type: string
@@ -19,30 +27,65 @@ on:
         description: A pattern of artifact names; every file is attached and filenames must be unique
         type: string
         default: ''
+      dry-run:
+        description: Run from any event, test and write the notes, but create no release
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
-  lint:
-    name: Run Android Lint
+  gate:
+    name: Find a green nightly on the commit
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run-tests: ${{ steps.gate.outputs.run-tests }}
+    env:
+      TAG: ${{ github.ref_name }}
+      REF_TYPE: ${{ github.ref_type }}
+      DELETED: ${{ github.event.deleted }}
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      NIGHTLY: ${{ inputs.nightly-workflow }}
+      GATING: .release/workflows/.github/release-gating
+    steps:
+      - name: Check the tag
+        if: ${{ !inputs.dry-run }}
+        run: |
+          [[ $GITHUB_EVENT_NAME == push && $DELETED == false && $REF_TYPE == tag && $TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            { echo "::error::A release runs on an X.Y.Z or vX.Y.Z tag push, not the $REF_TYPE $TAG"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release/workflows
+          sparse-checkout: |
+            .github/prerelease
+            .github/release-gating
+          persist-credentials: false
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$GATING/gate.sh" "$GITHUB_EVENT_NAME" "$NIGHTLY" "$COMMIT"'
+
+  tests:
+    name: Run the heavy tests and Android Lint
+    needs: gate
+    if: needs.gate.outputs.run-tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
     permissions:
       contents: read
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
     env:
-      TAG: ${{ github.ref_name }}
-      REF_TYPE: ${{ github.ref_type }}
-      DELETED: ${{ github.event.deleted }}
+      HEAVY_TEST_TASK: ${{ inputs.heavy-test-task }}
       LINT_TASK: ${{ inputs.lint-task }}
     steps:
-      - name: Check the tag
-        working-directory: .
-        run: |
-          [[ $GITHUB_EVENT_NAME == push && $DELETED == false && $REF_TYPE == tag && $TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-            { echo "::error::A release runs on an X.Y.Z or vX.Y.Z tag push, not the $REF_TYPE $TAG"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -50,12 +93,16 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ inputs.java-version }}
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
-      - run: ./gradlew "$LINT_TASK"
+      - id: gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - run: xvfb-run --auto-servernum ./gradlew "$HEAVY_TEST_TASK" --continue
+      - if: ${{ !cancelled() && steps.gradle.outcome == 'success' && inputs.lint-task != '' }}
+        run: ./gradlew "$LINT_TASK" --continue
 
   publish:
     name: Publish the release
-    needs: lint
+    needs: [gate, tests]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.tests.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -85,16 +132,19 @@ jobs:
           path: ${{ env.ASSETS_DIR }}
           merge-multiple: false
       - name: Write the notes
+        env:
+          CLIFF_RANGE: ${{ inputs.dry-run && '--unreleased' || '--current' }}
         run: |
-          npx --yes git-cliff@2.14.2 --current --strip header >"$NOTES_FILE"
+          npx --yes git-cliff@2.14.2 "$CLIFF_RANGE" --strip header >"$NOTES_FILE"
           cat "$NOTES_FILE" >>"$GITHUB_STEP_SUMMARY"
       - name: Publish the GitHub release
+        if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           "$SCRIPTS/check-assets.sh"
           assets=()
           while IFS= read -r -d '' file; do assets+=("$file"); done <"$RUNNER_TEMP/assets.list"
-          "$SCRIPTS/tag-unmoved.sh" "$TAG" "$GITHUB_SHA" Lint
+          "$SCRIPTS/tag-unmoved.sh" "$TAG" "$GITHUB_SHA" 'the release checks'
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "${TAG#v}" --notes-file "$NOTES_FILE" -- ${assets[@]+"${assets[@]}"}
