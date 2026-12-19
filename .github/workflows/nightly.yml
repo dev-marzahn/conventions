@@ -36,23 +36,21 @@ jobs:
       contents: read
     outputs:
       run-tests: ${{ steps.gate.outputs.run-tests }}
-    env:
-      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-      GATING: .nightly/workflows/.github/release-gating
+      commit: ${{ steps.gate.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .nightly/workflows
+          path: .release-gating
           sparse-checkout: |
             .github/prerelease
             .github/release-gating
           persist-credentials: false
       - id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: '"$GATING/gate.sh" "$GITHUB_EVENT_NAME" "$(basename "${GITHUB_WORKFLOW_REF%@*}")" "$COMMIT"'
+        uses: ./.release-gating/.github/release-gating/gate
+        with:
+          on-lookup-error: run-tests
 
   tests:
     name: Run the heavy tests and Android Lint
@@ -62,22 +60,21 @@ jobs:
     timeout-minutes: 360
     permissions:
       contents: read
-    defaults:
-      run:
-        working-directory: ${{ inputs.working-directory }}
-    env:
-      HEAVY_TEST_TASK: ${{ inputs.heavy-test-task }}
-      LINT_TASK: ${{ inputs.lint-task }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.gate.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          distribution: temurin
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: .github/release-gating
+          persist-credentials: false
+      - uses: ./.release-gating/.github/release-gating/tests
+        with:
+          heavy-test-task: ${{ inputs.heavy-test-task }}
+          lint-task: ${{ inputs.lint-task }}
           java-version: ${{ inputs.java-version }}
-      - id: gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
-      - run: xvfb-run --auto-servernum ./gradlew "$HEAVY_TEST_TASK" --continue
-      - if: ${{ !cancelled() && steps.gradle.outcome == 'success' && inputs.lint-task != '' }}
-        run: ./gradlew "$LINT_TASK" --continue
+          working-directory: ${{ inputs.working-directory }}

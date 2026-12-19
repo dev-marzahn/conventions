@@ -1,0 +1,31 @@
+name: Find a green nightly on the commit
+description: Decides whether this run tests the commit; only a nightly that passed on it spares the tests, and a manual run always tests
+
+inputs:
+  nightly-workflow:
+    description: The file name of the nightly workflow whose green run spares the tests; empty is the workflow of this run
+    default: ''
+  on-lookup-error:
+    description: What a failed lookup of the nightly runs does, run-tests or fail
+    required: true
+
+outputs:
+  run-tests:
+    description: true when this run tests the commit
+    value: ${{ steps.gate.outputs.run-tests }}
+  commit:
+    description: The commit the gate judged, which the tests check out
+    value: ${{ steps.gate.outputs.commit }}
+
+runs:
+  using: composite
+  steps:
+    - id: gate
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        NIGHTLY: ${{ inputs.nightly-workflow }}
+        ON_LOOKUP_ERROR: ${{ inputs.on-lookup-error }}
+        GATE: ${{ github.action_path }}/../gate.sh
+      run: '"$GATE" "$GITHUB_EVENT_NAME" "${NIGHTLY:-$(basename "${GITHUB_WORKFLOW_REF%@*}")}" "$COMMIT" "$ON_LOOKUP_ERROR"'

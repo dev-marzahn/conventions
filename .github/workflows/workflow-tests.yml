@@ -29,4 +29,4 @@ jobs:
       - run: .github/prerelease/test-tag-unmoved.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/release-this-repo/test.sh
       - run: .github/pr-size/test.sh
-      - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/release-gating/test.sh
+      - run: .github/release-gating/test.sh

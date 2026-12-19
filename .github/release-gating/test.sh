@@ -30,8 +30,9 @@ gate() {
   local case=$1 event=$2 nightly=$3 history=$4 expected=$5 status=0
   : >"$GITHUB_OUTPUT"
   : >"$GITHUB_STEP_SUMMARY"
-  history=$history api=${api:-up} "$here/gate.sh" "$event" "$nightly" abc1234 2>"$work/err" || status=$?
-  [ "$status:$(<"$GITHUB_OUTPUT")" = "$expected" ] ||
+  history=$history api=${api:-up} "$here/gate.sh" "$event" "$nightly" abc1234 "${on_lookup_error:-fail}" \
+    >"$work/out" 2>"$work/err" || status=$?
+  [ "$status:$(grep '^run-tests=' "$GITHUB_OUTPUT")" = "$expected" ] ||
     { echo "FAIL: $case: exit $status, output $(<"$GITHUB_OUTPUT") $(<"$work/err")" >&2; failed=1; }
 }
 
@@ -45,6 +46,8 @@ grep -qxF 'Skipped the tests: the nightly https://runs/2 already passed on abc12
   { echo "FAIL: a skip does not name the green run: $(<"$GITHUB_STEP_SUMMARY")" >&2; failed=1; }
 gate 'a scheduled nightly on a commit whose only nightly failed runs' schedule nightly.yml "$failed_only" '0:run-tests=true'
 [ ! -s "$GITHUB_STEP_SUMMARY" ] || { echo 'FAIL: a run claims a skip in its summary' >&2; failed=1; }
+grep -qxF 'commit=abc1234' "$GITHUB_OUTPUT" ||
+  { echo "FAIL: the gate does not name the commit the tests check out: $(<"$GITHUB_OUTPUT")" >&2; failed=1; }
 gate 'a scheduled nightly on an untested commit runs' schedule nightly.yml '' '0:run-tests=true'
 gate 'a green nightly on another commit does not count' schedule nightly.yml "$green_elsewhere" '0:run-tests=true'
 gate 'a manual nightly on a commit with a green nightly runs' workflow_dispatch nightly.yml "$green" '0:run-tests=true'
@@ -52,12 +55,12 @@ api=down gate 'a manual nightly asks nothing of the API' workflow_dispatch night
 gate 'a release on a commit with a green nightly skips the tests' push nightly.yml "$green" '0:run-tests=false'
 gate 'a release on a commit whose only nightly failed runs the tests' push nightly.yml "$failed_only" '0:run-tests=true'
 gate 'a green run of another workflow does not count' push canary.yml "$green" '0:run-tests=true'
-api=down gate 'a failed lookup fails the gate' push nightly.yml "$green" '1:'
-"$here/gate.sh" push nightly.yml >/dev/null 2>&1 && { echo 'FAIL: two arguments pass' >&2; failed=1; }
-
-python3 -I -c '
-import sys, yaml
-nightly, release = (yaml.safe_load(open(f".github/workflows/{name}.yml"))["jobs"]["tests"] for name in ("nightly", "release"))
-sys.exit(nightly != release)' || { echo 'FAIL: the tests jobs of nightly.yml and release.yml differ' >&2; failed=1; }
+api=down gate 'a failed lookup fails a gate that must fail closed' push nightly.yml "$green" '2:'
+api=down on_lookup_error=run-tests gate 'a failed lookup runs the tests of a gate that may' schedule nightly.yml "$green" \
+  '0:run-tests=true'
+grep -q '^::warning::Could not look up' "$work/out" ||
+  { echo 'FAIL: a failed lookup that runs the tests warns of nothing' >&2; failed=1; }
+"$here/gate.sh" push nightly.yml abc1234 >/dev/null 2>&1 && { echo 'FAIL: three arguments pass' >&2; failed=1; }
+"$here/gate.sh" push nightly.yml abc1234 skip >/dev/null 2>&1 && { echo 'FAIL: an unknown lookup choice passes' >&2; failed=1; }
 
 exit "$failed"

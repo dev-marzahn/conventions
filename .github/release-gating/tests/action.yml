@@ -1,0 +1,37 @@
+name: Run the heavy tests and Android Lint
+description: Runs the heavy tests under a virtual display, then Lint even when a heavy test failed, on the checked-out build
+
+inputs:
+  heavy-test-task:
+    description: The Gradle task that runs the heavy tests
+    required: true
+  lint-task:
+    description: The Gradle task that runs Android Lint; empty runs no Lint
+    required: true
+  java-version:
+    description: The JDK the build runs on, Temurin
+    required: true
+  working-directory:
+    description: The directory holding the Gradle build, relative to the repository root
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+    - id: gradle
+      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        HEAVY_TEST_TASK: ${{ inputs.heavy-test-task }}
+      run: xvfb-run --auto-servernum ./gradlew "$HEAVY_TEST_TASK" --continue
+    - if: ${{ !cancelled() && steps.gradle.outcome == 'success' && inputs.lint-task != '' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        LINT_TASK: ${{ inputs.lint-task }}
+      run: ./gradlew "$LINT_TASK" --continue
