@@ -1,7 +1,7 @@
 plugins {
     base
     `version-catalog`
-    `maven-publish`
+    id("licensed-publishing")
 }
 
 val gradleVersion = rootProject.file("gradle-version.txt").readText().trim()

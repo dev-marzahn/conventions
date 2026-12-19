@@ -6,14 +6,15 @@ androidx-test-runner = "1.7.0"
 coil = "3.6.3"
 compose-material3 = "1.12.0-alpha03"
 compose-multiplatform = "1.12.2"
+compose-rules = "0.7.0"
 java-keyring = "1.0.4"
 jetbrains-lifecycle = "2.11.0"
 jetbrains-navigation3 = "1.2.0"
 jna = "5.19.1"
 junit = "5.14.4"
 koin = "4.2.2"
-koin-plugin = "1.2.3"
-kotlin = "2.4.21"
+koin-plugin = "1.2.4"
+kotlin = "2.4.20"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.13.0"
 ktor = "3.6.2"
@@ -47,6 +48,8 @@ jetbrains-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecyc
 jetbrains-lifecycle-viewmodel-navigation3 = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "jetbrains-lifecycle" }
 
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+
+compose-rules-detekt = { module = "io.nlopez.compose.rules:detekt", version.ref = "compose-rules" }
 
 koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
 koin-android = { module = "io.insert-koin:koin-android", version.ref = "koin" }

@@ -6,7 +6,12 @@ import kotlin.test.assertTrue
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 
-class SampleBuild(private val dir: File, pluginId: String, buildScript: String) {
+class SampleBuild(
+    private val dir: File,
+    pluginId: String,
+    buildScript: String,
+    catalogPlugins: List<String> = emptyList(),
+) {
     private val version = requireNotNull(System.getProperty("conventions.version")) {
         "System property conventions.version is unset: run the samples through ./gradlew :plugins:test, which sets it."
     }
@@ -14,15 +19,24 @@ class SampleBuild(private val dir: File, pluginId: String, buildScript: String) 
     init {
         write("gradle.properties", "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g")
         write("settings.gradle.kts", settings())
+        val pluginLines = listOf(pluginRequest(pluginId)) + catalogPlugins.map { "alias(conventions.plugins.$it)" }
         write(
             "build.gradle.kts",
-            """
-            plugins {
-                id("$pluginId") version "$version"
-            }
-
-            """.trimIndent() + buildScript.trimIndent(),
+            buildString {
+                appendLine("plugins {")
+                pluginLines.forEach(::appendLine)
+                appendLine("}")
+                appendLine()
+                append(buildScript.trimIndent())
+            },
         )
+    }
+
+    fun pluginRequest(pluginId: String): String = """id("$pluginId") version "$version""""
+
+    fun include(vararg modules: String) {
+        val includes = buildString { modules.forEach { appendLine("""include("$it")""") } }
+        dir.resolve("settings.gradle.kts").appendText(includes)
     }
 
     fun write(path: String, text: String) {
@@ -85,7 +99,7 @@ class SampleBuild(private val dir: File, pluginId: String, buildScript: String) 
             resolutionStrategy {
                 eachPlugin {
                     if (requested.id.namespace == "conventions") {
-                        useModule("$GROUP:plugins:${'$'}{requested.version}")
+                        useModule("$GROUP:plugins:" + requested.version)
                     }
                 }
             }
@@ -99,6 +113,11 @@ class SampleBuild(private val dir: File, pluginId: String, buildScript: String) 
                 google()
                 mavenCentral()
             }
+            versionCatalogs {
+                create("conventions") {
+                    from("$GROUP:catalog:$version")
+                }
+            }
         }
 
         rootProject.name = "sample"
@@ -107,6 +126,6 @@ class SampleBuild(private val dir: File, pluginId: String, buildScript: String) 
     private companion object {
         const val GROUP = "com.github.dev-marzahn.conventions"
         const val CLASS_FILE_VERSION_OF_JAVA_ZERO = 44
-        val TEST_CASE = Regex("""<testcase name="(\w+)\(\)"""")
+        val TEST_CASE = Regex("""<testcase name="(\w+)(?:\(\))?"""")
     }
 }

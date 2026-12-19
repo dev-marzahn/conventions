@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     `kotlin-dsl`
-    `maven-publish`
+    id("licensed-publishing")
     alias(libs.plugins.detekt)
 }
 
@@ -71,7 +71,7 @@ val androidSdk: Provider<String> = providers.environmentVariable("ANDROID_HOME")
 
 tasks.test {
     description = "Builds sample consumers that apply each plugin as published to Maven local."
-    dependsOn(tasks.publishToMavenLocal, ":rules:publishToMavenLocal")
+    dependsOn(tasks.publishToMavenLocal, ":rules:publishToMavenLocal", ":testing:publishToMavenLocal", ":catalog:publishToMavenLocal")
     systemProperty("conventions.version", project.version.toString())
     val sdk = androidSdk
     doFirst {

@@ -12,6 +12,7 @@ import dev.marzahn.conventions.gradle.isTypedDetektTask
 import dev.marzahn.conventions.gradle.detektTaskOf
 import dev.marzahn.conventions.gradle.registerSharedDetektConfig
 import dev.marzahn.conventions.gradle.removeFromCheck
+import dev.marzahn.conventions.gradle.skipSourcesUnder
 import org.gradle.language.base.plugins.LifecycleBasePlugin
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 
@@ -20,9 +21,9 @@ plugins {
 }
 
 detekt {
-    buildUponDefaultConfig = true
-    parallel = true
-    config.setFrom(registerSharedDetektConfig())
+    buildUponDefaultConfig.convention(true)
+    parallel.convention(true)
+    config.setFrom(registerSharedDetektConfig(), config.from.toList())
 }
 
 dependencies {
@@ -30,6 +31,10 @@ dependencies {
 }
 
 private val typedDetektTasks = tasks.withType<Detekt>().named { isTypedDetektTask(it) }
+
+typedDetektTasks.configureEach {
+    skipSourcesUnder(layout.buildDirectory)
+}
 
 removeFromCheck(UNTYPED_DETEKT_TASK)
 

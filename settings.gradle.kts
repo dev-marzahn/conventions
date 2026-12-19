@@ -1,3 +1,7 @@
+pluginManagement {
+    includeBuild("build-logic")
+}
+
 dependencyResolutionManagement {
     repositories {
         google {
@@ -17,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "conventions"
-include("catalog", "plugins", "rules", "keeping-up")
+include("catalog", "plugins", "rules", "testing", "keeping-up")

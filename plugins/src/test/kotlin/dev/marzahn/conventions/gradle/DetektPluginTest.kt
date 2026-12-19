@@ -85,6 +85,119 @@ class DetektPluginTest {
     }
 
     @Test
+    fun `an Android app runs the catalog's compose-rules on the shared detekt`() {
+        val sample = SampleBuild(
+            dir.root,
+            "conventions.android-app",
+            """
+            android {
+                namespace = "sample.app"
+            }
+
+            dependencies {
+                detektPlugins(conventions.compose.rules.detekt)
+            }
+            """,
+        )
+        sample.write("src/main/AndroidManifest.xml", "<manifest />")
+        sample.write(
+            "src/main/kotlin/androidx/compose/runtime/Composable.kt",
+            """
+            package androidx.compose.runtime
+
+            annotation class Composable
+            """,
+        )
+        sample.write(
+            "src/main/kotlin/sample/Greeting.kt",
+            """
+            package sample
+
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun Greeting(name: String) {
+                println(name)
+            }
+            """,
+        )
+
+        val result = sample.runAndFail("detektDebug")
+
+        assertContains(result.output, "[UnnecessaryComposable]")
+    }
+
+    @Test
+    fun `detekt settings a consumer sets once in its root build reach every module's detekt`() {
+        val sample = SampleBuild(dir.root, "conventions.kotlin-jvm", "")
+        sample.write(
+            "build.gradle.kts",
+            """
+            plugins {
+                ${sample.pluginRequest("conventions.kotlin-jvm")} apply false
+            }
+
+            subprojects {
+                pluginManager.withPlugin("dev.detekt") {
+                    extensions.configure<dev.detekt.gradle.extensions.DetektExtension> {
+                        buildUponDefaultConfig = false
+                    }
+                }
+            }
+            """,
+        )
+        sample.include("first", "second")
+        listOf("first", "second").forEach { module ->
+            sample.write("$module/build.gradle.kts", """plugins { id("conventions.kotlin-jvm") }""")
+            sample.write("$module/src/main/kotlin/sample/$module/Sample.kt", emptyFunction("sample.$module"))
+        }
+
+        val result = sample.run("check")
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":first:detektMain")?.outcome)
+        assertEquals(TaskOutcome.SUCCESS, result.task(":second:detektMain")?.outcome)
+    }
+
+    @Test
+    fun `the root's config-detekt-detekt yml applies to every module after the shared config`() {
+        val sample = SampleBuild(dir.root, "conventions.detekt", """apply(plugin = "org.jetbrains.kotlin.jvm")""")
+        sample.write(
+            "config/detekt/detekt.yml",
+            """
+            empty-blocks:
+              EmptyFunctionBlock:
+                active: false
+            """,
+        )
+        sample.write("src/main/kotlin/sample/Sample.kt", emptyFunction("sample"))
+
+        val result = sample.run("check")
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":detektMain")?.outcome)
+    }
+
+    @Test
+    fun `typed detekt skips sources generated under the build directory`() {
+        val sample = SampleBuild(
+            dir.root,
+            "conventions.detekt",
+            """
+            apply(plugin = "org.jetbrains.kotlin.jvm")
+
+            the<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension>().sourceSets.named("main") {
+                kotlin.srcDir(layout.buildDirectory.dir("generated/sample/kotlin"))
+            }
+            """,
+        )
+        sample.write("build/generated/sample/kotlin/sample/generated/Generated.kt", emptyFunction("sample.generated"))
+        sample.writeKotlinClass("src/main/kotlin", "Handwritten")
+
+        val result = sample.run("check")
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":detektMain")?.outcome)
+    }
+
+    @Test
     fun `a KMP library's check fails on an Android API above the shared minSdk, and on its host tests`() {
         val sample = SampleBuild(
             dir.root,
@@ -116,6 +229,13 @@ class DetektPluginTest {
         assertContains(result.output, "$RECENTS_CALL requires API 33 (minSdk 26)")
         assertContains(result.output, Regex("""Caller\.kt.*\[UseOrEmpty]"""))
     }
+
+    private fun emptyFunction(packageName: String) =
+        """
+        package $packageName
+
+        fun nothing() {}
+        """
 
     private companion object {
         const val RECENTS_CALL = "android/app/Activity.setRecentsScreenshotEnabled(Z)V"

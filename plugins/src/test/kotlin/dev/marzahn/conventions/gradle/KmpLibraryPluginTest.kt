@@ -10,7 +10,7 @@ class KmpLibraryPluginTest {
     @get:Rule
     val dir = TemporaryFolder()
 
-    private fun sample(buildScript: String) =
+    private fun sample(buildScript: String, catalogPlugins: List<String> = emptyList()) =
         SampleBuild(
             dir.root,
             "conventions.kmp-library",
@@ -22,6 +22,7 @@ class KmpLibraryPluginTest {
             }
 
             """.trimIndent() + buildScript.trimIndent(),
+            catalogPlugins,
         ).apply {
             writeKotlinClass("src/commonMain/kotlin", "Sample")
             write(
@@ -37,6 +38,22 @@ class KmpLibraryPluginTest {
     @Test
     fun `a KMP library applying only its plugin builds for the JVM and Android`() {
         sample("").run("assemble")
+    }
+
+    @Test
+    fun `the catalog's Koin compiler plugin compiles under warnings as errors`() {
+        val sample = sample(
+            """
+            kotlin {
+                sourceSets.commonMain.dependencies {
+                    implementation(conventions.koin.core)
+                }
+            }
+            """,
+            catalogPlugins = listOf("koin.compiler"),
+        )
+
+        sample.run("compileKotlinJvm", "compileAndroidMain")
     }
 
     @Test
