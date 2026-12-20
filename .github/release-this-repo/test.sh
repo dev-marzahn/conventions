@@ -67,6 +67,7 @@ mkdir -p .github/prerelease
 cp -R "$source_root/.github/release-this-repo" .github/
 cp "$source_root/.github/prerelease/tag-unmoved.sh" .github/prerelease/
 cp "$source_root/cliff.toml" .
+fixtures=$source_root/.github/release-this-repo/fixtures
 commit() { git -c user.name=test -c user.email=test@example.com commit --quiet --allow-empty -m "$1"; }
 commit 'feat(gradle): first plugins'
 git tag 100.0.0
@@ -80,6 +81,11 @@ commit 'chore: a skipped change on a branch'
 git checkout --quiet -
 git -c user.name=test -c user.email=test@example.com merge --quiet --no-ff -m 'Merge branch side' side
 git tag 100.1.2
+commit "$(<"$fixtures/breaking-with-migration.txt")"
+commit "$(<"$fixtures/breaking-without-migration.txt")"
+commit "$(<"$fixtures/breaking-with-trailing-migration.txt")"
+commit "$(<"$fixtures/non-breaking.txt")"
+git tag 101.0.0
 
 jitpack=$work/jitpack
 export GITHUB_REPOSITORY=o/r JITPACK_URL="file://$jitpack" JITPACK_WAIT_SECONDS=0 JITPACK_INTERVAL_SECONDS=0
@@ -144,6 +150,18 @@ releases 'a tag with only skipped commits' 100.1.1 '## 100.1.1 (' "$(coordinates
 
 jitpack_built 100.1.2 ok
 releases 'a tag with only a merge commit' 100.1.2 '## 100.1.2 (' "$(coordinates 100.1.2)"
+
+jitpack_built 101.0.0 ok
+releases 'a breaking release' 101.0.0 '## 101.0.0 (' "$(coordinates 101.0.0)"
+notes=$(<"$work/released-notes")
+changelog=${notes#*$'\n\n'}
+changelog=${changelog%%$'\n\n### JitPack'*}
+printf '%s\n' "$changelog" | awk '
+  /^$/ { blank = 1; next }
+  blank && !/^  / { print "" }
+  { blank = 0; print }
+' >"$work/actual-notes"
+diff -u "$fixtures/expected-notes.md" "$work/actual-notes" >"$work/log" || fail 'a breaking release: unexpected changelog'
 
 jitpack_built 100.1.0 ok
 rm -f "$work/released"

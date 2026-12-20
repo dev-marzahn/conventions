@@ -35,7 +35,7 @@ git -C "$repo" config commit.gpgsign false
 git -C "$repo" config tag.gpgsign false
 git -C "$repo" add cliff.toml package.json
 git -C "$repo" commit -q -m "chore: initial"
-git -C "$repo" tag 100.0.0
+initial=$(git -C "$repo" rev-parse HEAD)
 
 printf 'a\n' >"$repo/a.txt"
 git -C "$repo" add a.txt
@@ -47,13 +47,34 @@ git -C "$repo" add b.txt
 git -C "$repo" commit -q -m "fix(workflows): second change"
 head=$(git -C "$repo" rev-parse HEAD)
 
+(cd "$repo" && RUNNER_TEMP="$tampered_cache" "$scripts/notes.sh" canary "$head" "" \
+  https://example.com/o/r https://example.com/o/r/actions/runs/1) >"$work/no-tag-notes.md"
+
+grep -Fq '### New since the previous canary' "$work/no-tag-notes.md"
+grep -Fq 'This is the first canary, so there is no previous one to compare with.' "$work/no-tag-notes.md"
+grep -Fq '### Everything since the start' "$work/no-tag-notes.md"
+grep -Fq 'First change' "$work/no-tag-notes.md"
+grep -Fq 'Fix: Second change' "$work/no-tag-notes.md"
+! grep -Fiq 'initial' "$work/no-tag-notes.md"
+! grep -Fq 'Compare:' "$work/no-tag-notes.md"
+
+git -C "$repo" tag 100.0.0 "$initial"
+
 (cd "$repo" && RUNNER_TEMP="$tampered_cache" "$scripts/notes.sh" canary "$head" "$previous" \
-  https://example.com/o/r https://example.com/o/r/actions/runs/1) >"$work/notes.md"
+  https://example.com/o/r https://example.com/o/r/actions/runs/2) >"$work/notes.md"
 
 grep -Fq '### New since the previous canary' "$work/notes.md"
 grep -Fq 'Fix: Second change' "$work/notes.md"
 grep -Fq '### Everything since 100.0.0' "$work/notes.md"
 grep -Fq 'First change' "$work/notes.md"
+
+if (cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=tag.sort GIT_CONFIG_VALUE_0=badfield \
+  RUNNER_TEMP="$tampered_cache" "$scripts/notes.sh" canary "$head" "" \
+  https://example.com/o/r https://example.com/o/r/actions/runs/3) >"$work/failed-notes.md" 2>/dev/null; then
+  echo "expected notes.sh to fail on tag lookup error" >&2
+  exit 1
+fi
+[ ! -s "$work/failed-notes.md" ]
 
 fake_work="$work/publish"
 mkdir -p "$fake_work/bin"

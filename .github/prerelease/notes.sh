@@ -48,7 +48,12 @@ else
   printf 'This is the first %s, so there is no previous one to compare with.\n' "$channel"
 fi
 
-printf '\n### Everything since %s\n\n' "$stable_tag"
-changes "$stable_tag..$commit"
-echo
-compare "$stable_tag" "$stable_tag"
+if [ -n "$stable_tag" ]; then
+  printf '\n### Everything since %s\n\n' "$stable_tag"
+  changes "$stable_tag..$commit"
+  echo
+  compare "$stable_tag" "$stable_tag"
+else
+  printf '\n### Everything since the start\n\n'
+  changes "$commit"
+fi
