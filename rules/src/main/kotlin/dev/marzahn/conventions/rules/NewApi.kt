@@ -7,9 +7,6 @@ import dev.detekt.api.Entity
 import dev.detekt.api.Finding
 import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
-import dev.detekt.api.RuleSet
-import dev.detekt.api.RuleSetId
-import dev.detekt.api.RuleSetProvider
 import dev.detekt.api.config
 import java.io.File
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
@@ -40,11 +37,6 @@ import org.jetbrains.kotlin.psi.KtReferenceExpression
 import org.jetbrains.kotlin.psi.KtSuperTypeCallEntry
 import org.jetbrains.kotlin.psi.KtUnaryExpression
 import org.jetbrains.kotlin.psi.psiUtil.getStrictParentOfType
-
-class ConventionsRuleSetProvider : RuleSetProvider {
-    override val ruleSetId = RuleSetId("conventions")
-    override fun instance() = RuleSet(ruleSetId, listOf(::NewApi))
-}
 
 class NewApi(config: Config) :
     Rule(config, "Platform members, and members annotated @RequiresApi, newer than minSdk."),
