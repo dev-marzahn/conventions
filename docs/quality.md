@@ -38,6 +38,14 @@ the test compilations' tasks in a KMP library. The plain `detekt` task and the `
 types and stay out of `check`; a build that puts `detekt` back into `check` fails, naming the task. The typed tasks
 skip sources under the module's build directory, where generated code lands.
 
+### Unused imports in common code
+
+If you disabled `UnusedImport` in a KMP module because a platform member shadows a common extension, you can
+turn it back on. For example, keep `import kotlinx.coroutines.IO` in `commonMain` when you use `Dispatchers.IO`.
+The typed tasks `detektMainJvm` and `detektMainAndroid` resolve `IO` to a platform member but accept the import
+that common code needs. Both tasks still report unused imports in `commonMain` and respect your `UnusedImport`
+settings and [baselines](#existing-findings).
+
 ### Compose rules
 
 The catalog's `compose-rules-detekt` runs on the shared detekt. A module with Compose code adds it:
