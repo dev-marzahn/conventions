@@ -4,12 +4,16 @@ The Renovate preset that opens a bump pull request in each consumer, and the dri
 
 ## The Renovate preset
 
-Install [Mend's hosted Renovate GitHub app](https://github.com/apps/renovate) and grant it access to the consumer's repo. Without the app, no bump pull request opens. Update the pins by hand or the [drift check](#the-drift-check) fails on the consumer's pull requests once the oldest pin falls two releases behind.
+Install [Mend's hosted Renovate GitHub app](https://github.com/apps/renovate). Grant it access to each repo that extends the preset. It needs no access to other repos for this setup.
+
+Without the app, Renovate opens no bump pull request. Update the pins by hand or the [drift check](#the-drift-check) fails on the consumer's pull requests once the oldest pin falls two releases behind.
 
 Look for the **Configure Renovate** onboarding pull request or, after a release, a bump pull request from `renovate/conventions`.
 
-- If the default branch has a `renovate.json`, add the preset to its `extends` list. Renovate closes any open onboarding pull request on its own.
-- Otherwise, add the preset to `renovate.json` in the onboarding pull request and merge it:
+- If the default branch has a `renovate.json`, edit that file. Renovate closes any open onboarding pull request on its own.
+- Otherwise, edit `renovate.json` in the onboarding pull request before merging it.
+
+Append `github>dev-marzahn/conventions` to `extends` unless it's already there. Keep the other presets (such as `config:recommended`) and all other settings, including `enabledManagers` and `packageRules`. If `extends` is missing, add this key:
 
 ```json
 {
@@ -17,12 +21,19 @@ Look for the **Configure Renovate** onboarding pull request or, after a release,
 }
 ```
 
-Renovate reads `default.json` at the root of this repo's default branch. The preset groups these updates in one pull request:
+Renovate reads `default.json` at the root of this repo's default branch and groups these updates in one pull request. If you restrict `enabledManagers`, include the manager for each pin you use:
 
-- every `com.github.dev-marzahn.conventions:<artifact>:X.Y.Z` coordinate written out in full in a `*.gradle.kts` file or a `*.versions.toml` catalog: the catalog, the plugins and the rules;
-- every workflow called as `dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z`, and every step that runs the
-  signing action as `dev-marzahn/conventions/.github/android-signing@X.Y.Z`;
-- the Gradle wrapper, to the Gradle version this repo publishes and no further.
+- `custom.regex` for full `com.github.dev-marzahn.conventions:<artifact>:X.Y.Z` coordinates in `*.gradle.kts` files and `*.versions.toml` catalogs (catalog, plugins and rules);
+- `github-actions` for workflows called as `dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z` and steps that run the signing action as `dev-marzahn/conventions/.github/android-signing@X.Y.Z`;
+- `gradle-wrapper` for the Gradle wrapper, up to the Gradle version this repo publishes.
+
+If Dependabot also updates GitHub Actions, you can get a second pull request for the same workflow refs. In `.github/dependabot.yml`, remove the `github-actions` entry to stop Dependabot version updates for GitHub Actions. To keep updates for other repos, keep the entry and add these `ignore` items for the repo and its workflow paths:
+
+```yaml
+ignore:
+  - dependency-name: "dev-marzahn/conventions"
+  - dependency-name: "dev-marzahn/conventions/.github/workflows/*"
+```
 
 Write the whole coordinate in one quoted string. The preset disables Renovate's Gradle manager for this group and uses a regex that cannot match a coordinate split across `module` and `version.ref`. For each match, Renovate looks up releases in this repo's tags.
 
@@ -40,8 +51,7 @@ jobs:
     uses: dev-marzahn/conventions/.github/workflows/drift.yml@X.Y.Z
 ```
 
-It checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow of this repo. A step's pin of
-the signing action is not checked. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored). It passes at the latest release or one behind, and fails two or more behind, on a version that is no release, and when nothing is pinned. Its log names the file and version that decided:
+It checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow or the signing action from this repo. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored). It passes at the latest release or one behind, and fails two or more behind, on a version that is no release, and when nothing is pinned. Its log names the file and version that decided:
 
 ```text
 settings.gradle.kts pins 100.9.0, 2 of 1 allowed releases behind 101.0.0.
