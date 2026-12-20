@@ -1,0 +1,90 @@
+name: Prerelease over old release self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: prerelease-over-old-self-test
+
+permissions: {}
+
+env:
+  CHANNEL: prerelease-over-old-self-test
+  SEED_TITLE: Prerelease self-test seed
+
+jobs:
+  verify-seed:
+    if: github.event.label.name == 'prerelease-over-old-self-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify seeded test release precedes a workflow change
+        run: |
+          rel=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$CHANNEL")
+          jq -e --arg title "$SEED_TITLE" '.draft == false and .prerelease == true and .name == $title' <<<"$rel" >/dev/null || {
+            echo "::error::Expected prerelease '$SEED_TITLE' at tag '$CHANNEL'"
+            exit 1
+          }
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$CHANNEL" --jq '.object.sha')
+          git cat-file -e "$sha^{commit}" || {
+            echo "::error::Seeded tag '$CHANNEL' ($sha) is not in repository history"
+            exit 1
+          }
+          [ "$sha" != "$GITHUB_SHA" ] || {
+            echo "::error::Seeded tag '$CHANNEL' already points at $GITHUB_SHA"
+            exit 1
+          }
+          changed=$(git diff --name-only "$sha" "$GITHUB_SHA" -- .github/workflows/)
+          [ -n "$changed" ] || {
+            echo "::error::No workflow change between seeded commit $sha and $GITHUB_SHA"
+            exit 1
+          }
+          echo "Verified seed release at $sha with workflow changes to $GITHUB_SHA:"
+          printf '%s\n' "$changed"
+
+  publish:
+    needs: verify-seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Publish over seeded test release
+        run: |
+          state=$(.github/prerelease/recover.sh "$GITHUB_REPOSITORY" "$CHANNEL")
+          printf 'Self-test notes\n' >"$RUNNER_TEMP/notes.md"
+          printf 'self-test\n' >"$RUNNER_TEMP/self-test.txt"
+          CHANNEL_SNAPSHOT="$state" .github/prerelease/publish.sh \
+            "$GITHUB_REPOSITORY" "$CHANNEL" "$GITHUB_SHA" \
+            "Prerelease self-test $GITHUB_RUN_ID" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/self-test.txt"
+
+  cleanup:
+    if: always() && needs.verify-seed.result == 'success'
+    needs: [verify-seed, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Remove test channel release, stage drafts, and tag
+        run: .github/prerelease/cleanup-channel.sh "$GITHUB_REPOSITORY" "$CHANNEL"

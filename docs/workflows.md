@@ -1,10 +1,11 @@
 # Reusable workflows
 
-The check, pull request size, canary, nightly and release workflows: their files and the inputs a consumer passes.
-Call each one at the release tag the consumer pins ([pinning a release](../README.md#pinning-a-release)).
+The check, pull request size, canary, nightly and release workflows: their files and the inputs a consumer passes,
+and the Android signing action. Call each one at the release tag the consumer pins
+([pinning a release](../README.md#pinning-a-release)).
 
-No workflow takes a secret. Each job asks for the least permission it needs, so the caller grants that much to the
-calling job.
+No workflow takes a secret; the signing action reads the ones its job passes it ([signing](#signing)). Each job
+asks for the least permission it needs, so the caller grants that much to the calling job.
 
 | File | Runs | Caller grants |
 | --- | --- | --- |
@@ -289,6 +290,129 @@ jobs:
       assets-artifact: theme
 ```
 
+## Signing
+
+An Android app signs its canary, nightly and release builds in its own build jobs, from four secrets kept in two
+GitHub environments, `canary` and `release`. The action `dev-marzahn/conventions/.github/android-signing` reads the
+secrets in the job and hands them to [`conventions.android-app`](plugins.md#signing-the-release-build), which signs
+the `release` build type.
+
+### The environments
+
+| Environment | Deploys from | Named by | Required reviewers |
+| --- | --- | --- | --- |
+| `canary` | the default branch | the canary and nightly build jobs | never: canary and nightly publish without an approval |
+| `release` | release tags, `X.Y.Z` and `vX.Y.Z` | the release build job | optional, the only place one may go |
+
+Both hold secrets with the same four names. Two environments let `release` take its own key or reviewers without
+touching the prereleases.
+A pull request's jobs name neither environment, so they see no signing secret, even from a branch in the same
+repository. A repository-level secret would reach any branch that edits a workflow.
+
+| Secret | Holds |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | The keystore file, base64-encoded |
+| `ANDROID_KEYSTORE_PASSWORD` | The keystore's password |
+| `ANDROID_KEY_ALIAS` | The signing key's alias in the keystore |
+| `ANDROID_KEY_PASSWORD` | The signing key's password |
+
+### Setting them up
+
+Run these in a checkout of the app's repository, where `gh` fills in `{owner}/{repo}`. Create `canary`, open only
+to the default branch (replace `main` if yours has another name), with no reviewers:
+
+```sh
+gh api -X PUT 'repos/{owner}/{repo}/environments/canary' \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST 'repos/{owner}/{repo}/environments/canary/deployment-branch-policies' \
+  -f name=main -f type=branch
+```
+
+Create `release` with tag rules. Unlike the [release workflow's push filter](#release), these patterns also
+match prerelease tags such as `1.2.3-rc1`: `*` matches more than digits. Restrict who can create or change
+matching tags with a tag ruleset, or use one `POST` per approved tag with its exact name instead of the patterns:
+
+```sh
+gh api -X PUT 'repos/{owner}/{repo}/environments/release' \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
+  -f name='[0-9]*.[0-9]*.[0-9]*' -f type=tag
+gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
+  -f name='v[0-9]*.[0-9]*.[0-9]*' -f type=tag
+```
+
+Keep the keystore outside the checkout. Set `keystore` to its path and run this in an interactive terminal.
+Both environments get the same file. `gh` prompts for the other values so passwords stay out of shell history.
+
+```sh
+(
+  set -e
+  keystore="$HOME/.keys/release.keystore"
+  if [ ! -f "$keystore" ] || [ ! -r "$keystore" ] || [ ! -s "$keystore" ]; then
+    printf 'Expected a readable, nonempty keystore: %s\n' "$keystore" >&2
+    exit 1
+  fi
+  encoded=$(base64 < "$keystore")
+  for env in canary release; do
+    printf '%s' "$encoded" | gh secret set ANDROID_KEYSTORE_BASE64 --env "$env"
+    gh secret set ANDROID_KEYSTORE_PASSWORD --env "$env"
+    gh secret set ANDROID_KEY_ALIAS --env "$env"
+    gh secret set ANDROID_KEY_PASSWORD --env "$env"
+  done
+)
+```
+
+### The build job
+
+The job that builds the APK names its environment and, after its checkout and JDK setup, runs the action pinned to
+the release tag, then the Gradle build. The action decodes the keystore into the runner's temporary directory and
+sets `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` for the
+job's later steps. For an app with `gradlew` at the repository root, add this under `jobs:` in the canary
+and nightly examples:
+
+```yaml
+  build:
+    needs: version
+    environment: canary
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: dev-marzahn/conventions/.github/android-signing@X.Y.Z
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - run: ./gradlew assembleRelease
+```
+
+In the canary and nightly examples, set `needs: [version, build]` on `publish` so it still reads the version output.
+
+For the [release example](#release), add `build` under `jobs:`, remove `needs: version` from `build` (there is no
+`version` job) and set `environment: release` on it. Set `needs: build` on the `release` job.
+
+To attach the APK, upload it as an artifact at the end of `build` and pass its artifact name as `assets-artifact`
+to `publish-prerelease.yml` or `release.yml`.
+
+### What fails
+
+| Failure | Message |
+| --- | --- |
+| A secret is missing or blank, or the job names no environment | The action: `Missing Android signing secrets:` and each missing name |
+| `ANDROID_KEYSTORE_BASE64` is not base64 or decodes to nothing | The action: `Failed to decode ANDROID_KEYSTORE_BASE64` |
+
+For failures during the Gradle build, see [the plugin's signing cases](plugins.md#signing-the-release-build).
+
 ## Moving from release-workflows
 
 A caller of `dev-marzahn/release-workflows` changes only its `uses:` lines, to
@@ -310,7 +434,8 @@ here, and the stable tag the version counts from, which here may be a bare `X.Y.
 ## Testing a change
 
 On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint` and the tests
-in `.github/prerelease/`, `.github/pr-size/`, `.github/release-this-repo/` and `.github/release-gating/`.
+in `.github/prerelease/`, `.github/pr-size/`, `.github/release-this-repo/`, `.github/release-gating/` and
+`.github/android-signing/`.
 
 To check the nightly and release on a pull request, add one of these labels, then remove it. Both callers use
 `dry-run: true` for the release.
@@ -328,6 +453,10 @@ Remove `pr-size-self-test` afterwards. To try another limit, dispatch it on the 
 ```sh
 gh workflow run pr-size-self-test.yml --repo dev-marzahn/conventions --ref <branch> -f limit=<lines>
 ```
+
+Add the `android-signing-self-test` label to a pull request to run `android-signing-self-test.yml`, then remove it.
+It builds the fixture app in `.github/android-signing/fixture` unsigned, then signs it through the action with a
+throwaway keystore and checks the APK's certificate with `apksigner`. It names no environment and reads no secret.
 
 `canary-self-test.yml` publishes a real canary of this repository through the workflows on a pull request's
 branch. It runs only when the pull request gets the `canary-self-test` label. It needs a stable tag reachable from
