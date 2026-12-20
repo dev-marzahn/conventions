@@ -1,0 +1,21 @@
+feat(workflows): add a timeout input (#7)
+
+## Summary
+
+Adds an optional `timeout-minutes` input to the shared check workflow.
+
+```yaml
+timeout-minutes: 30
+```
+
+```
+feat(workflows)!: example in docs
+
+BREAKING CHANGE: example in docs
+```
+
+## Migration
+
+Ignored on a non-breaking commit.
+
+Scope: workflows only.

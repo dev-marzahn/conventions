@@ -88,10 +88,25 @@ Conventional commits, scoped by area, so the release notes group by it:
 - `build: ...` for this repo's own build
 - `docs: ...` for the docs
 
-Mark a breaking change with `!` (`feat(gradle)!: ...`). Write the migration
-note in the commit body as plain sentences, such as `Replace oldName with
-newName.` Avoid `Key: value` lines like `Migrate: ...`: git-cliff treats them
-as footers and omits them from the release notes.
+For a squash merge, mark a breaking change with `!` in the PR title
+(`feat(gradle)!: ...`). In the PR body, tell consumers what to change under
+`## Migration`:
+
+```md
+## Migration
+
+Replace `oldName` with `newName` in your build script.
+```
+
+Under the breaking change's bullet, readers see only the text of that
+section. The release notes cut it at the next flush-left `#` through
+`######` heading (followed by a space), so put any following material under
+a flush-left `## ` heading such as `## Evidence`. At the end of the commit
+message, only a trailing block of `Co-authored-by:`, `Signed-off-by:`,
+`Reviewed-by:`, `Acked-by:`, `Tested-by:` or `Helped-by:` trailers is
+removed; other trailers in the section stay in the note. Use plain sentences
+with inline code. The release notes omit fenced code blocks even inside
+`## Migration`. Without that section, readers see just the bullet.
 
 ## Releasing
 

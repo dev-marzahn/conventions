@@ -1,0 +1,37 @@
+feat(gradle)!: fail the check on copied Kotlin code (#5)
+
+## Summary
+
+The detekt convention now fails `check` and `fastCheck` when a block of
+17 or more Kotlin tokens is copied within a module's main sources.
+
+```diff
+ conventions.detekt
+   check / fastCheck
+     detekt
++    cpdCheck
+```
+
+Scanned: each module's main Kotlin sources.
+
+## Migration
+
+Run `./gradlew cpdBaseline` and commit each `config/cpd/baseline.txt`.
+
+See #123 for examples.
+Note: run this per module.
+
+Then run `./gradlew cpdCheck` to verify.
+
+## Evidence
+
+- Before: a copied loop passed `check`.
+- After: `CopyPasteTest` fails on duplicates outside the baseline.
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast Radius:** consumers
+
+Co-authored-by: Helper <helper@example.com>
