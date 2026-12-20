@@ -39,12 +39,9 @@ draft=$(gh api --method POST "$releases" -f "tag_name=$stage" -f "target_commiti
   -F draft=true -F prerelease=true -f "name=$title" -F "body=@$notes_file" --jq '.id')
 [[ $draft =~ ^[0-9]+$ ]] || die 'missing draft id'
 
-move_tag() {
-  gh api --method PATCH "$refs/tags/$channel" -f "sha=$1" -F force=true >/dev/null
-}
-
 promote() {
-  gh api --method PATCH "$releases/$1" -f "tag_name=$channel" -F draft=false -f make_latest=false >/dev/null
+  gh api --method PATCH "$releases/$1" -f "tag_name=$channel" -f "target_commitish=$commit" \
+    -F draft=false -f make_latest=false >/dev/null
 }
 
 if [ $# -gt 0 ]; then
@@ -70,9 +67,7 @@ if [ -n "$old_id" ]; then
   [[ $previous =~ ^[0-9a-f]{40}$ ]] || die 'published release has no channel tag'
   gh api --method PATCH "$releases/$old_id" -F draft=true -f "tag_name=$stage-old" \
     -f "target_commitish=$previous" >/dev/null
-  move_tag "$commit"
-else
-  gh api --method POST "$refs" -f "ref=refs/tags/$channel" -f "sha=$commit" >/dev/null
+  gh api --method DELETE "$refs/tags/$channel" >/dev/null
 fi
 promote "$draft"
 trap - EXIT

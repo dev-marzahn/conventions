@@ -27,13 +27,19 @@ if [[ ${0##*/} == gh ]]; then
     'api --method POST repos/o/r/releases '*)
       [ "$failure" != first ] || exit 1
       echo "${6#tag_name=}" >draft2; echo 2; exit 0 ;;
-    *'git/refs'*"sha=$commit"*) echo "$commit" >tag; exit 0 ;;
-    *'git/refs'*"sha=$old"*) [ "$failure" != restore ] || exit 1; echo "$old" >tag; exit 0 ;;
-    'api --method DELETE repos/o/r/git/refs/tags/nightly') : >tag; exit 0 ;;
-    *'releases/1 '*draft=true*) : >live; echo "$(<draft2)-old" >draft1; exit 0 ;;
-    *'releases/1 '*draft=false*) echo 1 >live; : >draft1; exit 0 ;;
-    *'releases/2 '*draft=false*)
+    'api --method DELETE repos/o/r/git/refs/tags/nightly')
+      [ "$failure" != delete-tag ] || exit 1
+      : >tag; exit 0 ;;
+    *'releases/1 '*draft=true*)
+      [ "$failure" != retire ] || exit 1
+      : >live; echo "$(<draft2)-old" >draft1; exit 0 ;;
+    *'releases/1 '*"target_commitish=$old"*draft=false*)
+      [ "$failure" != restore ] || exit 1
+      if [ ! -s tag ]; then echo "$old" >tag; fi
+      echo 1 >live; : >draft1; exit 0 ;;
+    *'releases/2 '*"target_commitish=$commit"*draft=false*)
       [[ $failure != promote && $failure != restore ]] || exit 1
+      if [ ! -s tag ]; then echo "$commit" >tag; fi
       echo 2 >live; : >draft2; [ "$failure" != lost ]; exit 0 ;;
     'api --method DELETE repos/o/r/releases/'[12])
       id=${4##*/}; if [ "$(<live)" = "$id" ]; then echo 'deleted live release' >>unexpected; : >live; fi
@@ -85,7 +91,23 @@ reset_channel
 if CHANNEL_SNAPSHOT="1:$commit" "$scripts/publish.sh" o/r nightly "$commit" title "$work/notes" "$work/linux/app.zip"; then
   fail 'published with stale notes'
 fi
-for failure in inventory upload first promote lost restore none empty; do
+reset_channel
+: >"$work/live"
+: >"$work/tag"
+echo nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa-old >"$work/draft1"
+echo nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa >"$work/draft2"
+"$scripts/recover.sh" o/r nightly >/dev/null
+[[ $(<"$work/live") == 1 && $(<"$work/tag") == "$old" && ! -s $work/draft1 && ! -s $work/draft2 ]] || fail 'recovery after tag deletion failed'
+
+reset_channel
+: >"$work/live"
+echo "$commit" >"$work/tag"
+echo nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa-old >"$work/draft1"
+echo nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa >"$work/draft2"
+"$scripts/recover.sh" o/r nightly >/dev/null
+[[ $(<"$work/live") == 1 && $(<"$work/tag") == "$old" && ! -s $work/draft1 && ! -s $work/draft2 ]] || fail 'recovery with mismatched tag failed'
+
+for failure in inventory upload first retire delete-tag promote lost restore none empty; do
   reset_channel
   assets=("$work/linux/app.zip")
   if [ "$failure" = empty ]; then assets=(); fi
