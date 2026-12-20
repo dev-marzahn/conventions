@@ -17,13 +17,17 @@ Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`
 under its own group, as `com.github.dev-marzahn.conventions:conventions.<name>.gradle.plugin`, not at
 `conventions.<name>:conventions.<name>.gradle.plugin`, where Gradle looks a plugin id up. So the consumer's
 `settings.gradle.kts` maps the `conventions` ids to the artifact, at the tag it pins
-([pinning a release](../README.md#pinning-a-release)):
+([pinning a release](../README.md#pinning-a-release)).
+
+In `pluginManagement`, insert `exclusiveContent` first in your existing `repositories` block. Keep your repositories
+and their content filters. The example lists only the repositories the conventions need:
 
 ```kotlin
 pluginManagement {
     repositories {
-        maven("https://jitpack.io") {
-            content { includeGroup("com.github.dev-marzahn.conventions") }
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeGroup("com.github.dev-marzahn.conventions") }
         }
         google()
         mavenCentral()
@@ -41,9 +45,8 @@ pluginManagement {
 
 Renovate bumps it: [the Renovate preset](keeping-up.md#the-renovate-preset).
 
-The JitPack repository must also be in `dependencyResolutionManagement`, as in
-[importing the catalog](catalog.md#importing-it), for the [rules artifact](quality.md#detekt) the detekt plugin
-adds.
+Use the same `exclusiveContent` block in [`dependencyResolutionManagement`](catalog.md#importing-it) for the
+[rules artifact](quality.md#detekt) the detekt plugin adds.
 
 The artifact brings the Kotlin Gradle plugin and AGP at the catalog's `kotlin` and `agp` versions, and the detekt
 Gradle plugin at the catalog's `detekt`. Load the plugins once in the root `build.gradle.kts`:
@@ -106,9 +109,8 @@ dependencies {
 }
 ```
 
-With a Kotlin compiler plugin newer than the catalog's `kotlin`, the build classpath does not resolve:
-`Could not resolve org.jetbrains:annotations:{strictly 13.0}`. The catalog's Koin compiler plugin is the release this
-repo's tests compile with the catalog's Kotlin under warnings as errors.
+This repo's tests compile a KMP library with the catalog's Kotlin and Koin compiler plugin versions and treat
+warnings as errors.
 
 ## What each sets
 
@@ -186,24 +188,19 @@ Android variant ends up with ([quality.md](quality.md#the-api-level-rule)).
 
 An app that moves its modules onto these plugins meets these failures, each with its fix:
 
-- **Kotlin warnings fail the compile**, in main and test code: `e: warnings found and -Werror specified`, followed by
-  each warning. Fix the code, or suppress one warning where it is raised with `@Suppress`.
-- **The JDK API is the JVM target's** in a JVM module and a KMP library's `jvm` target. At 17, a JDK 18+ API is an
-  unresolved reference: `Math.ceilDiv` gives `Unresolved reference 'ceilDiv'`. Raise the module's JVM target as in
+- **Kotlin warnings fail compilation** in main and test code. Fix the code or suppress a specific warning with `@Suppress`.
+- **The JVM target limits the JDK API** in a JVM module and a KMP library's `jvm` target. To use an API introduced
+  after JDK 17, raise the module's JVM target as in
   [setting your own values](#setting-your-own-values).
 - **A KMP library's JVM and Android code shares one source set group**, `jvmShared`: code both targets use goes in
   `src/jvmSharedMain/kotlin` and its tests in `src/jvmSharedTest/kotlin`. Its dependencies go in
   `kotlin { sourceSets { getByName("jvmSharedMain").dependencies { ... } } }`.
-- **Unit tests run on the JUnit Platform** with `kotlin-test-junit5`, which brings no JUnit 4. JUnit 4 tests run
-  once the module declares `junit:junit`: [test tiers](quality.md#test-tiers).
+- **JUnit 4 tests**: see [how to run them in the test tiers](quality.md#test-tiers).
 - **A module's own `kotlin-test-junit` conflicts with `kotlin-test-junit5`**: both provide the capability
-  `org.jetbrains.kotlin:kotlin-test-framework-impl`, so the unit tests' dependencies do not resolve:
-  `Cannot select module because of conflict with org.jetbrains.kotlin:kotlin-test-junit5:<version>`, followed by
-  `Both provide capability 'org.jetbrains.kotlin:kotlin-test-framework-impl:<version>'`. Remove `kotlin-test-junit`
-  from the module's test dependencies, and any `kotlin-test` artifact pinned to a Kotlin version other than the
-  Kotlin plugin's (the catalog's `kotlin`). `kotlin-test-junit5` brings `kotlin.test`. `kotlin-test-junit` was what
-  brought `junit:junit`, so JUnit 4 tests need it declared as in the previous item.
-- **Detekt reports every finding of its default config**, since the plugins run it from `check` and `fastCheck` and
-  fail on warnings. Record the existing ones in a baseline ([existing findings](quality.md#existing-findings)), or
+  `org.jetbrains.kotlin:kotlin-test-framework-impl`. Remove `kotlin-test-junit` from the module's test dependencies
+  and any `kotlin-test` artifact pinned to a Kotlin version other than the catalog's `kotlin`.
+  `kotlin-test-junit5` brings `kotlin.test`.
+- **`check` and `fastCheck` run detekt**. See [which findings fail the check](quality.md#detekt).
+  Record [existing findings](quality.md#existing-findings) in a baseline, or
   change the settings for every module from the root ([settings and config files](quality.md#settings-and-config-files)).
   A module that ran compose-rules adds the catalog's release of it ([compose rules](quality.md#compose-rules)).

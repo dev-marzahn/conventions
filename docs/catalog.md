@@ -6,16 +6,20 @@ wrapper runs. An app's own libraries stay in the app.
 
 ## Importing it
 
-In the consumer's `settings.gradle.kts`, at the tag it pins ([pinning a release](../README.md#pinning-a-release)),
-which the [Renovate preset](keeping-up.md#the-renovate-preset) bumps:
+In `settings.gradle.kts`, add `exclusiveContent` after your existing repositories in `dependencyResolutionManagement`.
+Keep those repositories and their content filters. The example lists only the repositories the conventions need.
+
+Import the catalog at the [tag you pin](../README.md#pinning-a-release), which the
+[Renovate preset](keeping-up.md#the-renovate-preset) bumps:
 
 ```kotlin
 dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven("https://jitpack.io") {
-            content { includeGroup("com.github.dev-marzahn.conventions") }
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeGroup("com.github.dev-marzahn.conventions") }
         }
     }
     versionCatalogs {
@@ -26,8 +30,11 @@ dependencyResolutionManagement {
 }
 ```
 
-The plugin aliases resolve from `pluginManagement { repositories { ... } }`: `google()` for the AGP plugins,
-`android-application` and `android-kotlin-multiplatform-library`, and `gradlePluginPortal()` for every other.
+With `exclusiveContent` here and in [`pluginManagement`](plugins.md#applying-them), Gradle asks only JitPack for
+`com.github.dev-marzahn.conventions`, so an outage or rate limit elsewhere can't break resolution of that group.
+
+For plugins applied by alias, Gradle uses the repositories in `pluginManagement`. The example lists `google()`,
+`mavenCentral()` and `gradlePluginPortal()` for those plugins.
 
 ## Using the aliases
 
