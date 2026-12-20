@@ -17,7 +17,10 @@ Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`
 under its own group, as `com.github.dev-marzahn.conventions:conventions.<name>.gradle.plugin`, not at
 `conventions.<name>:conventions.<name>.gradle.plugin`, where Gradle looks a plugin id up. So the consumer's
 `settings.gradle.kts` maps the `conventions` ids to the artifact, at the tag it pins
-([pinning a release](../README.md#pinning-a-release)):
+([pinning a release](../README.md#pinning-a-release)).
+
+In `pluginManagement`, insert `exclusiveContent` first in your existing `repositories` block. Keep your repositories
+and their content filters. The example lists only the repositories the conventions need:
 
 ```kotlin
 pluginManagement {
