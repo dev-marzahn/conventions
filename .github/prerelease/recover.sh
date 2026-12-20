@@ -2,7 +2,7 @@
 set -euo pipefail
 
 channel=$2
-[[ $channel =~ ^(canary|nightly)$ ]] || exit 2
+[[ $channel =~ ^[a-z][a-z0-9-]*$ ]] || exit 2
 scripts=$(dirname "$0")
 releases="repos/$1/releases"
 ref="repos/$1/git/refs/tags/$channel"
@@ -27,39 +27,37 @@ matched=false
 while read -r id sha stage; do
   [ -n "$id" ] || continue
   [[ $id =~ ^[0-9]+$ && $id != "$live" ]] || exit 2
+  retired_sha=''
   if [[ $stage =~ -old-([0-9a-f]{40})$ ]]; then
-    if [ -z "$live" ]; then
-      [ -z "$backup" ] || { echo 'Ambiguous retired releases' >&2; exit 2; }
-      backup=$id
-      previous=${BASH_REMATCH[1]}
-    else
-      ids+=("$id")
-    fi
+    retired_sha=${BASH_REMATCH[1]}
   elif [[ $stage == *-old ]]; then
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || exit 2
-    if [ -z "$live" ]; then
-      [ -z "$backup" ] || { echo 'Ambiguous retired releases' >&2; exit 2; }
-      backup=$id
-      previous=$sha
-    else
-      ids+=("$id")
-    fi
+    retired_sha=$sha
   else
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || exit 2
+  fi
+  if [ -n "$retired_sha" ] && [ -z "$live" ]; then
+    [ -z "$backup" ] || { echo 'Ambiguous retired releases' >&2; exit 2; }
+    backup=$id
+    previous=$retired_sha
+  else
     ids+=("$id")
-    if [ "$tag" = "$sha" ]; then matched=true; fi
+    if [ -z "$retired_sha" ] && [ "$tag" = "$sha" ]; then matched=true; fi
   fi
 done <<<"$drafts"
 
 if [ -n "$live" ]; then
   [ -n "$tag" ] || { echo 'Published release has no tag' >&2; exit 2; }
 elif [ -n "$backup" ]; then
-  if [ -n "$tag" ] && [ "$tag" != "$previous" ]; then
-    "$scripts/gh-call.sh" recover "DELETE $ref (stray tag)" api --method DELETE "$ref" >/dev/null
+  restore_args=(-f "tag_name=$channel" -F draft=false -f make_latest=false)
+  if [ "$tag" != "$previous" ]; then
+    if [ -n "$tag" ]; then
+      "$scripts/gh-call.sh" recover "DELETE $ref (stray tag)" api --method DELETE "$ref" >/dev/null
+    fi
+    restore_args+=(-f "target_commitish=$previous")
   fi
   "$scripts/gh-call.sh" recover "PATCH $releases/$backup (restore)" api --method PATCH "$releases/$backup" \
-    -f "tag_name=$channel" -f "target_commitish=$previous" \
-    -F draft=false -f make_latest=false >/dev/null
+    "${restore_args[@]}" >/dev/null
   state="$backup:$previous"
 elif "$matched"; then
   "$scripts/gh-call.sh" recover "DELETE $ref (orphan tag)" api --method DELETE "$ref" >/dev/null

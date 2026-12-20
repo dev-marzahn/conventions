@@ -5,52 +5,77 @@ on:
     types: [labeled]
 
 concurrency:
-  group: nightly
+  group: prerelease-over-old-self-test
 
 permissions: {}
 
+env:
+  CHANNEL: prerelease-over-old-self-test
+  SEED_TITLE: Prerelease self-test seed
+
 jobs:
-  seed:
+  verify-seed:
     if: github.event.label.name == 'prerelease-over-old-self-test'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify seeded test release precedes a workflow change
+        run: |
+          rel=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$CHANNEL")
+          jq -e --arg title "$SEED_TITLE" '.draft == false and .prerelease == true and .name == $title' <<<"$rel" >/dev/null || {
+            echo "::error::Expected prerelease '$SEED_TITLE' at tag '$CHANNEL'"
+            exit 1
+          }
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$CHANNEL" --jq '.object.sha')
+          git cat-file -e "$sha^{commit}" || {
+            echo "::error::Seeded tag '$CHANNEL' ($sha) is not in repository history"
+            exit 1
+          }
+          [ "$sha" != "$GITHUB_SHA" ] || {
+            echo "::error::Seeded tag '$CHANNEL' already points at $GITHUB_SHA"
+            exit 1
+          }
+          changed=$(git diff --name-only "$sha" "$GITHUB_SHA" -- .github/workflows/)
+          [ -n "$changed" ] || {
+            echo "::error::No workflow change between seeded commit $sha and $GITHUB_SHA"
+            exit 1
+          }
+          echo "Verified seed release at $sha with workflow changes to $GITHUB_SHA:"
+          printf '%s\n' "$changed"
+
+  publish:
+    needs: verify-seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Check seeded nightly release
-        run: |
-          rel=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/nightly" --jq '{id, tag_name, target_commitish}')
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/nightly" --jq '.object.sha')
-          echo "Using existing nightly release: $rel (tag sha: $sha)"
-      - name: Create dummy asset
-        run: printf 'self-test\n' >self-test.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: nightly-self-test
-          path: self-test.txt
-          retention-days: 1
-
-  version:
-    needs: seed
-    permissions:
-      contents: read
-    uses: ./.github/workflows/prerelease-version.yml
-
-  publish:
-    needs: [seed, version]
-    permissions:
-      contents: write
-    uses: ./.github/workflows/publish-prerelease.yml
-    with:
-      channel: nightly
-      built-version: ${{ needs.version.outputs.version }}
-      assets-artifact: nightly-self-test
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Publish over seeded test release
+        run: |
+          state=$(.github/prerelease/recover.sh "$GITHUB_REPOSITORY" "$CHANNEL")
+          printf 'Self-test notes\n' >"$RUNNER_TEMP/notes.md"
+          printf 'self-test\n' >"$RUNNER_TEMP/self-test.txt"
+          CHANNEL_SNAPSHOT="$state" .github/prerelease/publish.sh \
+            "$GITHUB_REPOSITORY" "$CHANNEL" "$GITHUB_SHA" \
+            "Prerelease self-test $GITHUB_RUN_ID" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/self-test.txt"
 
   cleanup:
-    if: needs.publish.result == 'success'
-    needs: [seed, publish]
+    if: always() && needs.verify-seed.result == 'success'
+    needs: [verify-seed, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -58,10 +83,27 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Remove seeded nightly release and tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Remove test channel release, stage drafts, and tag
         run: |
           releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
-          for id in $(jq -r '.[][] | select(.tag_name == "nightly" or (.tag_name | startswith("nightly-stage-"))) | .id' <<<"$releases"); do
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null || true
-          done
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" >/dev/null 2>&1 || true
+          ids=$(jq -r --arg channel "$CHANNEL" '
+            .[][] | select(
+              (.draft == false and .prerelease == true and .tag_name == $channel) or
+              (.draft == true and .prerelease == true and
+                (.tag_name | test("^" + $channel + "-stage-[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(-old(-[0-9a-f]{40})?)?$")))
+            ) | .id
+          ' <<<"$releases")
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null
+          done <<<"$ids"
+          status=0
+          .github/prerelease/gh-get.sh "repos/$GITHUB_REPOSITORY/git/ref/tags/$CHANNEL" >/dev/null || status=$?
+          case $status in
+            0) gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$CHANNEL" >/dev/null ;;
+            1) ;;
+            *) exit "$status" ;;
+          esac

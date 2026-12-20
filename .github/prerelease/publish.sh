@@ -2,7 +2,7 @@
 set -euo pipefail
 
 die() { echo "publish: $*" >&2; exit 2; }
-[ $# -ge 5 ] || die "usage: publish.sh <owner/repo> <canary|nightly> <commit> <title> <notes file> [asset...]"
+[ $# -ge 5 ] || die "usage: publish.sh <owner/repo> <channel> <commit> <title> <notes file> [asset...]"
 repository=$1
 channel=$2
 commit=$3
@@ -10,7 +10,7 @@ title=$4
 notes_file=$5
 shift 5
 
-[[ $channel =~ ^(canary|nightly)$ ]] || die "invalid channel: $channel"
+[[ $channel =~ ^[a-z][a-z0-9-]*$ ]] || die "invalid channel: $channel"
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "invalid commit: $commit"
 [ -f "$notes_file" ] || die "notes file not found: $notes_file"
 

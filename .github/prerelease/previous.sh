@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[ $# -eq 2 ] || { echo 'usage: previous.sh <owner/repo> <canary|nightly>' >&2; exit 2; }
+[ $# -eq 2 ] || { echo 'usage: previous.sh <owner/repo> <channel>' >&2; exit 2; }
 channel=$2
-[[ $channel =~ ^(canary|nightly)$ ]] || exit 2
+[[ $channel =~ ^[a-z][a-z0-9-]*$ ]] || exit 2
 script_dir=$(cd "$(dirname "$0")" && pwd)
 
 status=0
