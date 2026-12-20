@@ -7,7 +7,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
-import org.gradle.testkit.runner.GradleRunner
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 
@@ -17,7 +16,7 @@ class AndroidSigningTest {
 
     @Test
     fun `release builds sign with the four environment variables while debug keeps the debug key`() {
-        setupApp()
+        val sample = setupApp()
         val keystore = createKeystore(
             file = dir.newFile("release.jks"),
             storePassword = "store-secret",
@@ -25,14 +24,16 @@ class AndroidSigningTest {
             keyPassword = "key-secret",
             dname = "CN=Conventions Release Test, O=Conventions, C=US",
         )
-        val env = mapOf(
-            "ANDROID_KEYSTORE_FILE" to keystore.absolutePath,
-            "ANDROID_KEYSTORE_PASSWORD" to "store-secret",
-            "ANDROID_KEY_ALIAS" to "release-test",
-            "ANDROID_KEY_PASSWORD" to "key-secret",
+        val env = signingEnvironment(
+            mapOf(
+                "ANDROID_KEYSTORE_FILE" to keystore.absolutePath,
+                "ANDROID_KEYSTORE_PASSWORD" to "store-secret",
+                "ANDROID_KEY_ALIAS" to "release-test",
+                "ANDROID_KEY_PASSWORD" to "key-secret",
+            ),
         )
 
-        gradleRunner(env, "assembleRelease", "assembleDebug").build()
+        sample.run("assembleRelease", "assembleDebug", environment = env)
 
         val releaseApk = apkIn("build/outputs/apk/release")
         assertFalse(releaseApk.name.contains("unsigned"), "Expected a signed release APK, got ${releaseApk.name}")
@@ -42,9 +43,9 @@ class AndroidSigningTest {
 
     @Test
     fun `release builds stay unsigned when no signing variable is set while debug keeps the debug key`() {
-        setupApp()
+        val sample = setupApp()
 
-        gradleRunner(emptyMap(), "assembleRelease", "assembleDebug").build()
+        sample.run("assembleRelease", "assembleDebug", environment = signingEnvironment())
 
         val releaseApk = apkIn("build/outputs/apk/release")
         assertEquals("sample-release-unsigned.apk", releaseApk.name)
@@ -57,14 +58,16 @@ class AndroidSigningTest {
 
     @Test
     fun `incomplete signing variables fail release with each missing name while debug keeps the debug key`() {
-        setupApp()
-        val partialEnv = mapOf(
-            "ANDROID_KEYSTORE_FILE" to dir.newFile("unused.jks").absolutePath,
-            "ANDROID_KEY_ALIAS" to "release-test",
-            "ANDROID_KEY_PASSWORD" to "",
+        val sample = setupApp()
+        val partialEnv = signingEnvironment(
+            mapOf(
+                "ANDROID_KEYSTORE_FILE" to dir.newFile("unused.jks").absolutePath,
+                "ANDROID_KEY_ALIAS" to "release-test",
+                "ANDROID_KEY_PASSWORD" to "",
+            ),
         )
 
-        val failure = gradleRunner(partialEnv, "assembleRelease").buildAndFail()
+        val failure = sample.runAndFail("assembleRelease", environment = partialEnv)
         val missingLine = failure.output.lineSequence().firstOrNull {
             "missing environment variables" in it
         }.orEmpty()
@@ -74,12 +77,12 @@ class AndroidSigningTest {
         assertFalse("ANDROID_KEY_ALIAS" in missingLine, missingLine)
         assertTrue(apksIn("build/outputs/apk/release").isEmpty())
 
-        gradleRunner(partialEnv, "assembleDebug").build()
+        sample.run("assembleDebug", environment = partialEnv)
         assertDebugApkSignedWithDebugKey()
     }
 
-    private fun setupApp() {
-        val sample = SampleBuild(
+    private fun setupApp(): SampleBuild =
+        SampleBuild(
             dir.root,
             "conventions.android-app",
             """
@@ -88,17 +91,17 @@ class AndroidSigningTest {
                 defaultConfig.versionCode = 1
             }
             """,
-        )
-        sample.write(
-            "src/main/AndroidManifest.xml",
-            """
-            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-                <application android:name="sample.App" android:icon="@android:drawable/ic_menu_info_details" />
-            </manifest>
-            """,
-        )
-        sample.write("src/main/kotlin/sample/App.kt", "package sample\nclass App : android.app.Application()")
-    }
+        ).apply {
+            write(
+                "src/main/AndroidManifest.xml",
+                """
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                    <application android:name="sample.App" android:icon="@android:drawable/ic_menu_info_details" />
+                </manifest>
+                """,
+            )
+            write("src/main/kotlin/sample/App.kt", "package sample\nclass App : android.app.Application()")
+        }
 
     private fun assertDebugApkSignedWithDebugKey() {
         assertApkSignedBy(apkIn("build/outputs/apk/debug"), "CN=Android Debug")
@@ -110,17 +113,8 @@ class AndroidSigningTest {
         assertContains(cert.output, expectedSigner)
     }
 
-    private fun gradleRunner(overrides: Map<String, String>, vararg tasks: String): GradleRunner {
-        val env = System.getenv()
-            .filterKeys { it !in SIGNING_ENV_VARS }
-            .toMutableMap()
-        env.putAll(overrides)
-        return GradleRunner.create()
-            .withProjectDir(dir.root)
-            .withEnvironment(env)
-            .withArguments(*tasks, "--stacktrace", "--configuration-cache")
-            .forwardOutput()
-    }
+    private fun signingEnvironment(overrides: Map<String, String> = emptyMap()): Map<String, String?> =
+        SIGNING_ENV_VARS.associateWith { null } + overrides
 
     private fun apksIn(relativeDir: String): List<File> =
         dir.root.resolve(relativeDir).walk().filter { it.isFile && it.extension == "apk" }.toList()
