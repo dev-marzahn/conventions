@@ -148,7 +148,7 @@ class NewApiTest(private val source: String, private val expected: String?) {
         @Parameterized.Parameters(name = "{0}")
         fun cases() = operators + mappedTypesAndConstructors + unguardedRequiresApi + guardedRequiresApi + listOf(
             arrayOf("fun f(d: Device) = d.start()", START),
-            arrayOf("fun f(d: Device) = d.pause()", "android/os/Stoppable.pause()V requires API 34"),
+            arrayOf("fun f(d: Device) = d.pause()", "android/os/Device.pause()V requires API 34"),
             arrayOf("fun f() { val d = Device(); d.start() }", START),
             arrayOf("fun f(d: Phone) = d.start()", START),
             arrayOf("fun f(d: Device) = d.stop()", "android/os/Device.stop()V requires API 30"),

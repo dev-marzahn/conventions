@@ -18,6 +18,10 @@ naming:
   TopLevelPropertyNaming:
     constantPattern: '[A-Z][_A-Z0-9]*|[A-Z][A-Za-z0-9]*'
 
+exceptions:
+  SwallowedException:
+    active: true
+
 style:
   MagicNumber:
     ignoreAnnotated: ['Composable']

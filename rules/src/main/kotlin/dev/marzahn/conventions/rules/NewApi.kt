@@ -14,20 +14,30 @@ import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.resolution.KaCompoundArrayAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaCompoundVariableAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
+import org.jetbrains.kotlin.analysis.api.resolution.KaSimpleCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.symbols.KaBackingFieldSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaClassLikeSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaClassifierSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
-import org.jetbrains.kotlin.analysis.api.symbols.markers.KaNamedSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
+import org.jetbrains.kotlin.analysis.api.symbols.markers.KaNamedSymbol
+import org.jetbrains.kotlin.analysis.api.types.KaIntersectionType
+import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.analysis.api.types.KaTypeParameterType
 import org.jetbrains.kotlin.builtins.jvm.JavaToKotlinClassMap
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
 import org.jetbrains.kotlin.psi.KtConstructorDelegationCall
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtImportDirective
@@ -59,26 +69,27 @@ class NewApi(config: Config) :
 
     override fun visitConstructorDelegationCall(call: KtConstructorDelegationCall) {
         super.visitConstructorDelegationCall(call)
-        inspect(call) { listOfNotNull(call.resolveSymbol()) }
+        inspect(call) { listOfNotNull(call.resolveSymbol()?.let(::ReferencedMember)) }
     }
 
     override fun visitSuperTypeCallEntry(call: KtSuperTypeCallEntry) {
         super.visitSuperTypeCallEntry(call)
-        inspect(call) { listOfNotNull(call.resolveSymbol()) }
+        inspect(call) { listOfNotNull(call.resolveSymbol()?.let(::ReferencedMember)) }
     }
 
-    private fun inspect(element: KtElement, members: KaSession.() -> List<KaCallableSymbol>) {
+    private fun inspect(element: KtElement, members: KaSession.() -> List<ReferencedMember>) {
         analyze(element) {
             val session = contextOf<KaSession>()
-            for (symbol in session.members()) {
-                checkMember(session, element, with(session) { symbol.fakeOverrideOriginal })
+            for (reference in session.members()) {
+                checkMember(session, element, reference)
             }
         }
     }
 
-    private fun checkMember(session: KaSession, expression: KtElement, member: KaCallableSymbol) {
+    private fun checkMember(session: KaSession, expression: KtElement, reference: ReferencedMember) {
+        val member = with(session) { reference.symbol.fakeOverrideOriginal }
         val requirements = listOfNotNull(
-            platformRequirement(session, member),
+            platformRequirement(session, member, reference.receiver),
             declaredRequirement(session, expression, member),
         ).filter { it.api > minSdk }
         if (requirements.isEmpty()) return
@@ -88,11 +99,42 @@ class NewApi(config: Config) :
         }
     }
 
-    private fun platformRequirement(session: KaSession, member: KaCallableSymbol): Requirement? {
-        val owner = member.jvmOwner()?.takeIf { it in database && it != "android/os/Build\$VERSION_CODES" }
+    private fun platformRequirement(
+        session: KaSession,
+        member: KaCallableSymbol,
+        receiver: KaType?,
+    ): Requirement? {
+        val declaredOwner = member.ownerClassId?.jvmOwner
+            ?.takeIf { it in database && it != "android/os/Build\$VERSION_CODES" }
             ?: return null
         val signature = session.signature(member)
-        return database.since(owner, signature)?.let { Requirement("$owner.$signature", it) }
+        val owners = receiver
+            ?.takeUnless { member is KaConstructorSymbol }
+            ?.let { with(session) { platformOwners(it) } }
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf(declaredOwner)
+        return owners
+            .mapNotNull { owner -> database.since(owner, signature)?.let { Requirement("$owner.$signature", it) } }
+            .minByOrNull { it.api }
+    }
+
+    private fun KaSession.platformOwners(type: KaType): List<String> {
+        val owners = mutableListOf<String>()
+        val visited = HashSet<KaClassifierSymbol>()
+        val queue = ArrayDeque<KaType>()
+        queue.add(type)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst().lowerBoundIfFlexible()
+            val symbol = current.expandedSymbol ?: (current as? KaTypeParameterType)?.symbol
+            val owner = (symbol as? KaClassSymbol)?.classId?.jvmOwner
+            when {
+                current is KaIntersectionType -> queue.addAll(current.conjuncts)
+                symbol != null && !visited.add(symbol) -> Unit
+                owner != null && owner in database -> owners.add(owner)
+                else -> queue.addAll(current.directSupertypes)
+            }
+        }
+        return owners
     }
 
     private fun declaredRequirement(session: KaSession, expression: KtElement, member: KaCallableSymbol): Requirement? =
@@ -101,6 +143,8 @@ class NewApi(config: Config) :
             declaredApi(member, accessAt(expression), REQUIRING_ANNOTATIONS)?.let { Requirement(name, it.toDouble()) }
         }
 }
+
+private data class ReferencedMember(val symbol: KaCallableSymbol, val receiver: KaType? = null)
 
 private data class Requirement(val member: String, val api: Double) {
     fun message(minSdk: Int) = "$member requires API ${api.level()} (minSdk $minSdk)"
@@ -119,37 +163,63 @@ private fun KaSession.className(constructor: KaConstructorSymbol): String? =
     constructor.containingClassId?.asSingleFqName()?.asString()
         ?: (constructor.containingDeclaration as? KaNamedSymbol)?.name?.asString()
 
-private fun KaCallableSymbol.jvmOwner(): String? {
-    val owner = (if (this is KaConstructorSymbol) containingClassId else callableId?.classId) ?: return null
-    val javaOwner = JavaToKotlinClassMap.mapKotlinToJava(owner.asSingleFqName().toUnsafe()) ?: owner
-    return javaOwner.asString().replace('.', '$')
-}
+private val KaCallableSymbol.ownerClassId: ClassId?
+    get() = if (this is KaConstructorSymbol) containingClassId else callableId?.classId
 
-private fun KaSession.members(expression: KtReferenceExpression): List<KaCallableSymbol> = when (expression) {
+private val ClassId.jvmOwner: String
+    get() = (JavaToKotlinClassMap.mapKotlinToJava(asSingleFqName().toUnsafe()) ?: this)
+        .asString()
+        .replace('.', '$')
+
+private val KaSimpleCall<*, *>.referenced: ReferencedMember
+    get() = ReferencedMember(symbol, dispatchReceiver?.type)
+
+private fun KaSession.members(expression: KtReferenceExpression): List<ReferencedMember> = when (expression) {
     is KtOperationReferenceExpression -> operatorMembers(expression)
     is KtArrayAccessExpression -> if (handledByOperator(expression)) emptyList()
-        else listOfNotNull(expression.resolveSymbol())
+        else listOfNotNull(
+            (expression.resolveCall() as? KaSimpleCall<*, *>)?.referenced
+                ?: (expression.resolveSymbol() as? KaCallableSymbol)?.let(::ReferencedMember),
+        )
     is KtNameReferenceExpression -> nameMembers(expression)
     else -> emptyList()
 }
 
-private fun KaSession.nameMembers(expression: KtNameReferenceExpression): List<KaCallableSymbol> {
-    val call = expression.parent as? KtCallExpression
-    val symbol = if (call?.calleeExpression == expression) call.resolveSymbol() else expression.resolveSymbol()
-    return if (symbol is KaSyntheticJavaPropertySymbol) accessors(expression, symbol)
-    else listOfNotNull(symbol as? KaCallableSymbol)
+private fun KaSession.nameMembers(expression: KtNameReferenceExpression): List<ReferencedMember> {
+    val parent = expression.parent
+    val target = when {
+        parent is KtCallableReferenceExpression && parent.callableReference == expression -> parent
+        parent is KtCallExpression && parent.calleeExpression == expression -> parent
+        else -> expression
+    }
+    val symbol = target.resolveSymbol() as? KaCallableSymbol ?: return emptyList()
+    val resolved = (target.resolveCall() as? KaSimpleCall<*, *>)?.referenced
+    val receiver = resolved?.receiver
+        ?: (target as? KtCallableReferenceExpression)?.let(::unboundReferenceReceiver)
+    return if (symbol is KaSyntheticJavaPropertySymbol) {
+        accessors(expression, symbol).map { ReferencedMember(it, receiver) }
+    } else {
+        listOf(resolved?.takeIf { it.receiver != null } ?: ReferencedMember(symbol, receiver))
+    }
 }
 
-private fun KaSession.operatorMembers(expression: KtOperationReferenceExpression): List<KaCallableSymbol> {
+private fun KaSession.unboundReferenceReceiver(reference: KtCallableReferenceExpression): KaType? =
+    reference.receiverExpression?.let { receiver ->
+        val target = (receiver as? KtDotQualifiedExpression)?.selectorExpression ?: receiver
+        ((target as? KtReferenceExpression)?.resolveSymbol() as? KaClassLikeSymbol)?.defaultType
+    }
+
+private fun KaSession.operatorMembers(expression: KtOperationReferenceExpression): List<ReferencedMember> {
     val call = when (val operation = expression.parent) {
         is KtBinaryExpression -> operation.resolveCall()
         is KtUnaryExpression -> operation.resolveCall()
         else -> null
     }
     return when (call) {
-        is KaCompoundArrayAccessCall -> listOf(call.getterCall, call.operationCall, call.setterCall).map { it.symbol }
-        is KaCompoundVariableAccessCall -> listOf(call.operationCall.symbol)
-        is KaFunctionCall<*> -> listOf(call.symbol)
+        is KaCompoundArrayAccessCall -> listOf(call.getterCall, call.operationCall, call.setterCall)
+            .map { it.referenced }
+        is KaCompoundVariableAccessCall -> listOf(call.operationCall.referenced)
+        is KaFunctionCall<*> -> listOf(call.referenced)
         else -> emptyList()
     }
 }

@@ -7,7 +7,7 @@ import dev.marzahn.conventions.gradle.CONVENTIONS_VERSION
 import dev.marzahn.conventions.gradle.FAST_CHECK_TASK
 import dev.marzahn.conventions.gradle.UNTYPED_DETEKT_TASK
 import dev.marzahn.conventions.gradle.checkApiLevels
-import dev.marzahn.conventions.gradle.configureKmpBaselines
+import dev.marzahn.conventions.gradle.configureKmpDetekt
 import dev.marzahn.conventions.gradle.detektTaskName
 import dev.marzahn.conventions.gradle.detektTaskOf
 import dev.marzahn.conventions.gradle.isTypedDetektTask
@@ -57,5 +57,5 @@ pluginManager.withPlugin("com.android.kotlin.multiplatform.library") {
 }
 
 pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
-    configureKmpBaselines(the<KotlinMultiplatformExtension>(), detekt)
+    configureKmpDetekt(the<KotlinMultiplatformExtension>(), detekt)
 }
