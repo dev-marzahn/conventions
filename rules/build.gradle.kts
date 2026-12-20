@@ -24,6 +24,8 @@ dependencies {
     testImplementation("dev.detekt:detekt-tooling:${libs.versions.detekt.get()}")
     testRuntimeOnly("dev.detekt:detekt-cli:${libs.versions.detekt.get()}")
     testImplementation(kotlin("test-junit"))
+    testImplementation(libs.assertj)
+    testImplementation(libs.truth)
 }
 
 publishing {

@@ -9,3 +9,5 @@ conventions:
   active: true
   NewApi:
     active: false
+  RestatedDesignValue:
+    active: true
