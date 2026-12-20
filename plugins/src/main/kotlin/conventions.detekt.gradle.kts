@@ -10,6 +10,7 @@ import dev.marzahn.conventions.gradle.applicationDetektTask
 import dev.marzahn.conventions.gradle.checkApiLevels
 import dev.marzahn.conventions.gradle.isTypedDetektTask
 import dev.marzahn.conventions.gradle.detektTaskOf
+import dev.marzahn.conventions.gradle.registerCopyPasteCheck
 import dev.marzahn.conventions.gradle.registerSharedDetektConfig
 import dev.marzahn.conventions.gradle.removeFromCheck
 import dev.marzahn.conventions.gradle.skipSourcesUnder
@@ -37,9 +38,10 @@ typedDetektTasks.configureEach {
 }
 
 removeFromCheck(UNTYPED_DETEKT_TASK)
+private val copyPasteCheck = registerCopyPasteCheck()
 
 tasks.named { it == LifecycleBasePlugin.CHECK_TASK_NAME || it == FAST_CHECK_TASK }.configureEach {
-    dependsOn(typedDetektTasks)
+    dependsOn(typedDetektTasks, copyPasteCheck)
 }
 
 pluginManager.withPlugin("com.android.application") {
