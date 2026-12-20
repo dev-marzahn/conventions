@@ -28,12 +28,6 @@ style:
       - 'PreviewScreenSizes'
       - 'PreviewFontScale'
       - 'PreviewDynamicColors'
-
-exceptions:
-  SwallowedException:
-    active: true
-
-style:
   ForbiddenMethodCall:
     active: true
     excludes: ['**/src/test/**', '**/src/*Test/**', '**/src/androidTest*/**', '**/src/test[A-Z]*/**']
@@ -52,6 +46,10 @@ style:
         reason: 'it reads the whole channel into memory. Pass a limit: readRemaining(max).'
       - value: 'io.ktor.utils.io.readBuffer(io.ktor.utils.io.ByteReadChannel)'
         reason: 'it reads the whole channel into memory. Pass a limit: readBuffer(max).'
+
+exceptions:
+  SwallowedException:
+    active: true
 
 conventions:
   active: true

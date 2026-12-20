@@ -5,6 +5,12 @@ inputs:
   nightly-workflow:
     description: The file name of the nightly workflow whose green run spares the tests; empty is the workflow of this run
     default: ''
+  lookup-nightly:
+    description: Whether to look up a green nightly run on the commit
+    default: 'true'
+  require-default-branch:
+    description: Whether the commit must be on the repository default branch
+    default: 'false'
   on-lookup-error:
     description: What a failed lookup of the nightly runs does, run-tests or fail
     required: true
@@ -26,6 +32,21 @@ runs:
         GH_TOKEN: ${{ github.token }}
         COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         NIGHTLY: ${{ inputs.nightly-workflow }}
+        LOOKUP_NIGHTLY: ${{ inputs.lookup-nightly }}
+        REQUIRE_DEFAULT_BRANCH: ${{ inputs.require-default-branch }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        TAG: ${{ github.ref_name }}
         ON_LOOKUP_ERROR: ${{ inputs.on-lookup-error }}
         GATE: ${{ github.action_path }}/../gate.sh
-      run: '"$GATE" "$GITHUB_EVENT_NAME" "${NIGHTLY:-$(basename "${GITHUB_WORKFLOW_REF%@*}")}" "$COMMIT" "$ON_LOOKUP_ERROR"'
+      run: |
+        nightly=''
+        if [ "$LOOKUP_NIGHTLY" = true ]; then
+          nightly=${NIGHTLY:-$(basename "${GITHUB_WORKFLOW_REF%@*}")}
+        fi
+        args=("$GITHUB_EVENT_NAME" "$nightly" "$COMMIT" "$ON_LOOKUP_ERROR")
+        if [ "$REQUIRE_DEFAULT_BRANCH" = true ]; then
+          [ -n "$DEFAULT_BRANCH" ] ||
+            { echo "::error::Could not determine the repository default branch for tag $TAG"; exit 1; }
+          args+=("$DEFAULT_BRANCH" "$TAG")
+        fi
+        "$GATE" "${args[@]}"

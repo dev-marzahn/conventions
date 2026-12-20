@@ -205,22 +205,26 @@ and since the last stable tag, both through the caller's git-cliff configuration
 
 ## Release
 
-Call `release.yml` on a stable tag push (`X.Y.Z` or `vX.Y.Z`). Grant `actions: read` to look up nightly runs
-and `contents: write` to publish. A successful nightly on the tagged commit lets the release skip the suite.
-Without one, even if the nightly workflow is missing (HTTP 404), the release runs the heavy tests, Lint and
-any device tests you configured through the [shared test inputs](#shared-test-inputs). Other lookup errors
-stop the release. A failed check on any API level blocks publication.
+Push a stable tag (`X.Y.Z` or `vX.Y.Z`) on the tip of your repository's default branch or any of its
+ancestors. This applies to both callers, even without a nightly. For a commit outside that history, the
+`gate` job reports `Tag <tag> (<commit>) is not on the default branch <branch>` and stops the release.
 
-The `publish` job creates the GitHub release with the version as its title (without the `v`), git-cliff notes
-for the tag and any assets you supply. Keep your own checks and build steps before `release`, such as
-matching the tag to the app version and packaging binaries. To attach binaries, sign and upload them as
-artifacts in your build job, then add that job to `release.needs`.
+Grant the `release` job `actions: read` and `contents: write`. Keep `cliff.toml` at the repository root
+for git-cliff. The GitHub release includes the notes for the tag and any assets you supply. Its title is
+the version without the `v`.
 
 | Release-only input | Default | Meaning |
 | --- | --- | --- |
-| `nightly-workflow` | `nightly.yml` | Filename of the nightly workflow in your repository |
-| `dry-run` | `false` | Set to `true` to skip the tag check, apply the test gate and write `--unreleased` notes without creating a release |
-| `assets-artifact` | empty | A pattern of artifact names; every file is attached and filenames must be unique |
+| `nightly-workflow` | `nightly.yml` | Filename of your nightly workflow. An empty string skips the lookup, not the configured tests. |
+| `dry-run` | `false` | Set to `true` to skip the tag and default branch checks, apply the test gate and write `--unreleased` notes without creating a release. |
+| `assets-artifact` | empty | An artifact name or pattern from this run. The release attaches each file in the matching artifacts. No files or duplicate filenames stop publication when you supply a pattern or name. |
+
+### With Gradle
+
+A successful nightly on the tagged commit lets you skip the suite. Without one, even if the nightly workflow
+is missing (HTTP 404), `release.yml` runs the tasks you configured through the [shared test inputs](#shared-test-inputs).
+Other lookup errors and a failed test on any API level block publication. To ship binaries, sign and upload
+them in a build job, add it to `release.needs` and pass its artifact name as in the next example.
 
 ```yaml
 name: Release
@@ -236,6 +240,54 @@ jobs:
     with:
       device-test-task: connectedDebugAndroidTest
       device-api-levels: '[26, "37.0"]'
+```
+
+### Without Gradle
+
+Set both `heavy-test-task` and `lint-task` to `''` to skip the `tests` job. Leave `device-test-task` at
+its empty default so neither job sets up Java or Gradle. With `nightly-workflow: ''`, the release relies
+on your own check: `needs: check` prevents publication if that job fails.
+
+For this Bun example, commit `bun.lock` and pin Bun in `package.json` with `"packageManager": "bun@1.5.0"`.
+Use your project's `check` and `build` scripts and set `path` to the build output you want to ship.
+Match `assets-artifact` to the upload's `name` (`theme`), not the filename readers download (`style.css`).
+
+```yaml
+name: Release
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: theme
+          path: dist/style.css
+          if-no-files-found: error
+  release:
+    needs: check
+    permissions:
+      actions: read
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/release.yml@X.Y.Z
+    with:
+      heavy-test-task: ''
+      lint-task: ''
+      nightly-workflow: ''
+      assets-artifact: theme
 ```
 
 ## Signing
