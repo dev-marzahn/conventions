@@ -2,8 +2,8 @@
 set -euo pipefail
 
 channel=$2
-[[ $channel =~ ^[a-z][a-z0-9-]*$ ]] || exit 2
 scripts=$(dirname "$0")
+stage_regex=$("$scripts/channel.sh" stage-regex "$channel") || exit 2
 releases="repos/$1/releases"
 ref="repos/$1/git/refs/tags/$channel"
 state=$("$scripts/snapshot.sh" "$1" "$channel")
@@ -16,9 +16,8 @@ fi
 pages=$("$scripts/gh-call.sh" recover "GET $releases?per_page=100" api --paginate --slurp "$releases?per_page=100")
 listed=$(jq -r --arg channel "$channel" '.[][] | select(.draft == false and .tag_name == $channel) | .id' <<<"$pages")
 [ "$listed" = "$live" ] || { echo 'Inconsistent channel release inventory' >&2; exit 2; }
-drafts=$(jq -r --arg channel "$channel" '
-  .[][] | select(.draft == true and .prerelease == true and
-    (.tag_name | test("^" + $channel + "-stage-[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(-old(-[0-9a-f]{40})?)?$"))) |
+drafts=$(jq -r --arg stage_regex "$stage_regex" '
+  .[][] | select(.draft == true and .prerelease == true and (.tag_name | test($stage_regex))) |
   [.id, .target_commitish, .tag_name] | @tsv
 ' <<<"$pages")
 backup=''

@@ -58,6 +58,10 @@ reject_403() {
 
 case "$*" in
   "api --include repos/o/r/git/ref/tags/$channel")
+    case $failure in
+      tag-403) printf 'HTTP/2 403 Forbidden\n\n'; reject_403 ;;
+      tag-500) printf 'HTTP/2 500 Internal Server Error\n\n'; fail_gh tag-500 ;;
+    esac
     if sha=$(read_tag); then
       printf 'HTTP/2 200 OK\n\n{"object":{"sha":"%s"}}\n' "$sha"
       exit 0
@@ -69,9 +73,9 @@ case "$*" in
     fi ;;
   'api --paginate --slurp repos/o/r/releases?per_page=100')
     [ "$failure" != list ] || fail_gh list
-    printf '[[{"id":3,"tag_name":"%s-stage-other","draft":true,"prerelease":true}' "$channel"
+    printf '[[{"id":3,"tag_name":"%s-stage-other","draft":true,"prerelease":true},{"id":4,"tag_name":"100.1.0","draft":false,"prerelease":false}' "$channel"
     if [ -s live ]; then
-      printf ',{"id":%s,"tag_name":"%s","draft":false}' "$(<live)" "$(<live_tag)"
+      printf ',{"id":%s,"tag_name":"%s","draft":false,"prerelease":true}' "$(<live)" "$(<live_tag)"
     fi
     for id in 1 2; do
       if [ -s "draft${id}_tag" ]; then
@@ -152,7 +156,9 @@ case "$*" in
     [ "$failure" != delete-draft ] || fail_gh delete-draft
     id=${4##*/}
     if [ -s live ] && [ "$(<live)" = "$id" ]; then
-      echo 'deleted live release' >>unexpected
+      if [ "${FAKE_GH_ALLOW_DELETE_LIVE:-false}" != true ]; then
+        echo 'deleted live release' >>unexpected
+      fi
       : >live
       : >live_tag
     fi

@@ -151,6 +151,37 @@ assert_err restore-403 'recover: PATCH repos/o/r/releases/1 (restore) failed' 'R
 [[ $(<"$work/live") == 1 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$old" && ! -s $work/draft1_tag && ! -s $work/draft2_tag ]] ||
   fail 'recovery from actual retired draft after interrupted publish failed'
 
+reset_channel
+echo nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa >"$work/draft2_tag"
+echo "$commit" >"$work/draft2_sha"
+FAKE_GH_ALLOW_DELETE_LIVE=true "$scripts/cleanup-channel.sh" o/r nightly ||
+  fail 'cleanup-channel failed on live prerelease, stage draft, and tag'
+[[ ! -s $work/live && ! -s $work/live_tag && ! -s $work/tag && ! -s $work/draft2_tag ]] ||
+  fail 'cleanup-channel did not delete live prerelease, stage draft, and tag'
+
+reset_channel
+: >"$work/live"
+: >"$work/live_tag"
+: >"$work/tag"
+echo "nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa-old-$old" >"$work/draft1_tag"
+echo main >"$work/draft1_sha"
+FAKE_GH_ALLOW_DELETE_LIVE=true "$scripts/cleanup-channel.sh" o/r nightly ||
+  fail 'cleanup-channel failed when tag was absent (404)'
+[[ ! -s $work/draft1_tag && ! -s $work/tag ]] ||
+  fail 'cleanup-channel did not delete retired draft when tag was absent'
+
+reset_channel
+FAKE_GH_ALLOW_DELETE_LIVE=true FAKE_GH_FAIL=tag-403 "$scripts/cleanup-channel.sh" o/r nightly 2>"$work/err" &&
+  fail 'cleanup-channel ignored 403 on tag lookup'
+grep -Fq 'HTTP 403' "$work/err" || fail "cleanup-channel 403 missing error: $(<"$work/err")"
+
+reset_channel
+FAKE_GH_ALLOW_DELETE_LIVE=true FAKE_GH_FAIL=tag-500 "$scripts/cleanup-channel.sh" o/r nightly 2>"$work/err" &&
+  fail 'cleanup-channel ignored 500 on tag lookup'
+grep -Fq 'HTTP 500' "$work/err" || fail "cleanup-channel 500 missing error: $(<"$work/err")"
+
+"$scripts/cleanup-channel.sh" o/r BAD_CHANNEL 2>/dev/null && fail 'cleanup-channel accepted invalid channel'
+
 grep -Fq "app.zip#app.zip ($commit)" "$work/calls"
 if [ -s "$work/unexpected" ]; then cat "$work/unexpected" >&2; exit 1; fi
 exit "$failed"

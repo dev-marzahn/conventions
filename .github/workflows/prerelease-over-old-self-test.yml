@@ -87,23 +87,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Remove test channel release, stage drafts, and tag
-        run: |
-          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
-          ids=$(jq -r --arg channel "$CHANNEL" '
-            .[][] | select(
-              (.draft == false and .prerelease == true and .tag_name == $channel) or
-              (.draft == true and .prerelease == true and
-                (.tag_name | test("^" + $channel + "-stage-[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(-old(-[0-9a-f]{40})?)?$")))
-            ) | .id
-          ' <<<"$releases")
-          while IFS= read -r id; do
-            [ -n "$id" ] || continue
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null
-          done <<<"$ids"
-          status=0
-          .github/prerelease/gh-get.sh "repos/$GITHUB_REPOSITORY/git/ref/tags/$CHANNEL" >/dev/null || status=$?
-          case $status in
-            0) gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$CHANNEL" >/dev/null ;;
-            1) ;;
-            *) exit "$status" ;;
-          esac
+        run: .github/prerelease/cleanup-channel.sh "$GITHUB_REPOSITORY" "$CHANNEL"

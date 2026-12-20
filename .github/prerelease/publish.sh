@@ -10,7 +10,8 @@ title=$4
 notes_file=$5
 shift 5
 
-[[ $channel =~ ^[a-z][a-z0-9-]*$ ]] || die "invalid channel: $channel"
+script_dir=$(cd "$(dirname "$0")" && pwd)
+"$script_dir/channel.sh" validate "$channel" || die "invalid channel: $channel"
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "invalid commit: $commit"
 [ -f "$notes_file" ] || die "notes file not found: $notes_file"
 
@@ -27,7 +28,6 @@ for asset in "$@"; do
   labelled_assets+=("$asset#$name ($commit)")
 done
 
-script_dir=$(cd "$(dirname "$0")" && pwd)
 releases="repos/$repository/releases"
 refs="repos/$repository/git/refs"
 snapshot=${CHANNEL_SNAPSHOT:?missing reconciled channel state}
