@@ -12,15 +12,25 @@ import org.snakeyaml.engine.v2.api.LoadSettings
 class SharedDetektConfigTest {
     @Test
     fun `the shared detekt config is valid YAML with no duplicate keys`() {
-        val resource = bundledConfig()
-        val settings = LoadSettings.builder()
-            .setAllowDuplicateKeys(false)
-            .build()
-
-        val parsed = resource.openStream().use(Load(settings)::loadFromInputStream)
-
-        val entries = assertIs<Map<*, *>>(parsed)
+        val entries = parsedConfig()
         assertTrue(entries.isNotEmpty(), "The shared detekt config must not be empty.")
+    }
+
+    @Test
+    fun `the shared detekt config enables SwallowedException`() {
+        val exceptions = assertIs<Map<*, *>>(
+            parsedConfig()["exceptions"],
+            "The shared detekt config is missing the exceptions section.",
+        )
+        val swallowedException = assertIs<Map<*, *>>(
+            exceptions["SwallowedException"],
+            "The shared detekt config is missing exceptions.SwallowedException.",
+        )
+        assertEquals(
+            true,
+            swallowedException["active"],
+            "exceptions.SwallowedException must be active in the shared detekt config.",
+        )
     }
 
     @Test
@@ -31,6 +41,15 @@ class SharedDetektConfigTest {
             duplicates,
             "Duplicate top-level keys in detekt.yml: $duplicates",
         )
+    }
+
+    private fun parsedConfig(): Map<*, *> {
+        val settings = LoadSettings.builder()
+            .setAllowDuplicateKeys(false)
+            .build()
+
+        val parsed = bundledConfig().openStream().use(Load(settings)::loadFromInputStream)
+        return assertIs<Map<*, *>>(parsed)
     }
 
     private fun bundledConfig(): URL = assertNotNull(
