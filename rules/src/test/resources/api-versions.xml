@@ -36,4 +36,16 @@
     <class name="java/util/Random" since="1">
         <method name="nextBytes([B)V"/>
     </class>
+    <class name="java/util/zip/CRC32" since="1">
+        <extends name="java/lang/Object"/>
+        <implements name="java/util/zip/Checksum"/>
+        <method name="&lt;init>()V"/>
+        <method name="update(Ljava/nio/ByteBuffer;)V" since="26"/>
+        <method name="update([B)V"/>
+    </class>
+    <class name="java/util/zip/Checksum" since="1">
+        <extends name="java/lang/Object"/>
+        <method name="update(Ljava/nio/ByteBuffer;)V" since="34"/>
+        <method name="update([B)V" since="34"/>
+    </class>
 </api>

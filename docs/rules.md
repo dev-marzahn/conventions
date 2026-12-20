@@ -187,7 +187,10 @@ reference gets no finding.
 
 ### What it flags
 
-A platform member newer than `minSdk`, wherever Kotlin reaches it:
+At `minSdk` 26, an unguarded call to `share()` annotated with `@RequiresApi(33)`
+gets a finding that names `share`.
+
+For platform members newer than `minSdk`, the rule checks:
 
 - a call, including a constructor call and a superclass constructor
   (`class P : Device("x")`, `object : Device("x") {}`, `super("x")`);
@@ -199,11 +202,21 @@ A platform member newer than `minSdk`, wherever Kotlin reaches it:
 - a member of a mapped Kotlin type, checked against its Java class:
   `MutableList.removeFirst()` against `java.util.List`.
 
-For methods and constructors, the rule uses the full JVM descriptor so a newer
-overload doesn't raise the level of an older one. A member of a class added later
-takes the class's level. An inherited member takes the latest of the
-member, the class and the `extends` or `implements` entry that brings it
-in.
+`NewApi` distinguishes overloads by their full JVM descriptors. For a method
+or field, lookup starts at the nearest platform class of the dispatch
+receiver. For constructors and calls without a receiver, it starts at the
+declaring class.
+
+If the class declares the signature, `NewApi` uses the later of the class
+and member API levels. At `minSdk` 26, `CRC32().update(bytes)` is silent:
+`CRC32` declares `update(byte[])` at API 1, even though `Checksum` adds
+that default method at API 34.
+
+If the class lacks the signature, `NewApi` follows `extends` and
+`implements` links to find the earliest API level at which the class
+inherits the member. If the class inherits a method only from a supertype
+newer than `minSdk`, `NewApi` flags the unguarded call. Constructors are
+never inherited.
 
 Import lines, class references on their own and `Build.VERSION_CODES`
 constants are never flagged.

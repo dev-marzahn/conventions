@@ -5,6 +5,7 @@ import dev.detekt.gradle.DetektCreateBaselineTask
 import dev.detekt.gradle.extensions.DetektExtension
 import java.io.File
 import org.gradle.api.DefaultTask
+import org.gradle.api.DomainObjectCollection
 import org.gradle.api.Project
 import org.gradle.api.file.Directory
 import org.gradle.api.file.RegularFileProperty
@@ -20,6 +21,7 @@ import org.gradle.kotlin.dsl.withType
 import org.gradle.work.DisableCachingByDefault
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 
 internal const val UNTYPED_DETEKT_TASK = "detekt"
 
@@ -68,32 +70,62 @@ internal fun detektTaskName(suffix: String): String = "detekt${suffix.capitalize
 
 internal fun detektBaselineTaskName(suffix: String): String = "detektBaseline${suffix.capitalized()}"
 
-internal fun Project.configureKmpBaselines(
+internal fun Project.configureKmpDetekt(
     kotlin: KotlinMultiplatformExtension,
     detekt: DetektExtension,
 ) {
     val extensionBaseline = detekt.baseline
     val typedTargets = kotlin.targets.matching { it.platformType in TYPED_KMP_PLATFORMS }
     val typedTargetNames = objects.setProperty<String>()
+    val sharedSourceRootsConfig = registerKmpSharedSourceRootsConfig(typedTargets)
     typedTargets.configureEach {
         val targetName = name
         typedTargetNames.add(targetName)
         compilations.configureEach {
-            configureKmpCompilationBaselines(
+            configureKmpCompilation(
                 compilationName = name,
                 perTargetSuffix = kmpCompilationSuffix(name, targetName),
                 typedTargetNames = typedTargetNames,
                 extensionBaseline = extensionBaseline,
+                sharedSourceRootsConfig = sharedSourceRootsConfig,
             )
         }
     }
 }
 
-private fun Project.configureKmpCompilationBaselines(
+private fun Project.registerKmpSharedSourceRootsConfig(
+    typedTargets: DomainObjectCollection<KotlinTarget>,
+): TaskProvider<WriteDetektConfig> {
+    val sharedRootsYaml = provider {
+        val compilations = typedTargets.flatMap { it.compilations }
+        val targetDefaultSourceSets = compilations.map { it.defaultSourceSet }.toSet()
+        val roots = compilations
+            .flatMap { it.allKotlinSourceSets - targetDefaultSourceSets }
+            .distinct()
+            .flatMap { it.kotlin.srcDirs }
+            .map { it.canonicalFile.path }
+            .distinct()
+            .sorted()
+        val items = roots.joinToString(", ") { "'${it.replace("'", "''")}'" }
+        """
+        |conventions:
+        |  kmpSharedSourceRoots: [$items]
+        |
+        """.trimMargin()
+    }
+    return tasks.register<WriteDetektConfig>("writeKmpSharedSourceRootsConfig") {
+        description = "Writes the shared KMP source roots for UnusedImport filtering on typed detekt tasks."
+        text.set(sharedRootsYaml)
+        configFile.set(layout.buildDirectory.file("conventions/detekt/kmp-shared-source-roots.yml"))
+    }
+}
+
+private fun Project.configureKmpCompilation(
     compilationName: String,
     perTargetSuffix: String,
     typedTargetNames: Provider<Set<String>>,
     extensionBaseline: RegularFileProperty,
+    sharedSourceRootsConfig: TaskProvider<WriteDetektConfig>,
 ) {
     val projectLayout = layout
     val providerFactory = providers
@@ -108,9 +140,11 @@ private fun Project.configureKmpCompilationBaselines(
                 },
             ),
         )
+        config.from(sharedSourceRootsConfig)
     }
     tasks.withType<DetektCreateBaselineTask>().named { it == detektBaselineTaskName(perTargetSuffix) }.configureEach {
         baseline.convention(projectLayout.file(baselineCandidates.map(List<File>::first)))
+        config.from(sharedSourceRootsConfig)
     }
 }
 
@@ -121,8 +155,7 @@ private fun File.kmpBaselineCandidates(
 ): List<File> {
     val primaryVariant = if (typedTargetCount > 1) perTargetSuffix else compilationName
     val variants = listOf(primaryVariant, compilationName).distinct()
-    return variants.map(::withDetektVariant) + this
+    val stem = name.substringBeforeLast('.')
+    val ext = name.substringAfterLast('.')
+    return variants.map { variant -> resolveSibling("$stem-$variant.$ext") } + this
 }
-
-private fun File.withDetektVariant(variant: String): File =
-    resolveSibling("${name.substringBeforeLast('.')}-$variant.${name.substringAfterLast('.')}")
