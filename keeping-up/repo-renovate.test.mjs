@@ -1,14 +1,124 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 
-import { npx, repoWith, scratchDirectory, tagRepo } from "./fixture.mjs";
+import { yamlUses } from "./drift.mjs";
+import { git, npx, repoWith, scratchDirectory, tagRepo } from "./fixture.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
 const CONFIG = join(ROOT, ".github", "renovate.json");
+const REUSABLE_WORKFLOW_REF = /^[^/]+\/[^/]+\/\.github\/workflows\/[^/@]+\.ya?ml@/;
 const scratch = scratchDirectory("conventions-repo-renovate-");
+
+function unquote(value) {
+  const trimmed = value.trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function dependabotActionDirectories(yaml) {
+  const lines = yaml
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => ({ indent: line.length - line.trimStart().length, text: line.trim() }))
+    .filter((line) => line.text.length > 0);
+
+  assert.ok(lines.some((line) => line.indent === 0 && line.text === "version: 2"), "expected Dependabot config version 2");
+  const updatesStart = lines.findIndex((line) => line.indent === 0 && line.text === "updates:");
+  assert.notEqual(updatesStart, -1, "expected updates list in .github/dependabot.yml");
+
+  const entries = [];
+  let current = null;
+  let listKey = null;
+  let itemIndent = -1;
+
+  for (let i = updatesStart + 1; i < lines.length; i += 1) {
+    let { indent, text } = lines[i];
+    if (indent === 0) break;
+    if (text.startsWith("- ") && (itemIndent === -1 || indent === itemIndent)) {
+      itemIndent = indent;
+      current = { directories: [] };
+      entries.push(current);
+      listKey = null;
+      text = text.slice(2).trim();
+      if (!text) continue;
+    } else if (listKey && text.startsWith("- ")) {
+      current[listKey].push(unquote(text.slice(2)));
+      continue;
+    }
+    assert.ok(current, `unexpected line before first update entry: ${text}`);
+    listKey = null;
+    const colon = text.indexOf(":");
+    assert.notEqual(colon, -1, `unexpected Dependabot config line: ${text}`);
+    const key = text.slice(0, colon).trim();
+    const value = text.slice(colon + 1).trim();
+    if (key === "directories" && !value) listKey = "directories";
+    else if (value) current[key] = unquote(value);
+  }
+
+  const directories = new Set();
+  for (const entry of entries) {
+    if (entry["package-ecosystem"] !== "github-actions") continue;
+    assert.ok(entry.interval, "expected schedule.interval in github-actions Dependabot entry");
+    if (entry.directory) directories.add(entry.directory);
+    for (const dir of entry.directories) directories.add(dir);
+  }
+  return directories;
+}
+
+function workflowAndActionFiles(repoRoot, dir = join(repoRoot, ".github")) {
+  const files = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...workflowAndActionFiles(repoRoot, full));
+      continue;
+    }
+    const rel = relative(join(repoRoot, ".github"), full);
+    const isWorkflow = /^workflows\/[^/]+\.ya?ml$/.test(rel);
+    const isAction = /(^|\/)action\.ya?ml$/.test(rel);
+    if (isWorkflow || isAction) files.push(full);
+  }
+  return files.sort();
+}
+
+function verifyDependabotCoverage(repoRoot) {
+  const required = new Set();
+  let pinCount = 0;
+
+  for (const file of workflowAndActionFiles(repoRoot)) {
+    const rel = relative(repoRoot, file);
+    const dependabotDir = rel.startsWith(".github/workflows/") ? "/" : `/${dirname(rel)}`;
+    const text = readFileSync(file, "utf8");
+    assert.doesNotMatch(
+      text,
+      /@[0-9a-f]{40}[^\n]*[ \t]#/,
+      `expected no comment after SHA pin in ${rel}`,
+    );
+    for (const raw of yamlUses(text)) {
+      if (raw.startsWith("./") || raw.startsWith("docker://") || REUSABLE_WORKFLOW_REF.test(raw)) continue;
+      assert.match(
+        raw,
+        /^[^@\s]+@[0-9a-f]{40}$/,
+        `expected bare 40-character SHA at ${rel}, got: ${raw}`,
+      );
+      pinCount += 1;
+      required.add(dependabotDir);
+    }
+  }
+
+  assert.ok(pinCount > 0, "expected external action pins under .github/");
+  const configured = dependabotActionDirectories(readFileSync(join(repoRoot, ".github", "dependabot.yml"), "utf8"));
+  assert.deepEqual(
+    [...configured].sort(),
+    [...required].sort(),
+    "expected .github/dependabot.yml to match every .github directory with an external action pin",
+  );
+}
 
 function versionIn(text, pattern, label) {
   const match = text.match(pattern);
@@ -71,12 +181,53 @@ test("Renovate's validator accepts the repo config", async () => {
   await npx(["renovate-config-validator", "--strict", "--no-global", CONFIG]);
 });
 
-test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard approval while minors, patches and other updates open pull requests", async () => {
+test("Dependabot covers every .github directory with an external action pin, and every pin is a bare 40-character SHA", () => {
+  verifyDependabotCoverage(ROOT);
+});
+
+test("Dependabot coverage rejects a composite action in an unlisted directory with a flow-style step", () => {
+  const fixtureRoot = join(scratch, "dependabot-flow-fixture");
+  const files = {
+    ".github/dependabot.yml": [
+      "version: 2",
+      "updates:",
+      '  - package-ecosystem: "github-actions"',
+      "    directories:",
+      '      - "/"',
+      "    schedule:",
+      '      interval: "weekly"',
+      "",
+    ].join("\n"),
+    ".github/workflows/ci.yml": [
+      "on: push",
+      "jobs:",
+      "  check:",
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      "      - uses: actions/checkout@0000000000000000000000000000000000000000",
+      "",
+    ].join("\n"),
+    ".github/unlisted-action/action.yml": [
+      "runs:",
+      "  using: composite",
+      "  steps: [{ uses: actions/checkout@0000000000000000000000000000000000000000 }]",
+      "",
+    ].join("\n"),
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(fixtureRoot, path)), { recursive: true });
+    writeFileSync(join(fixtureRoot, path), text);
+  }
+  assert.throws(() => verifyDependabotCoverage(fixtureRoot), /\/\.github\/unlisted-action/);
+});
+
+test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard approval while minors, patches and workflow refs open pull requests, and action SHA pins are left to Dependabot", async () => {
   const libsToml = readFileSync(join(ROOT, "gradle", "libs.versions.toml"), "utf8");
   const catalogToml = readFileSync(join(ROOT, "catalog", "conventions.versions.toml"), "utf8");
   const pluginsBuild = readFileSync(join(ROOT, "plugins", "build.gradle.kts"), "utf8");
   const rulesBuild = readFileSync(join(ROOT, "rules", "build.gradle.kts"), "utf8");
   const checkWorkflow = readFileSync(join(ROOT, ".github", "workflows", "check.yml"), "utf8");
+  const deviceTestsAction = readFileSync(join(ROOT, ".github", "release-gating", "device-tests", "action.yml"), "utf8");
 
   const kotlin = releasesAbove([tomlVersion(catalogToml, "kotlin"), tomlVersion(libsToml, "kotlin")]);
   const agp = releasesAbove([tomlVersion(catalogToml, "agp")]);
@@ -126,6 +277,10 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
   });
 
   try {
+    const checkoutRepo = tagRepo(scratch, "actions-checkout", ["v4", "v5"]);
+    const sharedWorkflowRepo = tagRepo(scratch, "example-shared", ["v4", "v5"]);
+    const nodeRepo = tagRepo(scratch, "node-releases", nodeReleases);
+
     const mavenUrl = `http://127.0.0.1:${server.address().port}/`;
     const repo = repoWith(scratch, "conventions", {
       ".github/renovate.json": readFileSync(CONFIG, "utf8"),
@@ -138,6 +293,7 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
       "plugins/build.gradle.kts": pluginsBuild,
       "rules/build.gradle.kts": rulesBuild,
       ".github/workflows/check.yml": checkWorkflow,
+      ".github/release-gating/device-tests/action.yml": deviceTestsAction,
       ".github/workflows/versioned-action.yml": [
         "on: push",
         "jobs:",
@@ -147,10 +303,28 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
         "      - uses: actions/checkout@v4",
         "",
       ].join("\n"),
+      ".github/workflows/versioned-workflow.yml": [
+        "on: push",
+        "jobs:",
+        "  check:",
+        "    uses: example/shared/.github/workflows/check.yml@v4",
+        "",
+      ].join("\n"),
     });
+    writeFileSync(
+      join(repo, ".github", "workflows", "sha-action.yml"),
+      [
+        "on: push",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@0000000000000000000000000000000000000000 # v4",
+        "",
+      ].join("\n"),
+    );
+    git("-C", repo, "add", ".github/workflows/sha-action.yml");
 
-    const checkoutRepo = tagRepo(scratch, "actions-checkout", ["v4", "v5"]);
-    const nodeRepo = tagRepo(scratch, "node-releases", nodeReleases);
     const globalConfig = join(scratch, "global.json");
     writeFileSync(
       globalConfig,
@@ -159,12 +333,14 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
         hostRules: [{ matchHost: "github.com", token: "never-sent-the-lookups-are-local" }],
         packageRules: [
           { matchDepNames: ["actions/checkout"], overrideDatasource: "git-tags", overridePackageName: checkoutRepo },
+          { matchDepNames: ["example/shared"], overrideDatasource: "git-tags", overridePackageName: sharedWorkflowRepo },
           { matchDepNames: ["node"], overrideDatasource: "git-tags", overridePackageName: nodeRepo },
         ],
       }),
     );
 
     let loadedRepoConfig = false;
+    let packageFiles;
     const branches = [];
     await npx(["renovate", "--platform=local", "--dry-run=lookup", "--onboarding=false"], {
       cwd: repo,
@@ -179,6 +355,13 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
         if (line.includes("Found .github/renovate.json config file")) {
           loadedRepoConfig = true;
           return;
+        }
+        if (!packageFiles && line.includes("packageFiles with updates")) {
+          const entry = JSON.parse(line);
+          if (entry.msg === "packageFiles with updates") {
+            packageFiles = entry.config;
+            return;
+          }
         }
         if (!line.includes("filterConfig('branch')")) return;
         const { config } = JSON.parse(line);
@@ -242,6 +425,7 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
       ["gradle/libs.versions.toml", "dev.detekt"],
       ["plugins/build.gradle.kts", "net.sourceforge.pmd:pmd-kotlin"],
       [".github/workflows/versioned-action.yml", "actions/checkout"],
+      [".github/workflows/versioned-workflow.yml", "example/shared"],
     ];
 
     for (const [file, dep] of openOtherMajorCases) {
@@ -249,6 +433,36 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
       assert.equal(majors.length, 1, `expected a major update for ${dep} in ${file}`);
       assert.equal(majors[0].approval, false, `expected ${dep} major in ${file} to open without approval`);
     }
+
+    const shaActionDeps = (packageFiles?.["github-actions"] ?? []).flatMap((file) =>
+      file.deps
+        .filter((dep) => dep.depType === "action" && Boolean(dep.currentDigest || dep.currentDigestShort))
+        .map((dep) => ({ file: file.packageFile, depName: dep.depName, skipReason: dep.skipReason, updates: dep.updates ?? [] })),
+    );
+    for (const expectedFile of [
+      ".github/workflows/check.yml",
+      ".github/release-gating/device-tests/action.yml",
+      ".github/workflows/sha-action.yml",
+    ]) {
+      assert.ok(
+        shaActionDeps.some((dep) => dep.file === expectedFile),
+        `expected Renovate to extract at least one SHA-pinned action in ${expectedFile}`,
+      );
+    }
+    for (const dep of shaActionDeps) {
+      assert.deepEqual(dep.updates, [], `expected no updates for ${dep.depName} in ${dep.file}`);
+      assert.deepEqual(
+        branches.filter((b) => b.packageFile === dep.file && b.depName === dep.depName),
+        [],
+        `expected Renovate to propose no branch for ${dep.depName} in ${dep.file}`,
+      );
+    }
+    const commentedShaDep = shaActionDeps.find((dep) => dep.file === ".github/workflows/sha-action.yml");
+    assert.equal(
+      commentedShaDep.skipReason,
+      "disabled",
+      "expected .github/renovate.json to disable SHA-pinned GitHub Actions",
+    );
   } finally {
     server.close();
   }

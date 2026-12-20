@@ -15,6 +15,7 @@ consumer pins it is in the [README](README.md).
 | Reusable GitHub workflows | `.github/workflows/` | [docs/workflows.md](docs/workflows.md) |
 | Android signing action | `.github/android-signing/` | [docs/workflows.md](docs/workflows.md#signing) |
 | Renovate preset for consumers to extend | `default.json` | [docs/keeping-up.md](docs/keeping-up.md#the-renovate-preset) |
+| Dependabot for SHA-pinned GitHub Actions | `.github/dependabot.yml` | [Dependency updates](#dependency-updates) |
 | Renovate for this repo | `.github/renovate.json` | [Dependency updates](#dependency-updates) |
 | Drift check | `keeping-up/`, `.github/workflows/drift.yml` | [docs/keeping-up.md](docs/keeping-up.md#the-drift-check) |
 
@@ -35,9 +36,13 @@ that file, only the detekt version and plugin reach the published catalog
 
 ## Dependency updates
 
-Renovate opens pull requests for catalog and build dependencies, versioned
-workflow actions and tools without waiting for approval. It skips actions
-pinned to a bare commit SHA.
+Dependabot checks weekly for updates to GitHub Actions in this repo's
+workflows and release-gating actions. It opens pull requests to update
+SHA pins. Pin each external action to the full 40-character commit SHA.
+
+Renovate skips those pins. It opens pull requests for catalog and build
+dependencies, workflow tools and version tags on actions and reusable
+workflows.
 
 Only major updates to Kotlin, the Android Gradle Plugin (AGP) and Compose
 Multiplatform need approval. The owner ticks the update in this repo's
@@ -72,7 +77,7 @@ the consumer at `mavenLocal()` with version `dev`.
 | Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published to Maven local. Run them with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
 | Workflows and the signing action | The `Workflow tests` workflow and labelled self-test runs ([testing a change](docs/workflows.md#testing-a-change)). |
-| Renovate and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the offline tests for the consumer preset (`keeping-up/preset.test.mjs`) and this repo's config (`keeping-up/repo-renovate.test.mjs`) alongside the [drift tests](docs/keeping-up.md#tests). |
+| Dependency updates and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the [drift tests](docs/keeping-up.md#tests), the consumer preset tests (`keeping-up/preset.test.mjs`) and checks for this repo's Renovate rules, Dependabot coverage and action pins (`keeping-up/repo-renovate.test.mjs`). |
 
 Before a release, run it against every consumer's checkout without
 committing there: each still builds and passes its own check.

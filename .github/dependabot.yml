@@ -1,0 +1,9 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+      - "/.github/release-gating/device-tests"
+      - "/.github/release-gating/tests"
+    schedule:
+      interval: "weekly"

@@ -9,8 +9,11 @@ val nodeTest = tasks.register<Exec>("nodeTest") {
     inputs.files(
         scripts,
         rootProject.file("default.json"),
+        rootProject.file(".github/dependabot.yml"),
         rootProject.file(".github/renovate.json"),
-        rootProject.file(".github/workflows/check.yml"),
+        rootProject.fileTree(".github") {
+            include("workflows/*.yml", "workflows/*.yaml", "**/action.yml", "**/action.yaml")
+        },
         rootProject.file("gradle-version.txt"),
         rootProject.file("gradle/libs.versions.toml"),
         rootProject.file("catalog/conventions.versions.toml"),
