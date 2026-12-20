@@ -20,8 +20,15 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
-      - name: Reset and seed nightly release on base commit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reset and seed nightly release before workflow change on base
         run: |
+          old_sha=$(git log -n 1 --format=%P "$BASE_SHA" -- .github/workflows/ | awk '{print $1}')
+          test -n "$old_sha"
+          echo "Seeding nightly at $old_sha (before workflow change on $BASE_SHA)"
           releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
           for id in $(jq -r '.[][] | select(.tag_name == "nightly" or (.tag_name | startswith("nightly-stage-"))) | .id' <<<"$releases"); do
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null || true
@@ -29,11 +36,11 @@ jobs:
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" >/dev/null 2>&1 || true
           gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
             -f tag_name=nightly \
-            -f "target_commitish=$BASE_SHA" \
+            -f "target_commitish=$old_sha" \
             -F draft=false \
             -F prerelease=true \
             -f name="Nightly seed" \
-            -f body="Seed release on base commit" >/dev/null
+            -f body="Seed release before workflow change" >/dev/null
       - name: Create dummy asset
         run: printf 'self-test\n' >self-test.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
