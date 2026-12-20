@@ -5,9 +5,37 @@ naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']
 
+exceptions:
+  SwallowedException:
+    active: true
+
+style:
+  ForbiddenMethodCall:
+    active: true
+    excludes: ['**/src/test/**', '**/src/*Test/**', '**/src/androidTest*/**', '**/src/test[A-Z]*/**']
+    methods:
+      - value: 'io.ktor.client.statement.bodyAsText'
+        reason: 'it reads the whole response body into memory. Read bodyAsChannel().readBuffer(max) and decode that.'
+      - value: 'io.ktor.client.statement.bodyAsBytes'
+        reason: 'it reads the whole response body into memory. Read bodyAsChannel().readBuffer(max) instead.'
+      - value: 'io.ktor.client.statement.readRawBytes'
+        reason: 'it reads the whole response body into memory. Read bodyAsChannel().readBuffer(max) instead.'
+      - value: 'io.ktor.client.statement.readBytes(io.ktor.client.statement.HttpResponse)'
+        reason: 'it reads the whole response body into memory. Pass a count, readBytes(count), or read bodyAsChannel().readBuffer(max).'
+      - value: 'io.ktor.utils.io.toByteArray(io.ktor.utils.io.ByteReadChannel)'
+        reason: 'it reads the whole channel into memory. Use readBuffer(max) or readRemaining(max) instead.'
+      - value: 'io.ktor.utils.io.readRemaining(io.ktor.utils.io.ByteReadChannel)'
+        reason: 'it reads the whole channel into memory. Pass a limit: readRemaining(max).'
+      - value: 'io.ktor.utils.io.readBuffer(io.ktor.utils.io.ByteReadChannel)'
+        reason: 'it reads the whole channel into memory. Pass a limit: readBuffer(max).'
+
 conventions:
   active: true
   NewApi:
     active: false
   RestatedDesignValue:
+    active: true
+  FallbackWithoutCause:
+    active: true
+  RunBlockingOutsideMain:
     active: true

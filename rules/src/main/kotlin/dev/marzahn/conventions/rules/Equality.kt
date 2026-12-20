@@ -8,7 +8,6 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 
 internal data class Equality(val expected: KtExpression, val actual: KtExpression)
 
@@ -21,11 +20,7 @@ private val fluentFactories = mapOf(
 
 private val equalityNames = setOf("assertEquals", "isEqualTo")
 
-internal fun KtCallExpression.mayBeEquality(): Boolean {
-    val name = (calleeExpression as? KtNameReferenceExpression)?.getReferencedName() ?: return false
-    return name in equalityNames ||
-        containingKtFile.findImportByAlias(name)?.importedFqName?.shortName()?.asString() in equalityNames
-}
+internal fun KtCallExpression.mayBeEquality() = mayCall(equalityNames)
 
 context(session: KaSession)
 internal fun KtCallExpression.equality(): Equality? = with(session) {

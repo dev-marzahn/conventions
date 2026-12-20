@@ -37,15 +37,6 @@ class RestatedDesignValue(config: Config) :
     }
 }
 
-private val testSource = Regex("""test(?:[A-Z]\w*)?|\w*Test|androidTest[A-Z]\w*""")
-private val sourceRoot = Regex("""/src/([^/]+)/(?:kotlin|java)/""")
-
-private fun KtFile.isTestSource(): Boolean {
-    val sourceSet = sourceRoot.findAll(virtualFilePath).lastOrNull()?.groupValues?.get(1)
-        ?: virtualFilePath.substringAfterLast("/src/", "").substringBefore('/')
-    return testSource.matches(sourceSet)
-}
-
 context(_: KaSession)
 private fun Equality.restatesDesign(): Boolean {
     val value = KtPsiUtil.deparenthesize(expected) ?: expected

@@ -26,6 +26,14 @@ dependencies {
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.assertj)
     testImplementation(libs.truth)
+    testImplementation(libs.kotlinx.coroutines.core)
+    testImplementation(libs.ktor.client.core)
+}
+
+tasks.test {
+    val sharedConfig = rootProject.file("plugins/src/main/resources/dev/marzahn/conventions/gradle/detekt.yml")
+    inputs.file(sharedConfig)
+    systemProperty("conventions.sharedConfig", sharedConfig.path)
 }
 
 publishing {

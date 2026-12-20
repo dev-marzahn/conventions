@@ -13,6 +13,8 @@ class ConventionsRuleSetProvider : RuleSetProvider {
         listOf(
             ::NewApi,
             ::RestatedDesignValue,
+            ::FallbackWithoutCause,
+            ::RunBlockingOutsideMain,
         ),
     )
 }
