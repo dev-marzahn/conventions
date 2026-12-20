@@ -2,7 +2,7 @@
 set -euo pipefail
 
 die() { echo "publish: $*" >&2; exit 2; }
-[ $# -ge 5 ] || die "usage: publish.sh <owner/repo> <canary|nightly> <commit> <title> <notes file> [asset...]"
+[ $# -ge 5 ] || die "usage: publish.sh <owner/repo> <channel> <commit> <title> <notes file> [asset...]"
 repository=$1
 channel=$2
 commit=$3
@@ -10,7 +10,8 @@ title=$4
 notes_file=$5
 shift 5
 
-[[ $channel =~ ^(canary|nightly)$ ]] || die "invalid channel: $channel"
+script_dir=$(cd "$(dirname "$0")" && pwd)
+"$script_dir/channel.sh" validate "$channel" || die "invalid channel: $channel"
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "invalid commit: $commit"
 [ -f "$notes_file" ] || die "notes file not found: $notes_file"
 
@@ -27,7 +28,6 @@ for asset in "$@"; do
   labelled_assets+=("$asset#$name ($commit)")
 done
 
-script_dir=$(cd "$(dirname "$0")" && pwd)
 releases="repos/$repository/releases"
 refs="repos/$repository/git/refs"
 snapshot=${CHANNEL_SNAPSHOT:?missing reconciled channel state}
@@ -35,19 +35,21 @@ old_id=${snapshot%:*}
 previous=${snapshot#*:}
 
 stage="$channel-stage-$(uuidgen)"
-draft=$(gh api --method POST "$releases" -f "tag_name=$stage" -f "target_commitish=$commit" \
+draft=$("$script_dir/gh-call.sh" publish "POST $releases (create draft)" api --method POST "$releases" \
+  -f "tag_name=$stage" -f "target_commitish=$commit" \
   -F draft=true -F prerelease=true -f "name=$title" -F "body=@$notes_file" --jq '.id')
 [[ $draft =~ ^[0-9]+$ ]] || die 'missing draft id'
 
 promote() {
-  gh api --method PATCH "$releases/$1" -f "tag_name=$channel" -f "target_commitish=$commit" \
+  "$script_dir/gh-call.sh" publish "PATCH $releases/$1 (promote)" api --method PATCH "$releases/$1" \
+    -f "tag_name=$channel" -f "target_commitish=$commit" \
     -F draft=false -f make_latest=false >/dev/null
 }
 
 if [ $# -gt 0 ]; then
-  gh release upload "$stage" --repo "$repository" -- "${labelled_assets[@]}"
+  "$script_dir/gh-call.sh" publish "gh release upload $stage" release upload "$stage" --repo "$repository" -- "${labelled_assets[@]}"
 fi
-inventory=$(gh api "$releases/$draft")
+inventory=$("$script_dir/gh-call.sh" publish "GET $releases/$draft" api "$releases/$draft")
 expected=$(printf '%s\n' ${asset_names[@]+"${asset_names[@]}"} | jq -Rsc 'split("\n") | map(select(length > 0)) | sort')
 jq -e --argjson expected "$expected" --arg sha "$commit" '
   (.assets | map(.name) | sort) == $expected and
@@ -65,14 +67,15 @@ reconcile() {
 trap reconcile EXIT
 if [ -n "$old_id" ]; then
   [[ $previous =~ ^[0-9a-f]{40}$ ]] || die 'published release has no channel tag'
-  gh api --method PATCH "$releases/$old_id" -F draft=true -f "tag_name=$stage-old" \
-    -f "target_commitish=$previous" >/dev/null
-  gh api --method DELETE "$refs/tags/$channel" >/dev/null
+  "$script_dir/gh-call.sh" publish "PATCH $releases/$old_id (retire)" api --method PATCH "$releases/$old_id" \
+    -F draft=true -f "tag_name=$stage-old-$previous" >/dev/null
+  "$script_dir/gh-call.sh" publish "DELETE $refs/tags/$channel" api --method DELETE "$refs/tags/$channel" >/dev/null
 fi
 promote "$draft"
 trap - EXIT
 actual=$("$script_dir/snapshot.sh" "$repository" "$channel")
 [ "$actual" = "$draft:$commit" ] || die 'published channel does not match the build'
 if [ -n "$old_id" ]; then
-  gh api --method DELETE "$releases/$old_id" || echo "::warning::Superseded draft $old_id remains"
+  "$script_dir/gh-call.sh" publish "DELETE $releases/$old_id (cleanup)" api --method DELETE "$releases/$old_id" >/dev/null ||
+    echo "::warning::Superseded draft $old_id remains"
 fi
