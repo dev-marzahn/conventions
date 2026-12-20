@@ -47,10 +47,6 @@ style:
       - value: 'io.ktor.utils.io.readBuffer(io.ktor.utils.io.ByteReadChannel)'
         reason: 'it reads the whole channel into memory. Pass a limit: readBuffer(max).'
 
-exceptions:
-  SwallowedException:
-    active: true
-
 conventions:
   active: true
   NewApi:
