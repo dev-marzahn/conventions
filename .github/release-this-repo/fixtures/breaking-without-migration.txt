@@ -1,0 +1,29 @@
+feat(detekt)!: drop the legacy rule (#6)
+
+## Summary
+
+Removes the deprecated rule from the shared config.
+
+```diff
+ conventions:
+-  LegacyRule:
+-    active: true
+```
+
+```
+feat(detekt)!: old example
+
+BREAKING CHANGE: old example
+```
+
+```markdown
+## Migration
+
+Remove old example.
+```
+
+## Evidence
+
+Passed.
+
+**Blast Radius:** consumers

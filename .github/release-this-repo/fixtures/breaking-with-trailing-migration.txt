@@ -1,0 +1,11 @@
+feat(catalog)!: require Gradle 9 (#8)
+
+## Summary
+
+Updates the catalog's minimum Gradle version to 9.0.
+
+## Migration
+
+Run `./gradlew wrapper --gradle-version 9.0`.
+
+Co-authored-by: Helper <helper@example.com>
