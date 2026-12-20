@@ -23,6 +23,7 @@ dependencies {
         exclude(group = "nl.stokpop.typemapper")
     }
     testImplementation(kotlin("test-junit"))
+    testImplementation(libs.snakeyaml.engine)
 }
 
 abstract class WritePublishedCoordinates : DefaultTask() {

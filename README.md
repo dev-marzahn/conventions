@@ -31,8 +31,8 @@ A consumer names one release tag, `X.Y.Z`, everywhere it uses this repo:
 | A build job's step in `.github/workflows/` | `uses: dev-marzahn/conventions/.github/android-signing@X.Y.Z` | [Signing](docs/workflows.md#signing) |
 
 A build that applies `conventions.detekt` pins no rules artifact ([detekt](docs/quality.md#detekt)); one without it
-pins the rules as in [turning the rules on](docs/rules.md#turning-the-rules-on). The Renovate preset takes no pin and
-moves the others: see [the Renovate preset](docs/keeping-up.md#the-renovate-preset).
+pins the rules as in [turning the rules on](docs/rules.md#turning-the-rules-on).
+The [Renovate preset](docs/keeping-up.md#the-renovate-preset) needs the Renovate GitHub app and takes no pin.
 
 To try a change before it is tagged, see [CONTRIBUTING.md](CONTRIBUTING.md#building-and-checking), which also covers
 the layout, testing and releases.

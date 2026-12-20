@@ -4,7 +4,16 @@ The Renovate preset that opens a bump pull request in each consumer, and the dri
 
 ## The Renovate preset
 
-A consumer extends the preset in its `renovate.json`:
+Install [Mend's hosted Renovate GitHub app](https://github.com/apps/renovate). Grant it access to each repo that extends the preset. It needs no access to other repos for this setup.
+
+Without the app, Renovate opens no bump pull request. Update the pins by hand or the [drift check](#the-drift-check) fails on the consumer's pull requests once the oldest pin falls two releases behind.
+
+Look for the **Configure Renovate** onboarding pull request or, after a release, a bump pull request from `renovate/conventions`.
+
+- If the default branch has a `renovate.json`, edit that file. Renovate closes any open onboarding pull request on its own.
+- Otherwise, edit `renovate.json` in the onboarding pull request before merging it.
+
+Append `github>dev-marzahn/conventions` to `extends` unless it's already there. Keep the other presets (such as `config:recommended`) and all other settings, including `enabledManagers` and `packageRules`. If `extends` is missing, add this key:
 
 ```json
 {
@@ -12,16 +21,25 @@ A consumer extends the preset in its `renovate.json`:
 }
 ```
 
-Renovate reads `default.json` at the root of this repo's default branch. When a release is tagged, the consumer gets one pull request, on the branch `renovate/conventions`, that moves together:
+Renovate reads `default.json` at the root of this repo's default branch and groups these updates in one pull request. If you restrict `enabledManagers`, include the manager for each pin you use:
 
-- every `com.github.dev-marzahn.conventions:<artifact>:X.Y.Z` coordinate written out in full in a `*.gradle.kts` file or a `*.versions.toml` catalog: the catalog, the plugins and the rules;
-- every workflow called as `dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z`, and every step that runs the
-  signing action as `dev-marzahn/conventions/.github/android-signing@X.Y.Z`;
-- the Gradle wrapper, to the Gradle version this repo publishes and no further.
+- `custom.regex` for full `com.github.dev-marzahn.conventions:<artifact>:X.Y.Z` coordinates in `*.gradle.kts` files and `*.versions.toml` catalogs (catalog, plugins and rules);
+- `github-actions` for workflows called as `dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z` and steps that run the signing action as `dev-marzahn/conventions/.github/android-signing@X.Y.Z`;
+- `gradle-wrapper` for the Gradle wrapper, up to the Gradle version this repo publishes.
 
-Renovate looks the version up in this repo's tags, not in JitPack, so a coordinate split across a `version.ref` is not found: write the whole coordinate on one line.
+If Dependabot also updates GitHub Actions, you can get a second pull request for the same workflow refs. In `.github/dependabot.yml`, remove the `github-actions` entry to stop Dependabot version updates for GitHub Actions. To keep updates for other repos, keep the entry and add these `ignore` items for the repo and its workflow paths:
+
+```yaml
+ignore:
+  - dependency-name: "dev-marzahn/conventions"
+  - dependency-name: "dev-marzahn/conventions/.github/workflows/*"
+```
+
+Write the whole coordinate in one quoted string. The preset disables Renovate's Gradle manager for this group and uses a regex that cannot match a coordinate split across `module` and `version.ref`. For each match, Renovate looks up releases in this repo's tags.
 
 The catalog publishes the version in [gradle-version.txt](../gradle-version.txt). Renovate's wrapper manager gets its one candidate from the same file at the latest stable tag through jsDelivr's `@latest` alias. A change on `main` alone cannot raise the wrapper version. The alias is cached, so a new tag may take time to reach Renovate.
+
+The hosted app runs on its own schedule and caches tag lookups, so the bump pull request may open hours after a tag or propose an older release. To request another run, tick the **rebase/retry** checkbox on the open `renovate/conventions` pull request or start a job for the consumer's repo in [Mend's Developer Portal](https://developer.mend.io/). A push to the consumer's default branch can also trigger a run.
 
 ## The drift check
 
@@ -33,8 +51,7 @@ jobs:
     uses: dev-marzahn/conventions/.github/workflows/drift.yml@X.Y.Z
 ```
 
-It checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow of this repo. A step's pin of
-the signing action is not checked. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored). It passes at the latest release or one behind, and fails two or more behind, on a version that is no release, and when nothing is pinned. Its log names the file and version that decided:
+It checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow or the signing action from this repo. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored). It passes at the latest release or one behind, and fails two or more behind, on a version that is no release, and when nothing is pinned. Its log names the file and version that decided:
 
 ```text
 settings.gradle.kts pins 100.9.0, 2 of 1 allowed releases behind 101.0.0.
