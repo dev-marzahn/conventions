@@ -19,6 +19,9 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:${conventions.versions.kotlin.get()}")
     implementation("com.android.tools.build:gradle:${conventions.versions.agp.get()}")
     implementation("dev.detekt:detekt-gradle-plugin:${libs.versions.detekt.get()}")
+    implementation("net.sourceforge.pmd:pmd-kotlin:7.30.0") {
+        exclude(group = "nl.stokpop.typemapper")
+    }
     testImplementation(kotlin("test-junit"))
 }
 
