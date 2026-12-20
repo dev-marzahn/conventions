@@ -15,6 +15,8 @@ class ConventionsRuleSetProvider : RuleSetProvider {
             ::RestatedDesignValue,
             ::FallbackWithoutCause,
             ::RunBlockingOutsideMain,
+            ::StateWrittenDuringLayout,
+            ::FreshRememberKey,
         ),
     )
 }

@@ -39,3 +39,7 @@ conventions:
     active: true
   RunBlockingOutsideMain:
     active: true
+  StateWrittenDuringLayout:
+    active: true
+  FreshRememberKey:
+    active: true
