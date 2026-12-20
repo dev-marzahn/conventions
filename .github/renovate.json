@@ -1,0 +1,21 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "Hold major updates of Kotlin, AGP and Compose Multiplatform on the Dependency Dashboard for owner approval",
+      "matchManagers": ["gradle"],
+      "matchUpdateTypes": ["major"],
+      "matchPackageNames": [
+        "/^org\\.jetbrains\\.kotlin[.:]/",
+        "/^org\\.jetbrains\\.compose[.:]/",
+        "/^com\\.android\\.(application|library|test|dynamic-feature|kotlin\\.multiplatform\\.library):/",
+        "com.android.tools.build:gradle"
+      ],
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    }
+  ]
+}

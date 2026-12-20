@@ -6,8 +6,17 @@ val nodeTest = tasks.register<Exec>("nodeTest") {
     description = "Runs the drift check and Renovate preset tests."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     val scripts = fileTree(projectDir) { include("*.mjs") }
-    inputs.files(scripts, rootProject.file("default.json"), rootProject.file("gradle-version.txt"))
-        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        scripts,
+        rootProject.file("default.json"),
+        rootProject.file(".github/renovate.json"),
+        rootProject.file(".github/workflows/check.yml"),
+        rootProject.file("gradle-version.txt"),
+        rootProject.file("gradle/libs.versions.toml"),
+        rootProject.file("catalog/conventions.versions.toml"),
+        rootProject.file("plugins/build.gradle.kts"),
+        rootProject.file("rules/build.gradle.kts"),
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
     val passed = layout.buildDirectory.file("node-test/passed")
     outputs.file(passed)
     val node = providers.exec {
