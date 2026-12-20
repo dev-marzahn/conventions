@@ -34,11 +34,11 @@ class KmpCommonUnusedImportFilter : FileProcessListener {
     private var basePath: Path = Path.of("").toAbsolutePath()
 
     override fun init(context: SetupContext) {
-        basePath = context.basePath
+        basePath = context.basePath.toFile().canonicalFile.toPath()
         sharedSourceRoots = context.config
             .subConfig(CONVENTIONS_SECTION)
             .valueOrDefault(SHARED_SOURCE_ROOTS_KEY, emptyList<String>())
-            .map { File(it).canonicalFile.toPath() }
+            .map { basePath.resolve(it).toFile().canonicalFile.toPath() }
     }
 
     override fun onFinish(files: List<KtFile>, result: Detektion): Detektion {

@@ -14,7 +14,7 @@ class KmpCommonUnusedImportFilterTest {
 
     private fun runUnusedImport(
         sources: Map<String, String>,
-        sharedRoots: List<File>,
+        sharedRoots: List<String>,
     ): List<String> {
         val inputDir = workspace.resolve("project")
         val inputFiles = sources.map { (relativePath, content) ->
@@ -23,7 +23,7 @@ class KmpCommonUnusedImportFilterTest {
                 writeText(content.trimIndent() + "\n")
             }
         }
-        val rootsYaml = sharedRoots.joinToString("\n") { "    - '${it.path.replace("'", "''")}'" }
+        val rootsYaml = sharedRoots.joinToString("\n") { "    - '${it.replace("'", "''")}'" }
         val config = workspace.resolve("detekt.yml").apply {
             writeText(
                 """
@@ -44,6 +44,8 @@ class KmpCommonUnusedImportFilterTest {
         val args = (
             inputFiles.flatMap { listOf("--input", it.path) } +
                 listOf(
+                    "--base-path",
+                    inputDir.path,
                     "--config",
                     config.path,
                     "--analysis-mode",
@@ -64,7 +66,6 @@ class KmpCommonUnusedImportFilterTest {
 
     @Test
     fun `silences a shadowed extension import in a shared root while keeping unused and unrelated imports`() {
-        val sharedRoot = workspace.resolve("project/src/commonMain/kotlin")
         val findings = runUnusedImport(
             sources = mapOf(
                 "src/lib/kotlin/lib/Api.kt" to LIB_API,
@@ -100,7 +101,7 @@ class KmpCommonUnusedImportFilterTest {
                     fun platformIo(): String = Dispatchers.IO
                 """,
             ),
-            sharedRoots = listOf(sharedRoot),
+            sharedRoots = listOf("src/commonMain/kotlin"),
         )
 
         assertEquals(
@@ -115,7 +116,6 @@ class KmpCommonUnusedImportFilterTest {
 
     @Test
     fun `matches a shared root outside the module without affecting platform files`() {
-        val externalSharedRoot = workspace.resolve("shared/kotlin")
         val findings = runUnusedImport(
             sources = mapOf(
                 "src/lib/kotlin/lib/Api.kt" to LIB_API,
@@ -136,7 +136,43 @@ class KmpCommonUnusedImportFilterTest {
                     fun jvmIo(): String = Dispatchers.IO
                 """,
             ),
-            sharedRoots = listOf(externalSharedRoot),
+            sharedRoots = listOf("../shared/kotlin"),
+        )
+
+        assertEquals(
+            listOf("JvmFile.kt:The import 'lib.IO' is unused."),
+            findings,
+        )
+    }
+
+    @Test
+    fun `resolves a shared source root reached through a symlink`() {
+        val realSharedRoot = workspace.resolve("real-shared/kotlin").apply { mkdirs() }
+        val symlinkRoot = workspace.resolve("project/src/commonMain/kotlin")
+        symlinkRoot.parentFile.mkdirs()
+        Files.createSymbolicLink(symlinkRoot.toPath(), realSharedRoot.toPath())
+
+        val findings = runUnusedImport(
+            sources = mapOf(
+                "src/lib/kotlin/lib/Api.kt" to LIB_API,
+                "src/commonMain/kotlin/sample/LinkedCommon.kt" to """
+                    package sample
+
+                    import lib.Dispatchers
+                    import lib.IO
+
+                    fun linkedIo(): String = Dispatchers.IO
+                """,
+                "src/jvmMain/kotlin/sample/JvmFile.kt" to """
+                    package sample
+
+                    import lib.Dispatchers
+                    import lib.IO
+
+                    fun jvmIo(): String = Dispatchers.IO
+                """,
+            ),
+            sharedRoots = listOf("src/commonMain/kotlin"),
         )
 
         assertEquals(

@@ -4,10 +4,13 @@ import dev.detekt.gradle.Detekt
 import dev.detekt.gradle.DetektCreateBaselineTask
 import dev.detekt.gradle.extensions.DetektExtension
 import java.io.File
+import kotlin.io.path.invariantSeparatorsPathString
 import org.gradle.api.DefaultTask
 import org.gradle.api.DomainObjectCollection
 import org.gradle.api.Project
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.Directory
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
@@ -77,7 +80,8 @@ internal fun Project.configureKmpDetekt(
     val extensionBaseline = detekt.baseline
     val typedTargets = kotlin.targets.matching { it.platformType in TYPED_KMP_PLATFORMS }
     val typedTargetNames = objects.setProperty<String>()
-    val sharedSourceRootsConfig = registerKmpSharedSourceRootsConfig(typedTargets)
+    val extensionBasePath = detekt.basePath
+    val sharedSourceRootsConfig = registerKmpSharedSourceRootsConfig(typedTargets, extensionBasePath)
     typedTargets.configureEach {
         val targetName = name
         typedTargetNames.add(targetName)
@@ -87,6 +91,7 @@ internal fun Project.configureKmpDetekt(
                 perTargetSuffix = kmpCompilationSuffix(name, targetName),
                 typedTargetNames = typedTargetNames,
                 extensionBaseline = extensionBaseline,
+                extensionBasePath = extensionBasePath,
                 sharedSourceRootsConfig = sharedSourceRootsConfig,
             )
         }
@@ -95,15 +100,17 @@ internal fun Project.configureKmpDetekt(
 
 private fun Project.registerKmpSharedSourceRootsConfig(
     typedTargets: DomainObjectCollection<KotlinTarget>,
+    basePath: DirectoryProperty,
 ): TaskProvider<WriteDetektConfig> {
-    val sharedRootsYaml = provider {
+    val sharedRootsYaml = basePath.map { baseDir ->
+        val normalizedBase = baseDir.asFile.toPath().toAbsolutePath().normalize()
         val compilations = typedTargets.flatMap { it.compilations }
         val targetDefaultSourceSets = compilations.map { it.defaultSourceSet }.toSet()
         val roots = compilations
             .flatMap { it.allKotlinSourceSets - targetDefaultSourceSets }
             .distinct()
             .flatMap { it.kotlin.srcDirs }
-            .map { it.canonicalFile.path }
+            .map { normalizedBase.relativize(it.toPath().toAbsolutePath().normalize()).invariantSeparatorsPathString }
             .distinct()
             .sorted()
         val items = roots.joinToString(", ") { "'${it.replace("'", "''")}'" }
@@ -125,12 +132,19 @@ private fun Project.configureKmpCompilation(
     perTargetSuffix: String,
     typedTargetNames: Provider<Set<String>>,
     extensionBaseline: RegularFileProperty,
+    extensionBasePath: DirectoryProperty,
     sharedSourceRootsConfig: TaskProvider<WriteDetektConfig>,
 ) {
     val projectLayout = layout
     val providerFactory = providers
     val baselineCandidates = extensionBaseline.zip(typedTargetNames) { baseFile, targets ->
         baseFile.asFile.kmpBaselineCandidates(compilationName, perTargetSuffix, targets.size)
+    }
+    val basePathString = extensionBasePath.map { it.asFile.absolutePath }
+    fun pinSharedSourceRoots(basePath: Property<String>, config: ConfigurableFileCollection) {
+        basePath.set(basePathString)
+        basePath.disallowChanges()
+        config.from(sharedSourceRootsConfig)
     }
     tasks.withType<Detekt>().named { it == detektTaskName(perTargetSuffix) }.configureEach {
         baseline.convention(
@@ -140,11 +154,11 @@ private fun Project.configureKmpCompilation(
                 },
             ),
         )
-        config.from(sharedSourceRootsConfig)
+        pinSharedSourceRoots(basePath, config)
     }
     tasks.withType<DetektCreateBaselineTask>().named { it == detektBaselineTaskName(perTargetSuffix) }.configureEach {
         baseline.convention(projectLayout.file(baselineCandidates.map(List<File>::first)))
-        config.from(sharedSourceRootsConfig)
+        pinSharedSourceRoots(basePath, config)
     }
 }
 
