@@ -4,7 +4,12 @@ The Renovate preset that opens a bump pull request in each consumer, and the dri
 
 ## The Renovate preset
 
-A consumer extends the preset in its `renovate.json`:
+Install [Mend's hosted Renovate GitHub app](https://github.com/apps/renovate) and grant it access to the consumer's repo. Without the app, no bump pull request opens. Update the pins by hand or the [drift check](#the-drift-check) fails on the consumer's pull requests once the oldest pin falls two releases behind.
+
+Look for the **Configure Renovate** onboarding pull request or, after a release, a bump pull request from `renovate/conventions`.
+
+- If the default branch has a `renovate.json`, add the preset to its `extends` list. Renovate closes any open onboarding pull request on its own.
+- Otherwise, add the preset to `renovate.json` in the onboarding pull request and merge it:
 
 ```json
 {
@@ -12,13 +17,13 @@ A consumer extends the preset in its `renovate.json`:
 }
 ```
 
-Renovate reads `default.json` at the root of this repo's default branch. When a release is tagged, the consumer gets one pull request, on the branch `renovate/conventions`, that moves together:
+Renovate reads `default.json` at the root of this repo's default branch. The preset groups these updates in one pull request:
 
 - every `com.github.dev-marzahn.conventions:<artifact>:X.Y.Z` coordinate written out in full in a `*.gradle.kts` file or a `*.versions.toml` catalog: the catalog, the plugins and the rules;
 - every workflow called as `dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z`;
 - the Gradle wrapper, to the Gradle version this repo publishes and no further.
 
-Renovate looks the version up in this repo's tags, not in JitPack, so a coordinate split across a `version.ref` is not found: write the whole coordinate on one line.
+Write the whole coordinate in one quoted string. The preset disables Renovate's Gradle manager for this group and uses a regex that cannot match a coordinate split across `module` and `version.ref`. For each match, Renovate looks up releases in this repo's tags.
 
 The catalog publishes the version in [gradle-version.txt](../gradle-version.txt). Renovate's wrapper manager gets its one candidate from the same file at the latest stable tag through jsDelivr's `@latest` alias. A change on `main` alone cannot raise the wrapper version. The alias is cached, so a new tag may take time to reach Renovate.
 
