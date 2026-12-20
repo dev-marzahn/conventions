@@ -157,7 +157,9 @@ jobs:
 ### Shared test inputs
 
 Pass the same inputs to `nightly.yml` and `release.yml`. The release checks the nightly's result, not which
-checks you enabled. For a JVM project, set `lint-task: ''` and omit both device inputs.
+checks you enabled. If you have no device tests, drop `device-test-task` and `device-api-levels` from both
+examples. For a JVM-only build, set `lint-task: ''` under `with:`. If your build has no `heavyTest` task,
+set `heavy-test-task` to the name of the Gradle task that runs your heavy tests.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -168,8 +170,17 @@ checks you enabled. For a JVM project, set `lint-task: ''` and omit both device 
 | `java-version` | `25` | Temurin JDK for the build |
 | `working-directory` | `.` | Gradle build directory relative to the repository root |
 
-Choose levels such as your `minSdk` and `compileSdk`. Each level gets a separate job with a ten-minute limit.
-The emulator cold-boots a `google_apis` x86_64 image, even on a cache hit.
+Use `connectedDebugAndroidTest` for an Android app's debug variant and `androidConnectedCheck` for a KMP
+library with Android device tests. To run both, register a task in your root build that depends on both tasks
+by their full project paths. Pass its name as `device-test-task`: the workflow passes one argument to Gradle,
+so a space-separated list won't work.
+
+Run `android sdk list --all --platform=linux_x86_64`. For each of `minSdk` and `compileSdk`, find the matching
+`system-images/android-<level>/google_apis/x86_64`. For a whole number, use the bare level if listed (26 or
+36), otherwise use the listed `.0` image (37.0 for 37). If you specified a minor version, match it exactly.
+Copy `<level>` into the JSON array, quoting dotted levels to preserve the minor version: `[26, "37.0"]`.
+
+Each level gets a separate job with a ten-minute limit. The emulator cold-boots even on a cache hit.
 
 ### Prerelease version and publication
 
@@ -200,8 +211,9 @@ any device tests you configured through the [shared test inputs](#shared-test-in
 stop the release. A failed check on any API level blocks publication.
 
 The `publish` job creates the GitHub release with the version as its title (without the `v`), git-cliff notes
-for the tag and any assets you supply. To attach binaries, build, sign and upload them as artifacts in a job
-of your own, then add that job to `release.needs`.
+for the tag and any assets you supply. Keep your own checks and build steps before `release`, such as
+matching the tag to the app version and packaging binaries. To attach binaries, sign and upload them as
+artifacts in your build job, then add that job to `release.needs`.
 
 | Release-only input | Default | Meaning |
 | --- | --- | --- |
