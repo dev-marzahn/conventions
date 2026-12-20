@@ -247,10 +247,9 @@ Set both `heavy-test-task` and `lint-task` to `''` to skip the `tests` job. Leav
 its empty default so neither job sets up Java or Gradle. With `nightly-workflow: ''`, the release relies
 on your own check: `needs: check` prevents publication if that job fails.
 
-This `check` job verifies a nonempty `style.css` at the repository root, packages it as `theme.tar.gz`
-and uploads the archive. For a Bun project, substitute your Bun setup, checks and build, then set `path`
-to the files you want to ship. Match `assets-artifact` to the upload's `name` (`theme`), not the filename
-that readers download (`theme.tar.gz`).
+For this Bun example, commit `bun.lock` and pin Bun in `package.json` with `"packageManager": "bun@1.5.0"`.
+Use your project's `check` and `build` scripts and set `path` to the build output you want to ship.
+Match `assets-artifact` to the upload's `name` (`theme`), not the filename readers download (`style.css`).
 
 ```yaml
 name: Release
@@ -266,12 +265,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: test -s style.css
-      - run: tar -czf theme.tar.gz style.css
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: theme
-          path: theme.tar.gz
+          path: dist/style.css
           if-no-files-found: error
   release:
     needs: check
