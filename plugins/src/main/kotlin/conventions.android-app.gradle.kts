@@ -2,6 +2,7 @@ import dev.marzahn.conventions.gradle.SHARED_COMPILE_SDK
 import dev.marzahn.conventions.gradle.SHARED_JAVA_VERSION
 import dev.marzahn.conventions.gradle.SHARED_MIN_SDK
 import dev.marzahn.conventions.gradle.SHARED_TARGET_SDK
+import dev.marzahn.conventions.gradle.configureReleaseSigning
 import dev.marzahn.conventions.gradle.failOnWarnings
 
 plugins {
@@ -32,6 +33,8 @@ android {
         }
     }
 }
+
+configureReleaseSigning(android)
 
 kotlin {
     compilerOptions {

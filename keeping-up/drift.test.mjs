@@ -4,6 +4,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
+import { yamlUses } from "./drift.mjs";
 import { scratchDirectory } from "./fixture.mjs";
 
 const DRIFT = join(import.meta.dirname, "drift.mjs");
@@ -26,6 +27,10 @@ const catalogAt = (version) => ({
 
 const workflowAt = (version) => ({
   ".github/workflows/ci.yml": `jobs:\n  drift:\n    uses: dev-marzahn/conventions/.github/workflows/drift.yml@${version}\n`,
+});
+
+const actionAt = (version) => ({
+  ".github/workflows/release.yml": `jobs:\n  package:\n    steps:\n      - uses: dev-marzahn/conventions/.github/android-signing@${version}\n`,
 });
 
 function drift(dir) {
@@ -74,7 +79,20 @@ test("examples and comments do not count as pins", () => {
     ...catalogAt("101.0.0"),
     "README.md": example,
     "build.gradle.kts": `// ${example}/*\n${example}*/`,
-    ".github/workflows/test.yml": "# uses: dev-marzahn/conventions/.github/workflows/test.yml@100.0.0\n",
+    ".github/workflows/test.yml": [
+      "# uses: dev-marzahn/conventions/.github/workflows/test.yml@100.0.0",
+      "jobs:",
+      "  docs:",
+      "    steps:",
+      "      - run: |",
+      "          cat <<'EOF'",
+      "          - uses: dev-marzahn/conventions/.github/android-signing@100.9.0",
+      "          uses: dev-marzahn/conventions/.github/workflows/test.yml@100.0.0",
+      "          EOF",
+      '      - run: "uses: dev-marzahn/conventions/.github/android-signing@100.9.0"',
+      '      - { run: "uses: dev-marzahn/conventions/.github/android-signing@100.9.0" }',
+      "",
+    ].join("\n"),
   });
   assert.equal(drift(dir).passes, true);
 });
@@ -104,4 +122,101 @@ test("a release prefix does not make a prerelease or a branch a release", () => 
   assert.equal(result.passes, false);
   assert.match(result.output, /pins 101\.0\.0-rc\.1, which is no release/);
   assert.match(result.output, /pins 101\.0\.0\/test, which is no release/);
+});
+
+test("a consumer pinning a shared action two releases behind fails", () => {
+  const result = drift(consumer(actionAt("100.9.0")));
+  assert.equal(result.passes, false);
+  assert.match(result.output, /\.github\/workflows\/release\.yml pins 100\.9\.0, 2 of 1 allowed releases behind 101\.0\.0/);
+});
+
+test("a consumer pinning the action and workflows at the latest release passes, and the oldest pin decides", () => {
+  assert.equal(drift(consumer({ ...workflowAt("101.0.0"), ...actionAt("101.0.0") })).passes, true);
+
+  const staleAction = drift(
+    consumer({
+      ...workflowAt("101.0.0"),
+      ".github/workflows/release.yml":
+        "jobs:\n  package:\n    steps:\n      - name: Sign\n        uses: dev-marzahn/conventions/.github/android-signing@100.9.0\n",
+    }),
+  );
+  assert.equal(staleAction.passes, false);
+  assert.match(staleAction.output, /\.github\/workflows\/release\.yml pins 100\.9\.0/);
+
+  const staleWorkflow = drift(consumer({ ...workflowAt("100.0.0"), ...actionAt("101.0.0") }));
+  assert.equal(staleWorkflow.passes, false);
+  assert.match(staleWorkflow.output, /\.github\/workflows\/ci\.yml pins 100\.0\.0/);
+});
+
+test("a consumer pinning a stale inline flow-mapping action alongside a current workflow fails", () => {
+  const result = drift(
+    consumer({
+      ...workflowAt("101.0.0"),
+      ".github/workflows/release.yml":
+        "jobs:\n  package:\n    steps:\n      - { uses: dev-marzahn/conventions/.github/android-signing@100.9.0 }\n",
+    }),
+  );
+  assert.equal(result.passes, false);
+  assert.match(result.output, /\.github\/workflows\/release\.yml pins 100\.9\.0, 2 of 1 allowed releases behind 101\.0\.0/);
+
+  const multiKey = drift(
+    consumer({
+      ...workflowAt("101.0.0"),
+      ".github/workflows/release.yml":
+        "jobs:\n  package:\n    steps:\n      - { name: Sign, uses: dev-marzahn/conventions/.github/android-signing@100.9.0 }\n",
+    }),
+  );
+  assert.equal(multiKey.passes, false);
+  assert.match(multiKey.output, /\.github\/workflows\/release\.yml pins 100\.9\.0/);
+});
+
+test("another owner's .github/ path and local ./.github/ actions are ignored", () => {
+  const dir = consumer({
+    ...workflowAt("101.0.0"),
+    ".github/workflows/release.yml": [
+      "jobs:",
+      "  package:",
+      "    steps:",
+      "      - uses: other-owner/conventions/.github/android-signing@100.0.0",
+      "      - uses: other-owner/repo/.github/workflows/ci.yml@100.0.0",
+      "      - uses: ./.github/android-signing",
+      "      - uses: ./.github/workflows/local.yml",
+      "",
+    ].join("\n"),
+  });
+  assert.equal(drift(dir).passes, true);
+});
+
+test("yamlUses extracts uses values across block, flow, quoted and scalar YAML shapes", () => {
+  const pin = "dev-marzahn/conventions/.github/android-signing@100.9.0";
+  const cases = [
+    ["double-quoted value", `uses: "${pin}"\n`, [pin]],
+    ["single-quoted value", `uses: '${pin}'\n`, [pin]],
+    ["quoted key", `"uses": ${pin}\n`, [pin]],
+    ["inline comment after value", `uses: ${pin} # keep pinned\n`, [pin]],
+    ["document separator before job", `---\njobs:\n  a:\n    uses: ${pin}\n`, [pin]],
+    [
+      "folded block scalar hides fake uses while sibling counts",
+      `steps:\n  - run: >-\n      uses: ${pin}\n    uses: ${pin}\n`,
+      [pin],
+    ],
+    [
+      "multi-line plain scalar hides indented fake uses while sibling counts",
+      `steps:\n  - run: echo a\n      uses: fake/action@1.0.0\n    uses: ${pin}\n`,
+      [pin],
+    ],
+    [
+      "multi-line quoted scalar hides fake uses",
+      `steps:\n  - run: "echo a\n      uses: fake/action@1.0.0"\n  - uses: ${pin}\n`,
+      [pin],
+    ],
+    [
+      "multi-line flow mapping with comments and quoted key/value",
+      `steps: [\n  {\n    name: Sign, # inline\n    "uses":\n      '${pin}'\n  }\n]\n`,
+      [pin],
+    ],
+  ];
+  for (const [label, yaml, expected] of cases) {
+    assert.deepEqual(yamlUses(yaml), expected, label);
+  }
 });

@@ -14,7 +14,8 @@ It is internal: built for those apps alone, with no promise of support or stabil
 | The plugins `conventions.detekt`, `conventions.test-tiers`, `conventions.android-lint` | `com.github.dev-marzahn.conventions:plugins` | [Quality plugins](docs/quality.md) |
 | The JUnit 4 category `Heavy`, which `conventions.test-tiers` adds to the unit tests | `com.github.dev-marzahn.conventions:testing` | [Test tiers](docs/quality.md#test-tiers) |
 | The detekt rule set `conventions` | `com.github.dev-marzahn.conventions:rules` | [Detekt rules](docs/rules.md) |
-| The workflows `gradle-check.yml`, `pr-size.yml`, `nightly.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
+| The workflows `gradle-check.yml`, `pr-size.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `nightly.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
+| The Android signing action | `dev-marzahn/conventions/.github/android-signing` | [Signing](docs/workflows.md#signing) |
 | The drift check `drift.yml` | `dev-marzahn/conventions/.github/workflows/drift.yml` | [The drift check](docs/keeping-up.md#the-drift-check) |
 | The Renovate preset | `github>dev-marzahn/conventions` | [The Renovate preset](docs/keeping-up.md#the-renovate-preset) |
 
@@ -27,6 +28,7 @@ A consumer names one release tag, `X.Y.Z`, everywhere it uses this repo:
 | `settings.gradle.kts`, `versionCatalogs` | `from("com.github.dev-marzahn.conventions:catalog:X.Y.Z")` | [Importing the catalog](docs/catalog.md#importing-it) |
 | `settings.gradle.kts`, `pluginManagement`, for every `conventions.*` id | `useModule("com.github.dev-marzahn.conventions:plugins:X.Y.Z")` | [Applying the plugins](docs/plugins.md#applying-them) |
 | A job in `.github/workflows/` | `uses: dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z` | [Reusable workflows](docs/workflows.md) |
+| A build job's step in `.github/workflows/` | `uses: dev-marzahn/conventions/.github/android-signing@X.Y.Z` | [Signing](docs/workflows.md#signing) |
 
 A build that applies `conventions.detekt` pins no rules artifact ([detekt](docs/quality.md#detekt)); one without it
 pins the rules as in [turning the rules on](docs/rules.md#turning-the-rules-on).
