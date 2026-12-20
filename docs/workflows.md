@@ -181,7 +181,7 @@ Run `android sdk list --all --platform=linux_x86_64`. For each of `minSdk` and `
 36), otherwise use the listed `.0` image (37.0 for 37). If you specified a minor version, match it exactly.
 Copy `<level>` into the JSON array, quoting dotted levels to preserve the minor version: `[26, "37.0"]`.
 
-Each level gets a separate job with a ten-minute limit. The emulator cold-boots even on a cache hit.
+Each API level runs in a separate job with a 30-minute limit. The emulator cold-boots even on a cache hit.
 
 ### Prerelease version and publication
 
