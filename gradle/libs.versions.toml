@@ -2,6 +2,12 @@
 kotlin = "2.5.0"
 detekt = "2.0.0-alpha.8"
 
+[libraries]
+assertj = { module = "org.assertj:assertj-core", version = "3.27.7" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.11.0" }
+ktor-client-core = { module = "io.ktor:ktor-client-core", version = "3.6.2" }
+truth = { module = "com.google.truth:truth", version = "1.4.5" }
+
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 detekt = { id = "dev.detekt", version.ref = "detekt" }
