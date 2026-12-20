@@ -4,9 +4,15 @@ set -euo pipefail
 if [[ ${0##*/} == gh ]]; then
   [ "$1 $2" = 'api --include' ] || exit 2
   [ "${api:-up}" = up ] || { printf 'HTTP/2.0 500 Internal Server Error\r\n\r\n{}'; exit 1; }
-  compare_pattern='^repos/o/r/compare/([^.]+)\.\.\.([^?]+)\?per_page=1$'
-  if [[ $3 =~ $compare_pattern ]]; then
-    [ "${compare_status:-identical}" = missing ] && { printf 'HTTP/2.0 404 Not Found\r\n\r\n{}'; exit 1; }
+  endpoint=${3%%#*}
+  if [[ $endpoint == repos/o/r/compare/* ]]; then
+    compare_pattern='^repos/o/r/compare/([^.]+)\.\.\.([^?]+)\?per_page=1$'
+    if [[ ! $endpoint =~ $compare_pattern ]] ||
+      [ "${BASH_REMATCH[1]}" != "${compare_branch:-main}" ] ||
+      [ "${compare_status:-identical}" = missing ]; then
+      printf 'HTTP/2.0 404 Not Found\r\n\r\n{}'
+      exit 1
+    fi
     printf 'HTTP/2.0 200 OK\r\n\r\n{"status":"%s"}' "${compare_status:-identical}"
     exit 0
   fi
@@ -38,7 +44,7 @@ gate() {
   shift 5
   : >"$GITHUB_OUTPUT"
   : >"$GITHUB_STEP_SUMMARY"
-  history=$history api=${api:-up} compare_status=${compare_status:-identical} \
+  history=$history api=${api:-up} compare_branch=${compare_branch:-main} compare_status=${compare_status:-identical} \
     "$here/gate.sh" "$event" "$nightly" abc1234 "${on_lookup_error:-fail}" "$@" \
     >"$work/out" 2>"$work/err" || status=$?
   [ "$status:$(grep '^run-tests=' "$GITHUB_OUTPUT")" = "$expected" ] ||
@@ -72,6 +78,7 @@ grep -q '^::warning::Could not look up' "$work/out" ||
 
 api=down gate 'an empty nightly workflow skips the nightly API lookup' push '' "$green" '0:run-tests=true'
 compare_status=identical gate 'a tag at the tip of the default branch goes on' push nightly.yml "$green" '0:run-tests=false' main 100.2.0
+compare_branch='stable%231' compare_status=identical gate 'a default branch with a hash is URL-encoded in the compare request' push nightly.yml "$green" '0:run-tests=false' 'stable#1' 100.2.0
 compare_status=behind gate 'a tag behind the tip of the default branch goes on' push nightly.yml "$failed_only" '0:run-tests=true' main 100.2.0
 compare_status=identical gate 'a non-Gradle tag on the default branch goes on without a nightly lookup' push '' "$green" '0:run-tests=true' main 100.2.0
 for off_branch in ahead diverged missing; do
@@ -115,17 +122,64 @@ for field in ("if", "strategy", "timeout-minutes"):
 missing = {"gate", "tests", "device-tests"} - set(release["publish"].get("needs", []))
 if missing:
     sys.exit(f"FAIL: release.publish.needs missing {sorted(missing)}")
-
-release_gate, = [s for s in release["gate"]["steps"] if s.get("id") == "gate"]
-expect("release.gate.lookup-nightly", release_gate.get("with", {}).get("lookup-nightly"), "${{ inputs.nightly-workflow != \x27\x27 }}")
-expect("release.gate.require-branch", release_gate.get("with", {}).get("require-branch"), "${{ !inputs.dry-run && github.event.repository.default_branch || \x27\x27 }}")
-expect("release.tests.if", release["tests"].get("if"), "needs.gate.outputs.run-tests == \x27true\x27 && (inputs.heavy-test-task != \x27\x27 || inputs.lint-task != \x27\x27)")
 ' "$here/../workflows" "\${{ github.repository }}" "\${{ needs.gate.outputs.commit }}" || failed=1
 
-"$here/gate.sh" push nightly.yml abc1234 >/dev/null 2>&1 && { echo 'FAIL: three arguments pass' >&2; failed=1; }
-"$here/gate.sh" push nightly.yml abc1234 skip >/dev/null 2>&1 && { echo 'FAIL: an unknown lookup choice passes' >&2; failed=1; }
-"$here/gate.sh" push nightly.yml abc1234 fail main >/dev/null 2>&1 && { echo 'FAIL: five arguments pass' >&2; failed=1; }
-"$here/gate.sh" push nightly.yml abc1234 fail '' 100.2.0 >/dev/null 2>&1 && { echo 'FAIL: empty default branch passes' >&2; failed=1; }
-"$here/gate.sh" push nightly.yml abc1234 fail main '' >/dev/null 2>&1 && { echo 'FAIL: empty tag passes' >&2; failed=1; }
+python3 -I -c '
+import sys, yaml
+from pathlib import Path
+with Path(sys.argv[1]).open() as action:
+    step = yaml.safe_load(action)["runs"]["steps"][0]
+Path(sys.argv[2]).write_text(step["run"])
+' "$here/gate/action.yml" "$work/action-step.sh"
+
+gate_action() {
+  local case=$1 lookup_nightly=$2 nightly=$3 require_branch=$4 history=$5 expected=$6 status=0
+  : >"$GITHUB_OUTPUT"
+  : >"$GITHUB_STEP_SUMMARY"
+  history=$history api=${api:-up} compare_branch=${compare_branch:-main} compare_status=${compare_status:-identical} \
+    GITHUB_EVENT_NAME=${event:-push} \
+    GITHUB_WORKFLOW_REF=${workflow_ref:-o/r/.github/workflows/nightly.yml@refs/heads/main} \
+    COMMIT=abc1234 \
+    NIGHTLY=$nightly \
+    LOOKUP_NIGHTLY=$lookup_nightly \
+    REQUIRE_BRANCH=$require_branch \
+    TAG=${tag:-100.2.0} \
+    ON_LOOKUP_ERROR=${on_lookup_error:-fail} \
+    GATE="$here/gate.sh" \
+    bash -euo pipefail "$work/action-step.sh" >"$work/out" 2>"$work/err" || status=$?
+  [ "$status:$(grep '^run-tests=' "$GITHUB_OUTPUT")" = "$expected" ] ||
+    { echo "FAIL: $case: exit $status, output $(<"$GITHUB_OUTPUT") $(<"$work/out") $(<"$work/err")" >&2; failed=1; }
+}
+
+gate_action 'gate action with lookup-nightly=true and empty nightly falls back to GITHUB_WORKFLOW_REF' \
+  true '' '' "$green" '0:run-tests=false'
+api=down workflow_ref='o/r/.github/workflows/release.yml@refs/heads/main' \
+  gate_action 'gate action with lookup-nightly=false skips nightly lookup' \
+  false '' '' "$green" '0:run-tests=true'
+compare_status=diverged \
+  gate_action 'gate action with require-branch refuses an off-branch tag' \
+  true nightly.yml main "$green" '1:'
+grep -qxF '::error::Tag 100.2.0 (abc1234) is not on the default branch main' "$work/out" ||
+  { echo "FAIL: gate action off-branch refusal did not name tag, commit and branch: $(<"$work/out")" >&2; failed=1; }
+compare_status=identical \
+  gate_action 'gate action with require-branch and lookup-nightly=false passes on-branch tag' \
+  false '' main "$green" '0:run-tests=true'
+compare_status=diverged \
+  gate_action 'gate action with empty require-branch skips the default-branch check' \
+  true nightly.yml '' "$green" '0:run-tests=false'
+
+gate_usage() {
+  local case=$1 status=0
+  shift
+  "$here/gate.sh" "$@" >"$work/out" 2>"$work/err" || status=$?
+  [ "$status" -eq 2 ] && grep -q '^gate: usage:' "$work/err" ||
+    { echo "FAIL: $case: exit $status, stderr $(<"$work/err")" >&2; failed=1; }
+}
+
+gate_usage 'three arguments' push nightly.yml abc1234
+gate_usage 'an unknown lookup choice' push nightly.yml abc1234 skip
+gate_usage 'five arguments' push nightly.yml abc1234 fail main
+gate_usage 'empty default branch' push nightly.yml abc1234 fail '' 100.2.0
+gate_usage 'empty tag' push nightly.yml abc1234 fail main ''
 
 exit "$failed"

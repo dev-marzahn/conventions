@@ -15,9 +15,10 @@ if [ $# -eq 6 ]; then
 fi
 
 if [ -n "$default_branch" ]; then
+  encoded_branch=$(jq -rn --arg branch "$default_branch" '$branch | @uri')
   compare_lookup=0
   compare=$("$(dirname "$0")/../prerelease/gh-get.sh" \
-    "repos/$GITHUB_REPOSITORY/compare/$default_branch...$commit?per_page=1") ||
+    "repos/$GITHUB_REPOSITORY/compare/$encoded_branch...$commit?per_page=1") ||
     compare_lookup=$?
   compare_status=''
   case $compare_lookup in
