@@ -1,0 +1,77 @@
+name: Prerelease over old release self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: nightly
+
+permissions: {}
+
+jobs:
+  seed:
+    if: github.event.label.name == 'prerelease-over-old-self-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Reset and seed nightly release on base commit
+        run: |
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          for id in $(jq -r '.[][] | select(.tag_name == "nightly" or (.tag_name | startswith("nightly-stage-"))) | .id' <<<"$releases"); do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null || true
+          done
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" >/dev/null 2>&1 || true
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name=nightly \
+            -f "target_commitish=$BASE_SHA" \
+            -F draft=false \
+            -F prerelease=true \
+            -f name="Nightly seed" \
+            -f body="Seed release on base commit" >/dev/null
+      - name: Create dummy asset
+        run: printf 'self-test\n' >self-test.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nightly-self-test
+          path: self-test.txt
+          retention-days: 1
+
+  version:
+    needs: seed
+    permissions:
+      contents: read
+    uses: ./.github/workflows/prerelease-version.yml
+
+  publish:
+    needs: [seed, version]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      channel: nightly
+      built-version: ${{ needs.version.outputs.version }}
+      assets-artifact: nightly-self-test
+
+  cleanup:
+    if: always() && needs.seed.result == 'success'
+    needs: [seed, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Remove seeded nightly release and tag
+        run: |
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          for id in $(jq -r '.[][] | select(.tag_name == "nightly" or (.tag_name | startswith("nightly-stage-"))) | .id' <<<"$releases"); do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null || true
+          done
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" >/dev/null 2>&1 || true

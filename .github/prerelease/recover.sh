@@ -13,7 +13,7 @@ if [ -n "${3:-}" ] && [ -n "$live" ] && [ "$state" != "$3" ] && [ "$state" != "$
   echo 'Unexpected published release or tag; leaving drafts intact' >&2
   exit 2
 fi
-pages=$(gh api --paginate --slurp "$releases?per_page=100")
+pages=$("$scripts/gh-call.sh" recover "GET $releases?per_page=100" api --paginate --slurp "$releases?per_page=100")
 listed=$(jq -r --arg channel "$channel" '.[][] | select(.draft == false and .tag_name == $channel) | .id' <<<"$pages")
 [ "$listed" = "$live" ] || { echo 'Inconsistent channel release inventory' >&2; exit 2; }
 drafts=$(jq -r --arg channel "$channel" '
@@ -41,19 +41,20 @@ if [ -n "$live" ]; then
   [ -n "$tag" ] || { echo 'Published release has no tag' >&2; exit 2; }
 elif [ -n "$backup" ]; then
   if [ -n "$tag" ] && [ "$tag" != "$previous" ]; then
-    gh api --method DELETE "$ref" >/dev/null
+    "$scripts/gh-call.sh" recover "DELETE $ref (stray tag)" api --method DELETE "$ref" >/dev/null
   fi
-  gh api --method PATCH "$releases/$backup" -f "tag_name=$channel" -f "target_commitish=$previous" \
+  "$scripts/gh-call.sh" recover "PATCH $releases/$backup (restore)" api --method PATCH "$releases/$backup" \
+    -f "tag_name=$channel" -f "target_commitish=$previous" \
     -F draft=false -f make_latest=false >/dev/null
   state="$backup:$previous"
 elif "$matched"; then
-  gh api --method DELETE "$ref" >/dev/null
+  "$scripts/gh-call.sh" recover "DELETE $ref (orphan tag)" api --method DELETE "$ref" >/dev/null
   state=:
 elif [ -n "$tag" ]; then
   echo 'Channel tag without a matching release or draft' >&2
   exit 2
 fi
 for id in ${ids[@]+"${ids[@]}"}; do
-  gh api --method DELETE "$releases/$id" >/dev/null
+  "$scripts/gh-call.sh" recover "DELETE $releases/$id (stale draft)" api --method DELETE "$releases/$id" >/dev/null
 done
 printf '%s\n' "$state"
