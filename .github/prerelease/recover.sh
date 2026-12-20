@@ -40,8 +40,11 @@ done <<<"$drafts"
 if [ -n "$live" ]; then
   [ -n "$tag" ] || { echo 'Published release has no tag' >&2; exit 2; }
 elif [ -n "$backup" ]; then
-  gh api --method PATCH "$ref" -f "sha=$previous" -F force=true >/dev/null
-  gh api --method PATCH "$releases/$backup" -f "tag_name=$channel" -F draft=false -f make_latest=false >/dev/null
+  if [ -n "$tag" ] && [ "$tag" != "$previous" ]; then
+    gh api --method DELETE "$ref" >/dev/null
+  fi
+  gh api --method PATCH "$releases/$backup" -f "tag_name=$channel" -f "target_commitish=$previous" \
+    -F draft=false -f make_latest=false >/dev/null
   state="$backup:$previous"
 elif "$matched"; then
   gh api --method DELETE "$ref" >/dev/null
