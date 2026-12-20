@@ -16,6 +16,13 @@
       ],
       "dependencyDashboardApproval": true,
       "automerge": false
+    },
+    {
+      "description": "Leave SHA-pinned GitHub Actions to Dependabot",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action"],
+      "matchJsonata": ["$exists(currentDigest) or $exists(currentDigestShort)"],
+      "enabled": false
     }
   ]
 }
