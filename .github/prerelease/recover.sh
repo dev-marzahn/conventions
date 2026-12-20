@@ -18,7 +18,7 @@ listed=$(jq -r --arg channel "$channel" '.[][] | select(.draft == false and .tag
 [ "$listed" = "$live" ] || { echo 'Inconsistent channel release inventory' >&2; exit 2; }
 drafts=$(jq -r --arg channel "$channel" '
   .[][] | select(.draft == true and .prerelease == true and
-    (.tag_name | test("^" + $channel + "-stage-[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(-old)?$"))) |
+    (.tag_name | test("^" + $channel + "-stage-[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(-old(-[0-9a-f]{40})?)?$"))) |
   [.id, .target_commitish, .tag_name] | @tsv
 ' <<<"$pages")
 backup=''
@@ -26,12 +26,26 @@ ids=()
 matched=false
 while read -r id sha stage; do
   [ -n "$id" ] || continue
-  [[ $id =~ ^[0-9]+$ && $sha =~ ^[0-9a-f]{40}$ && $id != "$live" ]] || exit 2
-  if [[ $stage == *-old && -z $live ]]; then
-    [ -z "$backup" ] || { echo 'Ambiguous retired releases' >&2; exit 2; }
-    backup=$id
-    previous=$sha
+  [[ $id =~ ^[0-9]+$ && $id != "$live" ]] || exit 2
+  if [[ $stage =~ -old-([0-9a-f]{40})$ ]]; then
+    if [ -z "$live" ]; then
+      [ -z "$backup" ] || { echo 'Ambiguous retired releases' >&2; exit 2; }
+      backup=$id
+      previous=${BASH_REMATCH[1]}
+    else
+      ids+=("$id")
+    fi
+  elif [[ $stage == *-old ]]; then
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || exit 2
+    if [ -z "$live" ]; then
+      [ -z "$backup" ] || { echo 'Ambiguous retired releases' >&2; exit 2; }
+      backup=$id
+      previous=$sha
+    else
+      ids+=("$id")
+    fi
   else
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || exit 2
     ids+=("$id")
     if [ "$tag" = "$sha" ]; then matched=true; fi
   fi

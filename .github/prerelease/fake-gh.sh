@@ -95,14 +95,19 @@ case "$*" in
   'api --method PATCH repos/o/r/releases/'[12]' '*)
     id=${4##*/}
     tag_name=$(field tag_name "$@")
-    target_sha=$(field target_commitish "$@")
+    target_sha=$(field target_commitish "$@" || true)
     draft=$(field draft "$@")
     if [ "$id" = 1 ] && [ "$draft" = true ]; then
+      if [ -n "$target_sha" ] && [ "${FAKE_GH_REJECT_RETIRE_TARGET:-false}" = true ]; then
+        printf '{"message":"Resource not accessible by integration","status":"403"}\n'
+        printf 'gh: Resource not accessible by integration (HTTP 403)\n' >&2
+        exit 1
+      fi
       [ "$failure" != retire ] || exit 1
       : >live
       : >live_tag
       printf '%s\n' "$tag_name" >draft1_tag
-      printf '%s\n' "$target_sha" >draft1_sha
+      printf '%s\n' "${target_sha:-main}" >draft1_sha
       exit 0
     elif [ "$draft" = false ]; then
       if [ "$id" = 1 ]; then

@@ -68,7 +68,7 @@ trap reconcile EXIT
 if [ -n "$old_id" ]; then
   [[ $previous =~ ^[0-9a-f]{40}$ ]] || die 'published release has no channel tag'
   "$script_dir/gh-call.sh" publish "PATCH $releases/$old_id (retire)" api --method PATCH "$releases/$old_id" \
-    -F draft=true -f "tag_name=$stage-old" -f "target_commitish=$previous" >/dev/null
+    -F draft=true -f "tag_name=$stage-old-$previous" >/dev/null
   "$script_dir/gh-call.sh" publish "DELETE $refs/tags/$channel" api --method DELETE "$refs/tags/$channel" >/dev/null
 fi
 promote "$draft"
