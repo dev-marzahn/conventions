@@ -74,22 +74,45 @@ detekt {
 
 ### Existing findings
 
-A module that has never run detekt on this config records what it reports in a baseline, and detekt then reports
-only new findings:
+To suppress existing findings, add this line inside the module's `detekt { }` block in `build.gradle.kts`:
 
 ```kotlin
-detekt {
-    baseline = file("detekt-baseline.xml")
-}
+baseline = file("detekt-baseline.xml")
 ```
 
-Each typed detekt task has a baseline task that writes its own file next to that path: `detektBaselineMain` writes
-`detekt-baseline-main.xml`, which `detektMain` reads. `./gradlew :<module>:tasks --all` lists a module's baseline
-tasks; run each one for the typed tasks in [`check`](#detekt):
+From the project root, substitute your module's path for `:shared`. Run `./gradlew :shared:tasks --all` to list
+its tasks. For each typed task in [`check`](#detekt), including test compilations, run the matching baseline
+task. For example, in a JVM module:
 
 ```sh
-./gradlew :<module>:detektBaselineMain :<module>:detektBaselineTest
+./gradlew :shared:detektBaselineMain :shared:detektBaselineTest
 ```
+
+JVM apps keep `detekt-baseline-main.xml` for `detektMain`. Android apps keep a file per variant, such as
+`detekt-baseline-debug.xml` for `detektDebug`. A KMP module with just one JVM or Android target keeps
+`detekt-baseline-main.xml` even if it also targets other platforms such as JS.
+
+With both JVM and Android targets, a KMP module has a file per compilation and target:
+
+| Baseline task | File | Read by |
+| --- | --- | --- |
+| `detektBaselineMainJvm` | `detekt-baseline-mainJvm.xml` | `detektMainJvm` |
+| `detektBaselineMainAndroid` | `detekt-baseline-mainAndroid.xml` | `detektMainAndroid` |
+| `detektBaselineTestJvm` | `detekt-baseline-testJvm.xml` | `detektTestJvm` |
+
+Each main task reads its target's file first. If that file is missing, the task reads the shared
+`detekt-baseline-main.xml`, then falls back to `detekt-baseline.xml` if neither file exists.
+
+To switch from the shared file, keep the module's `baseline` setting and any test task overrides.
+Remove baseline overrides only for `detektMainJvm`, `detektMainAndroid` and their two baseline tasks.
+Then record both main baselines:
+
+```sh
+./gradlew :shared:detektBaselineMainJvm :shared:detektBaselineMainAndroid
+```
+
+Once both files exist, you can delete `detekt-baseline-main.xml`. Review the findings in the XML files,
+run `./gradlew :shared:check` and commit the baseline changes.
 
 ### The API-level rule
 
