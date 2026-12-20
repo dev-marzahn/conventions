@@ -17,13 +17,17 @@ Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`
 under its own group, as `com.github.dev-marzahn.conventions:conventions.<name>.gradle.plugin`, not at
 `conventions.<name>:conventions.<name>.gradle.plugin`, where Gradle looks a plugin id up. So the consumer's
 `settings.gradle.kts` maps the `conventions` ids to the artifact, at the tag it pins
-([pinning a release](../README.md#pinning-a-release)):
+([pinning a release](../README.md#pinning-a-release)).
+
+In `pluginManagement`, insert `exclusiveContent` first in your existing `repositories` block. Keep your repositories
+and their content filters. The example lists only the repositories the conventions need:
 
 ```kotlin
 pluginManagement {
     repositories {
-        maven("https://jitpack.io") {
-            content { includeGroup("com.github.dev-marzahn.conventions") }
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeGroup("com.github.dev-marzahn.conventions") }
         }
         google()
         mavenCentral()
@@ -41,9 +45,8 @@ pluginManagement {
 
 Renovate bumps it: [the Renovate preset](keeping-up.md#the-renovate-preset).
 
-The JitPack repository must also be in `dependencyResolutionManagement`, as in
-[importing the catalog](catalog.md#importing-it), for the [rules artifact](quality.md#detekt) the detekt plugin
-adds.
+Use the same `exclusiveContent` block in [`dependencyResolutionManagement`](catalog.md#importing-it) for the
+[rules artifact](quality.md#detekt) the detekt plugin adds.
 
 The artifact brings the Kotlin Gradle plugin and AGP at the catalog's `kotlin` and `agp` versions, and the detekt
 Gradle plugin at the catalog's `detekt`. Load the plugins once in the root `build.gradle.kts`:
