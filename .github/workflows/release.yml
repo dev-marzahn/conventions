@@ -80,7 +80,7 @@ jobs:
         with:
           nightly-workflow: ${{ inputs.nightly-workflow }}
           lookup-nightly: ${{ inputs.nightly-workflow != '' }}
-          require-branch: ${{ !inputs.dry-run && github.event.repository.default_branch || '' }}
+          require-default-branch: ${{ !inputs.dry-run }}
           on-lookup-error: fail
 
   tests:

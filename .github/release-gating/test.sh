@@ -124,49 +124,80 @@ if missing:
     sys.exit(f"FAIL: release.publish.needs missing {sorted(missing)}")
 ' "$here/../workflows" "\${{ github.repository }}" "\${{ needs.gate.outputs.commit }}" || failed=1
 
-python3 -I -c '
-import sys, yaml
-from pathlib import Path
-with Path(sys.argv[1]).open() as action:
-    step = yaml.safe_load(action)["runs"]["steps"][0]
-Path(sys.argv[2]).write_text(step["run"])
-' "$here/gate/action.yml" "$work/action-step.sh"
-
 gate_action() {
-  local case=$1 lookup_nightly=$2 nightly=$3 require_branch=$4 history=$5 expected=$6 status=0
+  local case=$1 lookup_nightly=$2 nightly=$3 require_default_branch=$4 history=$5 expected=$6 status=0
   : >"$GITHUB_OUTPUT"
   : >"$GITHUB_STEP_SUMMARY"
   history=$history api=${api:-up} compare_branch=${compare_branch:-main} compare_status=${compare_status:-identical} \
     GITHUB_EVENT_NAME=${event:-push} \
     GITHUB_WORKFLOW_REF=${workflow_ref:-o/r/.github/workflows/nightly.yml@refs/heads/main} \
-    COMMIT=abc1234 \
-    NIGHTLY=$nightly \
-    LOOKUP_NIGHTLY=$lookup_nightly \
-    REQUIRE_BRANCH=$require_branch \
-    TAG=${tag:-100.2.0} \
-    ON_LOOKUP_ERROR=${on_lookup_error:-fail} \
-    GATE="$here/gate.sh" \
-    bash -euo pipefail "$work/action-step.sh" >"$work/out" 2>"$work/err" || status=$?
+    python3 -I -c '
+import os, re, subprocess, sys, yaml
+from pathlib import Path
+
+_, action_path, action_dir, lookup_nightly, nightly, require_default_branch, on_lookup_error, default_branch, tag = sys.argv
+action = yaml.safe_load(Path(action_path).read_text())
+inputs = {name: str(spec.get("default", "")) for name, spec in action.get("inputs", {}).items()}
+overrides = {
+    "lookup-nightly": lookup_nightly,
+    "nightly-workflow": nightly,
+    "require-default-branch": require_default_branch,
+    "on-lookup-error": on_lookup_error,
+}
+unknown = sorted(set(overrides) - set(inputs))
+if unknown:
+    sys.exit(f"unknown action inputs: {unknown}")
+inputs.update(overrides)
+context = {
+    "github.token": "test-token",
+    "github.event.pull_request.head.sha || github.sha": "abc1234",
+    "github.event.repository.default_branch": default_branch,
+    "github.ref_name": tag,
+    "github.action_path": action_dir,
+    **{f"inputs.{name}": value for name, value in inputs.items()},
+}
+
+def resolve(match):
+    expr = match.group(1).strip()
+    if expr not in context:
+        sys.exit(f"unknown action expression: {expr}")
+    return context[expr]
+
+step = action["runs"]["steps"][0]
+env = os.environ.copy()
+for name, raw in step.get("env", {}).items():
+    env[name] = re.sub(r"\$\{\{(.*?)\}\}", resolve, str(raw))
+sys.exit(subprocess.run(["bash", "-euo", "pipefail", "-c", step["run"]], env=env).returncode)
+' "$here/gate/action.yml" "$here/gate" \
+    "$lookup_nightly" "$nightly" "$require_default_branch" \
+    "${on_lookup_error:-fail}" "${default_branch-main}" "${tag:-100.2.0}" \
+    >"$work/out" 2>"$work/err" || status=$?
   [ "$status:$(grep '^run-tests=' "$GITHUB_OUTPUT")" = "$expected" ] ||
     { echo "FAIL: $case: exit $status, output $(<"$GITHUB_OUTPUT") $(<"$work/out") $(<"$work/err")" >&2; failed=1; }
 }
 
 gate_action 'gate action with lookup-nightly=true and empty nightly falls back to GITHUB_WORKFLOW_REF' \
-  true '' '' "$green" '0:run-tests=false'
+  true '' false "$green" '0:run-tests=false'
 api=down workflow_ref='o/r/.github/workflows/release.yml@refs/heads/main' \
   gate_action 'gate action with lookup-nightly=false skips nightly lookup' \
-  false '' '' "$green" '0:run-tests=true'
+  false '' false "$green" '0:run-tests=true'
 compare_status=diverged \
-  gate_action 'gate action with require-branch refuses an off-branch tag' \
-  true nightly.yml main "$green" '1:'
+  gate_action 'gate action with require-default-branch refuses an off-branch tag' \
+  true nightly.yml true "$green" '1:'
 grep -qxF '::error::Tag 100.2.0 (abc1234) is not on the default branch main' "$work/out" ||
   { echo "FAIL: gate action off-branch refusal did not name tag, commit and branch: $(<"$work/out")" >&2; failed=1; }
 compare_status=identical \
-  gate_action 'gate action with require-branch and lookup-nightly=false passes on-branch tag' \
-  false '' main "$green" '0:run-tests=true'
+  gate_action 'gate action with require-default-branch and lookup-nightly=false passes on-branch tag' \
+  false '' true "$green" '0:run-tests=true'
 compare_status=diverged \
-  gate_action 'gate action with empty require-branch skips the default-branch check' \
-  true nightly.yml '' "$green" '0:run-tests=false'
+  gate_action 'gate action with require-default-branch=false skips the default-branch check' \
+  true nightly.yml false "$green" '0:run-tests=false'
+default_branch='' \
+  gate_action 'gate action with require-default-branch=true and empty default branch fails closed' \
+  true nightly.yml true "$green" '1:'
+grep -qxF '::error::Could not determine the repository default branch for tag 100.2.0' "$work/out" ||
+  { echo "FAIL: gate action empty default branch refusal did not name tag: $(<"$work/out")" >&2; failed=1; }
+[ ! -s "$GITHUB_OUTPUT" ] || { echo "FAIL: gate action empty default branch refusal wrote outputs: $(<"$GITHUB_OUTPUT")" >&2; failed=1; }
 
 gate_usage() {
   local case=$1 status=0
