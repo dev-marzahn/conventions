@@ -77,7 +77,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           state=$("$SCRIPTS/recover.sh" "$GITHUB_REPOSITORY" "$CHANNEL")
-          echo "commit=${state#*:}" >>"$GITHUB_OUTPUT"
+          previous=${state#*:}
+          if [ -n "$previous" ] && ! git rev-parse --verify --quiet "$previous^{commit}" >/dev/null; then
+            git_args=()
+            if [ -n "${GH_TOKEN:-}" ]; then
+              server=${GITHUB_SERVER_URL:-https://github.com}
+              basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+              git_args+=(-c "http.${server%/}/.extraheader=AUTHORIZATION: basic $basic")
+            fi
+            git ${git_args[@]+"${git_args[@]}"} fetch --no-tags origin "+refs/tags/$CHANNEL:refs/tags/$CHANNEL"
+            fetched=$(git rev-parse --verify "refs/tags/$CHANNEL^{commit}")
+            [ "$fetched" = "$previous" ] || { echo "::error::Restored $CHANNEL tag points to $fetched, expected $previous"; exit 2; }
+          fi
+          echo "commit=$previous" >>"$GITHUB_OUTPUT"
           echo "CHANNEL_SNAPSHOT=$state" >>"$GITHUB_ENV"
       - name: Write the notes
         env:
