@@ -1,7 +1,7 @@
 # Quality plugins
 
-See the [convention plugins table](plugins.md) for the quality plugins each module gets. To apply a quality
-plugin on its own, pair it with the plugins it supports:
+See [Convention plugins](plugins.md) for the quality plugins each module gets by default. To apply a quality
+plugin on its own, use these pairings:
 
 - `conventions.detekt` with any Kotlin plugin; it feeds the [API-level rule](#the-api-level-rule) only next to
   `com.android.application` or `com.android.kotlin.multiplatform.library`.
@@ -9,8 +9,8 @@ plugin on its own, pair it with the plugins it supports:
   `com.android.application`.
 - `conventions.android-lint` with `com.android.application` or `com.android.kotlin.multiplatform.library`.
 
-With `com.android.library` alone, `conventions.android-lint` leaves Lint unchanged. `conventions.test-tiers`
-[configures the test runner](#test-tiers) but adds no tiers.
+Without a matching plugin, `conventions.test-tiers` skips tier registration and `conventions.android-lint` skips
+Lint configuration. `conventions.test-tiers` always configures every `Test` task to use the JUnit Platform.
 
 | Task | Runs | In CI |
 | --- | --- | --- |
@@ -22,7 +22,8 @@ With `com.android.library` alone, `conventions.android-lint` leaves Lint unchang
 ## Detekt
 
 `conventions.detekt` applies the detekt Gradle plugin (`dev.detekt`) on top of detekt's default config, with
-parallel analysis and one shared config from the plugins artifact. That config:
+parallel analysis and one shared config from the plugins artifact. By default, detekt fails the build on
+error-level findings. The shared config:
 
 - treats warnings from detekt's configuration validation as errors (`config.warningsAsErrors`);
 - lets `@Composable` functions have PascalCase names;
@@ -129,7 +130,8 @@ For all matches, run `cpdReport` and open the module's `build/reports/cpd/duplic
 
 ## Test tiers
 
-`conventions.test-tiers` runs every `Test` task on the JUnit Platform and adds to the unit tests the JUnit BOM at
+In Kotlin JVM modules, Kotlin Multiplatform modules with one JVM target and Android apps,
+`conventions.test-tiers` adds these dependencies to the unit tests: the JUnit BOM at
 the catalog's `junit` version, `kotlin-test-junit5`, `junit-platform-launcher`, the JUnit Vintage engine and
 `com.github.dev-marzahn.conventions:testing` at the version of the plugins. It splits one unit-test task into two
 tiers:
@@ -145,9 +147,9 @@ tiers:
 - `fastCheck` runs the compile tasks and `fastTest` in no fixed order. The [task table](#quality-plugins) includes
   the checks from `conventions.detekt`.
 
-The plain unit-test task still runs every test, and `check` runs it. A KMP library's Android host tests stay out of
-the tiers; `check` runs them. A KMP library needs exactly one JVM target: with none it gets no tiers, and with two
-the build fails.
+The plain unit-test task still runs every test, and `check` runs it. If you enable Android host tests in a KMP
+library, they stay out of the tiers. A KMP library needs exactly one JVM target: with none it gets no tiers,
+and with two the build fails.
 
 Mark a slow JUnit 5 test class, or one test in it, with `@Tag("heavy")`:
 
@@ -162,12 +164,22 @@ class FullArchiveTest {
 }
 ```
 
-JUnit 4 tests run in the tiers through the Vintage engine. The module declares JUnit 4 itself, since the plugin
-adds only the engine:
+JUnit 4 tests run in the tiers through the Vintage engine. In a Kotlin JVM module or an Android app, declare
+JUnit 4 in `build.gradle.kts`:
 
 ```kotlin
 dependencies {
     testImplementation("junit:junit:4.13.2")
+}
+```
+
+In a `conventions.kmp-library` module, declare it on the `jvmTest` source set instead:
+
+```kotlin
+kotlin.sourceSets.named("jvmTest") {
+    dependencies {
+        implementation("junit:junit:4.13.2")
+    }
 }
 ```
 
@@ -189,10 +201,20 @@ class LegacyArchiveTest {
 
 `conventions.android-lint` sets Lint to fail on warnings in shipped code and to skip test sources
 (`warningsAsErrors`, `abortOnError`, `ignoreTestSources`). It takes `lint` out of `check`, so neither `check` nor
-`fastCheck` runs it; a build that puts it back fails, naming the task. In a KMP library it applies
-`com.android.lint` and lints the Android target only.
+`fastCheck` runs it; a build that puts it back fails, naming the task.
 
-Run it with:
+In an app, `assembleRelease` and `bundleRelease` run full Lint before packaging. For each release variant,
+including flavors, `package<Variant>`, `package<Variant>Bundle` and `bundle<Variant>` depend on `lint<Variant>`.
+If Lint fails, Gradle writes neither the APK nor the AAB for that variant. The plugin sets
+`checkReleaseBuilds = false` so `lintVital` doesn't run.
+
+When you upgrade, remove any `dependsOn` calls in your app that make packaging tasks wait for `lint<Variant>`
+and drop your `checkReleaseBuilds` override.
+
+In a KMP library, the plugin applies `com.android.lint` and lints the Android target only. It adds no packaging
+dependencies.
+
+To run Lint on its own:
 
 ```sh
 ./gradlew lint
