@@ -2,12 +2,19 @@
 set -euo pipefail
 
 if [[ ${0##*/} == gh ]]; then
+  [ "$1 $2" = 'api --include' ] || exit 2
+  [ "${api:-up}" = up ] || { printf 'HTTP/2.0 500 Internal Server Error\r\n\r\n{}'; exit 1; }
+  compare_pattern='^repos/o/r/compare/([^.]+)\.\.\.([^?]+)\?per_page=1$'
+  if [[ $3 =~ $compare_pattern ]]; then
+    [ "${compare_status:-identical}" = missing ] && { printf 'HTTP/2.0 404 Not Found\r\n\r\n{}'; exit 1; }
+    printf 'HTTP/2.0 200 OK\r\n\r\n{"status":"%s"}' "${compare_status:-identical}"
+    exit 0
+  fi
   pattern='^repos/o/r/actions/workflows/([^/]+)/runs\?head_sha=([^&]+)(&status=([a-z]+))?&per_page=1$'
-  [ "$1 $2" = 'api --include' ] && [[ $3 =~ $pattern ]] || exit 2
+  [[ $3 =~ $pattern ]] || exit 2
   workflow=${BASH_REMATCH[1]}
   commit=${BASH_REMATCH[2]}
   status=${BASH_REMATCH[4]}
-  [ "${api:-up}" = up ] || { printf 'HTTP/2.0 500 Internal Server Error\r\n\r\n{}'; exit 1; }
   [ "$workflow" = nightly.yml ] || { printf 'HTTP/2.0 404 Not Found\r\n\r\n{}'; exit 1; }
   printf 'HTTP/2.0 200 OK\r\n\r\n'
   while read -r run_commit conclusion id; do
@@ -28,12 +35,14 @@ export PATH="$work/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_OUTPUT="$work/output"
 failed=0
 gate() {
   local case=$1 event=$2 nightly=$3 history=$4 expected=$5 status=0
+  shift 5
   : >"$GITHUB_OUTPUT"
   : >"$GITHUB_STEP_SUMMARY"
-  history=$history api=${api:-up} "$here/gate.sh" "$event" "$nightly" abc1234 "${on_lookup_error:-fail}" \
+  history=$history api=${api:-up} compare_status=${compare_status:-identical} \
+    "$here/gate.sh" "$event" "$nightly" abc1234 "${on_lookup_error:-fail}" "$@" \
     >"$work/out" 2>"$work/err" || status=$?
   [ "$status:$(grep '^run-tests=' "$GITHUB_OUTPUT")" = "$expected" ] ||
-    { echo "FAIL: $case: exit $status, output $(<"$GITHUB_OUTPUT") $(<"$work/err")" >&2; failed=1; }
+    { echo "FAIL: $case: exit $status, output $(<"$GITHUB_OUTPUT") $(<"$work/out") $(<"$work/err")" >&2; failed=1; }
 }
 
 green='abc1234 failure 1
@@ -60,6 +69,20 @@ api=down on_lookup_error=run-tests gate 'a failed lookup runs the tests of a gat
   '0:run-tests=true'
 grep -q '^::warning::Could not look up' "$work/out" ||
   { echo 'FAIL: a failed lookup that runs the tests warns of nothing' >&2; failed=1; }
+
+api=down gate 'an empty nightly workflow skips the nightly API lookup' push '' "$green" '0:run-tests=true'
+compare_status=identical gate 'a tag at the tip of the default branch goes on' push nightly.yml "$green" '0:run-tests=false' main 100.2.0
+compare_status=behind gate 'a tag behind the tip of the default branch goes on' push nightly.yml "$failed_only" '0:run-tests=true' main 100.2.0
+compare_status=identical gate 'a non-Gradle tag on the default branch goes on without a nightly lookup' push '' "$green" '0:run-tests=true' main 100.2.0
+for off_branch in ahead diverged missing; do
+  compare_status=$off_branch gate "a tag $off_branch of the default branch is refused" push nightly.yml "$green" '1:' main 100.2.0
+  grep -qxF '::error::Tag 100.2.0 (abc1234) is not on the default branch main' "$work/out" ||
+    { echo "FAIL: $off_branch refusal did not name tag, commit and branch: $(<"$work/out")" >&2; failed=1; }
+  [ ! -s "$GITHUB_OUTPUT" ] || { echo "FAIL: $off_branch refusal wrote outputs: $(<"$GITHUB_OUTPUT")" >&2; failed=1; }
+done
+compare_status=diverged gate 'a non-Gradle tag off the default branch is refused' push '' '' '1:' main 100.2.0
+api=down gate 'a failed default-branch lookup fails closed' push nightly.yml "$green" '2:' main 100.2.0
+[ ! -s "$GITHUB_OUTPUT" ] || { echo "FAIL: failed branch lookup wrote outputs: $(<"$GITHUB_OUTPUT")" >&2; failed=1; }
 
 python3 -I -c '
 import sys, yaml
@@ -92,9 +115,17 @@ for field in ("if", "strategy", "timeout-minutes"):
 missing = {"gate", "tests", "device-tests"} - set(release["publish"].get("needs", []))
 if missing:
     sys.exit(f"FAIL: release.publish.needs missing {sorted(missing)}")
+
+release_gate, = [s for s in release["gate"]["steps"] if s.get("id") == "gate"]
+expect("release.gate.lookup-nightly", release_gate.get("with", {}).get("lookup-nightly"), "${{ inputs.nightly-workflow != \x27\x27 }}")
+expect("release.gate.require-branch", release_gate.get("with", {}).get("require-branch"), "${{ !inputs.dry-run && github.event.repository.default_branch || \x27\x27 }}")
+expect("release.tests.if", release["tests"].get("if"), "needs.gate.outputs.run-tests == \x27true\x27 && (inputs.heavy-test-task != \x27\x27 || inputs.lint-task != \x27\x27)")
 ' "$here/../workflows" "\${{ github.repository }}" "\${{ needs.gate.outputs.commit }}" || failed=1
 
 "$here/gate.sh" push nightly.yml abc1234 >/dev/null 2>&1 && { echo 'FAIL: three arguments pass' >&2; failed=1; }
 "$here/gate.sh" push nightly.yml abc1234 skip >/dev/null 2>&1 && { echo 'FAIL: an unknown lookup choice passes' >&2; failed=1; }
+"$here/gate.sh" push nightly.yml abc1234 fail main >/dev/null 2>&1 && { echo 'FAIL: five arguments pass' >&2; failed=1; }
+"$here/gate.sh" push nightly.yml abc1234 fail '' 100.2.0 >/dev/null 2>&1 && { echo 'FAIL: empty default branch passes' >&2; failed=1; }
+"$here/gate.sh" push nightly.yml abc1234 fail main '' >/dev/null 2>&1 && { echo 'FAIL: empty tag passes' >&2; failed=1; }
 
 exit "$failed"

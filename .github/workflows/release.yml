@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       heavy-test-task:
-        description: The Gradle task that runs the heavy tests when no nightly passed on the tagged commit
+        description: The Gradle task that runs the heavy tests when no nightly passed on the tagged commit; empty with an empty lint-task skips the tests job
         type: string
         default: heavyTest
       lint-task:
@@ -20,7 +20,7 @@ on:
         type: string
         default: ''
       nightly-workflow:
-        description: The file name of the caller's nightly workflow, whose green run on the tagged commit spares the tests
+        description: The file name of the caller's nightly workflow, whose green run on the tagged commit spares the tests; empty looks up no nightly
         type: string
         default: nightly.yml
       java-version:
@@ -76,12 +76,14 @@ jobs:
         uses: ./.release-gating/.github/release-gating/gate
         with:
           nightly-workflow: ${{ inputs.nightly-workflow }}
+          lookup-nightly: ${{ inputs.nightly-workflow != '' }}
+          require-branch: ${{ !inputs.dry-run && github.event.repository.default_branch || '' }}
           on-lookup-error: fail
 
   tests:
     name: Run the heavy tests and Android Lint
     needs: gate
-    if: needs.gate.outputs.run-tests == 'true'
+    if: needs.gate.outputs.run-tests == 'true' && (inputs.heavy-test-task != '' || inputs.lint-task != '')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     permissions:
@@ -177,6 +179,11 @@ jobs:
         run: |
           "$SCRIPTS/git-cliff.sh" "$CLIFF_RANGE" --strip header >"$NOTES_FILE"
           cat "$NOTES_FILE" >>"$GITHUB_STEP_SUMMARY"
+      - name: Check the dry-run assets
+        if: ${{ inputs.dry-run && inputs.assets-artifact != '' }}
+        run: |
+          "$SCRIPTS/check-assets.sh"
+          tr '\0' '\n' <"$RUNNER_TEMP/assets.list"
       - name: Publish the GitHub release
         if: ${{ !inputs.dry-run }}
         env:
