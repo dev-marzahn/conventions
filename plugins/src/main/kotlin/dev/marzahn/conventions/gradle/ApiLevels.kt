@@ -9,11 +9,9 @@ import org.gradle.api.file.RegularFile
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.withType
 
-internal fun applicationDetektTask(componentName: String): String = "detekt${componentName.capitalized()}"
-
 internal fun KotlinMultiplatformAndroidLibraryTarget.detektTaskOf(componentName: String): String {
     val compilation = compilations.single { it.componentName == componentName }
-    return "detekt${compilation.name.capitalized()}${name.capitalized()}"
+    return detektTaskName(kmpCompilationSuffix(compilation.name, name))
 }
 
 internal fun Project.checkApiLevels(
@@ -54,5 +52,3 @@ private fun newApiConfig(minSdk: Int, apiDatabase: File): String =
     |    apiDatabase: '${apiDatabase.path.replace("'", "''")}'
     |
     """.trimMargin()
-
-private fun String.capitalized(): String = replaceFirstChar { it.uppercase() }

@@ -25,6 +25,8 @@ jobs:
           "$RUNNER_TEMP/workflow-test/bin/pip" install PyYAML==6.0.2
           PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/prerelease/test-workflows.sh
       - run: .github/prerelease/test-publish.sh
+      - run: .github/prerelease/test-notes.sh
+      - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/prerelease/test-recovery-fetch.sh
       - run: .github/prerelease/test-version.sh
       - run: .github/prerelease/test-tag-unmoved.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/release-this-repo/test.sh
