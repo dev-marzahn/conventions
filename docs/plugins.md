@@ -123,7 +123,7 @@ warnings as errors.
 | `minSdk` | 26 | 26 | |
 | `targetSdk` | | 37 | |
 | Kotlin warnings are errors | yes | yes | yes |
-| Release build | | minified, resources shrunk, `proguard-android-optimize.txt` | |
+| Release build | | minified, resources shrunk, `proguard-android-optimize.txt`, [signed from the environment](#signing-the-release-build) | |
 
 ## Setting your own values
 
@@ -131,8 +131,9 @@ Each plugin writes its values into the Kotlin and Android DSL when it is applied
 after it, so a value set there wins. The `-Xjdk-release` and Java `release` levels follow the JVM target the module
 ends up with.
 
-Every Android module sets its own `namespace`. An app also sets its application id, version, signing and ProGuard
-files; `proguardFiles(...)` in its release build type adds to the shared one.
+Every Android module sets its own `namespace`. An app also sets its application id, version and ProGuard files;
+`proguardFiles(...)` in its release build type adds to the shared one. Its release signing comes from the
+environment ([signing the release build](#signing-the-release-build)).
 
 A KMP library:
 
@@ -184,6 +185,29 @@ kotlin {
 `JvmTarget` is `org.jetbrains.kotlin.gradle.dsl.JvmTarget`. The detekt `NewApi` rule reads the `minSdk` each
 Android variant ends up with ([quality.md](quality.md#the-api-level-rule)).
 
+## Signing the release build
+
+`conventions.android-app` signs the `release` build type from four environment variables, read when the build is
+configured. In CI the [signing action](workflows.md#signing) sets them.
+
+| Variable | Holds |
+| --- | --- |
+| `ANDROID_KEYSTORE_FILE` | The keystore's path; a relative path resolves against the module's directory |
+| `ANDROID_KEYSTORE_PASSWORD` | The keystore's password |
+| `ANDROID_KEY_ALIAS` | The signing key's alias |
+| `ANDROID_KEY_PASSWORD` | The signing key's password |
+
+A blank variable counts as unset.
+
+- **All four set**: the plugin creates the `release` signing config from them and signs the `release` build type
+  with it.
+- **None set**: the release APK is built unsigned (`*-release-unsigned.apk`), as on a developer's machine or in a
+  pull request's check.
+- **Some set**: every release build fails before it starts, with
+  `Incomplete Android release signing configuration; missing environment variables:` and each missing name.
+
+The debug build keeps the debug key in all three cases.
+
 ## What adopting them breaks
 
 An app that moves its modules onto these plugins meets these failures, each with its fix:
@@ -195,6 +219,10 @@ An app that moves its modules onto these plugins meets these failures, each with
 - **A KMP library's JVM and Android code shares one source set group**, `jvmShared`: code both targets use goes in
   `src/jvmSharedMain/kotlin` and its tests in `src/jvmSharedTest/kotlin`. Its dependencies go in
   `kotlin { sourceSets { getByName("jvmSharedMain").dependencies { ... } } }`.
+- **An app's own `release` signing config fails** wherever the four signing variables are set: the plugin has
+  already created a signing config named `release`, so the module's `signingConfigs.create("release")` is a
+  duplicate. Remove the app's signing config and its signing steps in CI, and use the
+  [four variables](#signing-the-release-build).
 - **JUnit 4 tests**: see [how to run them in the test tiers](quality.md#test-tiers).
 - **A module's own `kotlin-test-junit` conflicts with `kotlin-test-junit5`**: both provide the capability
   `org.jetbrains.kotlin:kotlin-test-framework-impl`. Remove `kotlin-test-junit` from the module's test dependencies

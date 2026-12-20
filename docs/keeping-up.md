@@ -15,7 +15,8 @@ A consumer extends the preset in its `renovate.json`:
 Renovate reads `default.json` at the root of this repo's default branch. When a release is tagged, the consumer gets one pull request, on the branch `renovate/conventions`, that moves together:
 
 - every `com.github.dev-marzahn.conventions:<artifact>:X.Y.Z` coordinate written out in full in a `*.gradle.kts` file or a `*.versions.toml` catalog: the catalog, the plugins and the rules;
-- every workflow called as `dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z`;
+- every workflow called as `dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z`, and every step that runs the
+  signing action as `dev-marzahn/conventions/.github/android-signing@X.Y.Z`;
 - the Gradle wrapper, to the Gradle version this repo publishes and no further.
 
 Renovate looks the version up in this repo's tags, not in JitPack, so a coordinate split across a `version.ref` is not found: write the whole coordinate on one line.
@@ -32,7 +33,8 @@ jobs:
     uses: dev-marzahn/conventions/.github/workflows/drift.yml@X.Y.Z
 ```
 
-It checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and `uses:` lines in `.github/workflows/*.yml` and `.yaml`. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored). It passes at the latest release or one behind, and fails two or more behind, on a version that is no release, and when nothing is pinned. Its log names the file and version that decided:
+It checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow of this repo. A step's pin of
+the signing action is not checked. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored). It passes at the latest release or one behind, and fails two or more behind, on a version that is no release, and when nothing is pinned. Its log names the file and version that decided:
 
 ```text
 settings.gradle.kts pins 100.9.0, 2 of 1 allowed releases behind 101.0.0.

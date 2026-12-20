@@ -13,6 +13,7 @@ consumer pins it is in the [README](README.md).
 | The JUnit 4 `Heavy` category the test tiers add | `testing/` | [docs/quality.md](docs/quality.md#test-tiers) |
 | Detekt rules | `rules/` | [docs/rules.md](docs/rules.md) |
 | Reusable GitHub workflows | `.github/workflows/` | [docs/workflows.md](docs/workflows.md) |
+| Android signing action | `.github/android-signing/` | [docs/workflows.md](docs/workflows.md#signing) |
 | Renovate preset | `default.json` | [docs/keeping-up.md](docs/keeping-up.md#the-renovate-preset) |
 | Drift check | `keeping-up/`, `.github/workflows/drift.yml` | [docs/keeping-up.md](docs/keeping-up.md#the-drift-check) |
 
@@ -58,7 +59,7 @@ the consumer at `mavenLocal()` with version `dev`.
 | Catalog | `./gradlew :catalog:check` publishes the catalog to Maven local, imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. |
 | Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published to Maven local. Run them with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
-| Workflows | The `Workflow tests` workflow and a labelled canary run ([testing a change](docs/workflows.md#testing-a-change)). |
+| Workflows and the signing action | The `Workflow tests` workflow and labelled self-test runs ([testing a change](docs/workflows.md#testing-a-change)). |
 | Renovate preset and drift check | `./gradlew :keeping-up:nodeTest`, part of `check` ([tests](docs/keeping-up.md#tests)). |
 
 Before a release, run it against every consumer's checkout without
