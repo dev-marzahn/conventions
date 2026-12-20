@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 
-import { scratchDirectory } from "./fixture.mjs";
-import { RENOVATE } from "./runtime.mjs";
+import { npx, repoWith, scratchDirectory, tagRepo } from "./fixture.mjs";
 const PRESET = join(import.meta.dirname, "..", "default.json");
 const scratch = scratchDirectory("conventions-preset-");
 const preset = JSON.parse(readFileSync(PRESET, "utf8"));
@@ -22,42 +20,6 @@ const currentWrapperUrl = wrapperUrl(published);
 
 function wrapperUrl(version) {
   return `https\\://services.gradle.org/distributions/gradle-${version}-bin.zip`;
-}
-
-function git(...args) {
-  execFileSync("git", [
-    "-c", "user.name=test", "-c", "user.email=test@example.com",
-    "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", ...args,
-  ]);
-}
-
-function repoWith(name, files) {
-  const dir = join(scratch, name);
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
-  git("init", "-q", dir);
-  git("-C", dir, "add", ".");
-  git("-C", dir, "commit", "-q", "--allow-empty", "-m", "fixture");
-  return dir;
-}
-
-function tagRepo(name, tags) {
-  const dir = repoWith(name, {});
-  for (const tag of tags) git("-C", dir, "tag", tag);
-  return `file://${dir}`;
-}
-
-function npx(args, { cwd, env } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn("npx", ["--yes", `--package=${RENOVATE}`, ...args], { cwd, env: { ...process.env, ...env } });
-    let output = "";
-    child.stdout.on("data", (chunk) => (output += chunk));
-    child.stderr.on("data", (chunk) => (output += chunk));
-    child.on("error", reject);
-    child.on("close", (status) => (status === 0 ? resolve(output) : reject(new Error(output))));
-  });
 }
 
 async function servePreset() {
@@ -78,12 +40,8 @@ async function servePreset() {
   return server;
 }
 
-function updatesIn(log) {
-  const lookup = log
-    .split("\n")
-    .filter((line) => line.startsWith("{"))
-    .map((line) => JSON.parse(line))
-    .find((entry) => entry.msg === "packageFiles with updates");
+function updatesIn(lookup) {
+  assert.ok(lookup, "expected packageFiles with updates in Renovate output");
   return Object.entries(lookup.config).flatMap(([manager, files]) =>
     files.flatMap((file) =>
       file.deps.flatMap((dep) => {
@@ -99,7 +57,7 @@ function updatesIn(log) {
 async function lookupUpdates(name, files, tags) {
   const server = await servePreset();
   try {
-    const consumer = repoWith(name, {
+    const consumer = repoWith(scratch, name, {
       "renovate.json": JSON.stringify({ extends: [`http://127.0.0.1:${server.address().port}/default.json`] }),
       ...files,
     });
@@ -113,13 +71,14 @@ async function lookupUpdates(name, files, tags) {
           {
             matchDepNames: ["dev-marzahn/conventions"],
             overrideDatasource: "git-tags",
-            overridePackageName: tagRepo(`${name}-conventions`, tags),
+            overridePackageName: tagRepo(scratch, `${name}-conventions`, tags),
           },
         ],
       }),
     );
 
-    const log = await npx(["renovate", "--platform=local", "--dry-run=lookup", "--onboarding=false"], {
+    let lookup;
+    await npx(["renovate", "--platform=local", "--dry-run=lookup", "--onboarding=false"], {
       cwd: consumer,
       env: {
         RENOVATE_CONFIG_FILE: globalConfig,
@@ -127,8 +86,13 @@ async function lookupUpdates(name, files, tags) {
         LOG_LEVEL: "debug",
         LOG_FORMAT: "json",
       },
+      onLine: (line) => {
+        if (lookup || !line.startsWith("{") || !line.includes("packageFiles with updates")) return;
+        const entry = JSON.parse(line);
+        if (entry.msg === "packageFiles with updates") lookup = entry;
+      },
     });
-    return updatesIn(log).sort();
+    return updatesIn(lookup).sort();
   } finally {
     server.close();
   }
