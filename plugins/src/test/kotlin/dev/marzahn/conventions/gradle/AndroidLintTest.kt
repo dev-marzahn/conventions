@@ -2,7 +2,10 @@ package dev.marzahn.conventions.gradle
 
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 
@@ -11,13 +14,49 @@ class AndroidLintTest {
     val dir = TemporaryFolder()
 
     @Test
-    fun `an Android app lints its shipped code only in lint, not in check or fastCheck, and skips its tests`() {
+    fun `release lint errors prevent both APK and bundle packaging`() {
+        val sample = app()
+        sample.write("src/main/kotlin/sample/Shipped.kt", hardCodedSdCard("Shipped"))
+
+        for (task in listOf("assembleRelease", "bundleRelease")) {
+            repeat(2) {
+                val result = sample.runAndFail(task, "--continue")
+                assertEquals(TaskOutcome.FAILED, result.task(":lintRelease")?.outcome)
+                assertContains(result.output, "[SdCardPath]")
+                assertNull(result.task(":packageRelease"))
+                assertNull(result.task(":packageReleaseBundle"))
+                assertEquals(emptySet(), releaseArtifacts(), task)
+            }
+        }
+    }
+
+    @Test
+    fun `a clean flavored release lints once for both APK and bundle`() {
+        val sample = app(
+            """
+            flavorDimensions += "tier"
+            productFlavors.create("free") { dimension = "tier" }
+            """,
+        )
+        val result = sample.run("assembleFreeRelease", "bundleFreeRelease")
+        val tasks = result.tasks.map { it.path }
+        assertEquals(1, tasks.count { it == ":lintFreeRelease" })
+        assertFalse(tasks.any { it.startsWith(":lintVital") })
+        assertEquals(setOf("apk", "aab"), releaseArtifacts())
+    }
+
+    private fun releaseArtifacts() = dir.root.resolve("build/outputs").walk()
+        .filter { it.isFile }.map { it.extension }.toSet().intersect(setOf("apk", "aab"))
+
+    private fun app(androidConfig: String = ""): SampleBuild {
         val sample = SampleBuild(
             dir.root,
             "conventions.android-app",
             """
             android {
                 namespace = "sample.app"
+                defaultConfig.versionCode = 1
+                $androidConfig
             }
 
             dependencies {
@@ -25,7 +64,21 @@ class AndroidLintTest {
             }
             """,
         )
-        sample.write("src/main/AndroidManifest.xml", "<manifest />")
+        sample.write(
+            "src/main/AndroidManifest.xml",
+            """
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <application android:name="sample.App" android:icon="@android:drawable/ic_menu_info_details" />
+            </manifest>
+            """,
+        )
+        sample.write("src/main/kotlin/sample/App.kt", "package sample\nclass App : android.app.Application()")
+        return sample
+    }
+
+    @Test
+    fun `an Android app skips lint in check and fastCheck and excludes test sources from lint`() {
+        val sample = app()
         sample.write("src/main/kotlin/sample/Shipped.kt", hardCodedSdCard("Shipped"))
         sample.write(
             "src/test/kotlin/sample/OnlyInTests.kt",
