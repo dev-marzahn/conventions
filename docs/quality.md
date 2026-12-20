@@ -14,7 +14,7 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 
 | Task | Runs | In CI |
 | --- | --- | --- |
-| `fastCheck` | Compiles every target, runs typed detekt, the [copy-paste check](#copy-paste-check) and unit tests not [marked heavy](#test-tiers) | [`gradle-check.yml`](workflows.md#check) |
+| `fastCheck` | [Compilation and fast tests](#test-tiers), typed detekt and the [copy-paste check](#copy-paste-check) | [`gradle-check.yml`](workflows.md#check) |
 | `check` | Typed detekt, the [copy-paste check](#copy-paste-check) and every unit test, heavy ones included | |
 | `heavyTest` | The unit tests marked heavy | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
 | `lint` | Android Lint | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
@@ -26,7 +26,7 @@ parallel analysis and one shared config from the plugins artifact. By default, d
 error-level findings. The shared config:
 
 - treats warnings from detekt's configuration validation as errors (`config.warningsAsErrors`);
-- lets `@Composable` functions have PascalCase names;
+- adjusts naming, complexity and style checks for [Compose](#compose-rules);
 - turns on the `conventions` rule set, with `NewApi` on only where the [API-level rule](#the-api-level-rule) gets
   its inputs.
 
@@ -40,7 +40,31 @@ skip sources under the module's build directory, where generated code lands.
 
 ### Compose rules
 
-The catalog's `compose-rules-detekt` runs on the shared detekt. A module with Compose code adds it:
+The [shared config](../plugins/src/main/resources/dev/marzahn/conventions/gradle/detekt.yml) applies these settings
+in all modules that use `conventions.detekt`:
+
+- `TopLevelPropertyNaming.constantPattern` accepts PascalCase alongside `SCREAMING_SNAKE_CASE` for top-level
+  `const val` names so you can name colour constants like `BrandAccentHex`. The pattern also accepts `MaxRetries`
+  in plain Kotlin. It rejects `lowerCamel` and `Mixed_Case`.
+- `FunctionNaming.ignoreAnnotated` skips `@Composable` functions so you can use PascalCase for UI components
+  like `DetailCard`.
+- `LongParameterList.ignoreAnnotated` skips `@Composable` functions because components often take a modifier,
+  callbacks and several options with defaults. The exemption covers required parameters too. In plain Kotlin,
+  parameters with defaults still count toward the limit.
+- `MagicNumber.ignoreAnnotated` skips numeric literals inside `@Composable` functions so you can write spacing,
+  text sizes and opacity inline, as in `16.dp`, `14.sp` and `0.5f`. Detekt's default `ignorePropertyDeclaration`
+  also covers properties like `val DefaultPadding = 16.dp` outside composables.
+
+For previews, use `@Preview`, `@PreviewLightDark`, `@PreviewScreenSizes`, `@PreviewFontScale` or
+`@PreviewDynamicColors`. The IDE renders these functions without a call from your app, so
+`UnusedPrivateFunction.ignoreAnnotated` lets you keep them private. You can group several previews with a
+component without counting them toward the file's function limit (`TooManyFunctions.ignoreAnnotatedFunctions`).
+`@Composable` alone grants neither exception.
+
+Baseline entries for findings these settings suppress are stale. [Regenerate the affected baselines](#existing-findings)
+to drop those entries. Review the diff for unrelated findings before you commit.
+
+For additional Compose checks, add the catalog's `compose-rules-detekt` to the module:
 
 ```kotlin
 dependencies {
@@ -88,7 +112,7 @@ task. For example, in a JVM module:
 ./gradlew :shared:detektBaselineMain :shared:detektBaselineTest
 ```
 
-JVM apps keep `detekt-baseline-main.xml` for `detektMain`. Android apps keep a file per variant, such as
+JVM modules keep `detekt-baseline-main.xml` for `detektMain`. Android apps keep a file per variant, such as
 `detekt-baseline-debug.xml` for `detektDebug`. A KMP module with just one JVM or Android target keeps
 `detekt-baseline-main.xml` even if it also targets other platforms such as JS.
 
@@ -100,8 +124,9 @@ With both JVM and Android targets, a KMP module has a file per compilation and t
 | `detektBaselineMainAndroid` | `detekt-baseline-mainAndroid.xml` | `detektMainAndroid` |
 | `detektBaselineTestJvm` | `detekt-baseline-testJvm.xml` | `detektTestJvm` |
 
-Each main task reads its target's file first. If that file is missing, the task reads the shared
-`detekt-baseline-main.xml`, then falls back to `detekt-baseline.xml` if neither file exists.
+Each typed task reads its target's file first. If that file is missing, the task reads the compilation's
+shared file (`detekt-baseline-main.xml` for main, `detekt-baseline-test.xml` for test), then falls back to
+`detekt-baseline.xml` if neither file exists.
 
 To switch from the shared file, keep the module's `baseline` setting and any test task overrides.
 Remove baseline overrides only for `detektMainJvm`, `detektMainAndroid` and their two baseline tasks.
