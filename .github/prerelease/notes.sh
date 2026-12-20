@@ -22,7 +22,7 @@ short() { git rev-parse --verify "$1^{commit}" | cut -c 1-7; }
 
 changes() {
   local listed
-  listed=$(npx --yes git-cliff@2.14.2 --strip all "$1")
+  listed=$("$script_dir/git-cliff.sh" --strip all "$1")
   if [ -n "${listed//[[:space:]]/}" ]; then
     printf '%s\n' "$listed" | sed -e '/./,$!d' -e 's/^\(#\{1,5\}\) /#\1 /'
   else

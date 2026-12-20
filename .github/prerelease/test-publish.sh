@@ -1,59 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ ${0##*/} == gh ]]; then
-  cd "$work"
-  echo "$*" >>calls
-  case "$*" in
-    'api --include repos/o/r/git/ref/tags/nightly')
-      if [ -s tag ]; then printf 'HTTP/2 200 OK\n\n{"object":{"sha":"%s"}}\n' "$(<tag)"; exit 0; fi ;;
-    'api --include repos/o/r/releases/tags/nightly')
-      if [ -s live ]; then printf 'HTTP/2 200 OK\n\n{"id":%s}\n' "$(<live)"; exit 0; fi ;;
-    'api --paginate --slurp repos/o/r/releases?per_page=100')
-      printf '[[{"id":3,"tag_name":"nightly-stage-other","draft":true,"prerelease":true}'
-      if [ -s live ]; then printf ',{"id":%s,"tag_name":"nightly","draft":false}' "$(<live)"; fi
-      for id in 1 2; do
-        if [ -s "draft$id" ]; then
-          sha=$old; if [ "$id" = 2 ]; then sha=$commit; fi
-          printf ',{"id":%s,"tag_name":"%s","draft":true,"prerelease":true,"target_commitish":"%s"}' "$id" "$(<"draft$id")" "$sha"
-        fi
-      done
-      printf ']]\n'; exit 0 ;;
-    'release upload '*) [ "$failure" != upload ]; exit 0 ;;
-    'api repos/o/r/releases/2')
-      [ "$failure" != inventory ] || exit 1
-      if [ "$failure" = empty ]; then printf '{"assets":[]}\n'; exit 0; fi
-      printf '{"assets":[{"name":"app.zip","label":"app.zip (%s)","state":"uploaded"}]}\n' "$commit"; exit 0 ;;
-    'api --method POST repos/o/r/releases '*)
-      [ "$failure" != first ] || exit 1
-      echo "${6#tag_name=}" >draft2; echo 2; exit 0 ;;
-    *'git/refs'*"sha=$commit"*) echo "$commit" >tag; exit 0 ;;
-    *'git/refs'*"sha=$old"*) [ "$failure" != restore ] || exit 1; echo "$old" >tag; exit 0 ;;
-    'api --method DELETE repos/o/r/git/refs/tags/nightly') : >tag; exit 0 ;;
-    *'releases/1 '*draft=true*) : >live; echo "$(<draft2)-old" >draft1; exit 0 ;;
-    *'releases/1 '*draft=false*) echo 1 >live; : >draft1; exit 0 ;;
-    *'releases/2 '*draft=false*)
-      [[ $failure != promote && $failure != restore ]] || exit 1
-      echo 2 >live; : >draft2; [ "$failure" != lost ]; exit 0 ;;
-    'api --method DELETE repos/o/r/releases/'[12])
-      id=${4##*/}; if [ "$(<live)" = "$id" ]; then echo 'deleted live release' >>unexpected; : >live; fi
-      : >"draft$id"; exit 0 ;;
-    *) echo "unexpected gh: $*" >>unexpected; exit 2 ;;
-  esac
-  printf 'HTTP/2 404 Not Found\n\n'; exit 1
-fi
-
 scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-export work PATH="$work:$PATH"
-mkdir "$work/linux" "$work/mac"
+mkdir "$work/bin" "$work/linux" "$work/mac"
 touch "$work/linux/app.zip" "$work/mac/app.zip" "$work/bad#name" "$work/notes"
-export old=1111111111111111111111111111111111111111
-export commit=2222222222222222222222222222222222222222
-export failure=none
-ln -s "$scripts/test-publish.sh" "$work/gh"
-test -x "$work/gh"
+old=1111111111111111111111111111111111111111
+commit=2222222222222222222222222222222222222222
+export FAKE_GH_DIR="$work" FAKE_GH_CHANNEL=nightly FAKE_GH_COMMIT="$commit" FAKE_GH_FAIL=none PATH="$work/bin:$PATH"
+ln -s "$scripts/fake-gh.sh" "$work/bin/gh"
+test -x "$work/bin/gh"
 run() {
   local state
   state=$("$scripts/recover.sh" o/r nightly) || return 1
@@ -65,40 +22,59 @@ done
 
 reset_channel() {
   echo 1 >"$work/live"
+  echo nightly >"$work/live_tag"
   echo "$old" >"$work/tag"
-  : >"$work/draft1"
-  : >"$work/draft2"
+  : >"$work/draft1_tag"
+  : >"$work/draft1_sha"
+  : >"$work/draft2_tag"
+  : >"$work/draft2_sha"
 }
 failed=0
 fail() { echo "$*" >&2; failed=1; }
 reset_channel
 : >"$work/live"
+: >"$work/live_tag"
 echo "$commit" >"$work/tag"
-echo nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa >"$work/draft2"
+echo nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa >"$work/draft2_tag"
+echo "$commit" >"$work/draft2_sha"
 "$scripts/recover.sh" o/r nightly
 previous=$("$scripts/previous.sh" o/r nightly)
-[[ -z $previous && ! -s $work/draft2 && ! -s $work/tag ]] || fail 'interrupted first publish entered notes'
+[[ -z $previous && ! -s $work/draft2_tag && ! -s $work/tag ]] || fail 'interrupted first publish entered notes'
 
 run "$work/linux/app.zip"
-[[ $(<"$work/live") == 2 && $(<"$work/tag") == "$commit" ]] || fail 'first publication retry failed'
+[[ $(<"$work/live") == 2 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$commit" ]] || fail 'first publication retry failed'
 reset_channel
 if CHANNEL_SNAPSHOT="1:$commit" "$scripts/publish.sh" o/r nightly "$commit" title "$work/notes" "$work/linux/app.zip"; then
   fail 'published with stale notes'
 fi
-for failure in inventory upload first promote lost restore none empty; do
+for initial_tag in '' "$commit"; do
+  reset_channel
+  : >"$work/live"
+  : >"$work/live_tag"
+  printf '%s' "$initial_tag" >"$work/tag"
+  echo nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa-old >"$work/draft1_tag"
+  echo "$old" >"$work/draft1_sha"
+  echo nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa >"$work/draft2_tag"
+  echo "$commit" >"$work/draft2_sha"
+  "$scripts/recover.sh" o/r nightly >/dev/null
+  [[ $(<"$work/live") == 1 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$old" && ! -s $work/draft1_tag && ! -s $work/draft2_tag ]] ||
+    fail "recovery with starting tag '${initial_tag:-absent}' failed"
+done
+
+for FAKE_GH_FAIL in inventory upload first retire delete-tag promote lost restore none empty; do
   reset_channel
   assets=("$work/linux/app.zip")
-  if [ "$failure" = empty ]; then assets=(); fi
+  if [ "$FAKE_GH_FAIL" = empty ]; then assets=(); fi
   result=0
   run ${assets[@]+"${assets[@]}"} || result=$?
-  case $failure in
+  case $FAKE_GH_FAIL in
     lost|none|empty)
-      [[ $(<"$work/live") == 2 && $(<"$work/tag") == "$commit" ]] || fail "$failure lost promotion"
-      [[ $result == 0 && ! -s $work/draft1 ]] || fail "$failure did not finish promotion" ;;
+      [[ $(<"$work/live") == 2 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$commit" ]] || fail "$FAKE_GH_FAIL lost promotion"
+      [[ $result == 0 && ! -s $work/draft1_tag ]] || fail "$FAKE_GH_FAIL did not finish promotion" ;;
     *)
-      [ "$result" != 0 ] || fail "$failure did not stop"
-      if [ "$failure" = restore ]; then failure=upload run "$work/linux/app.zip" && fail 'retry ignored upload error'; fi
-      [[ $(<"$work/live") == 1 && $(<"$work/tag") == "$old" ]] || fail "$failure failed to restore" ;;
+      [ "$result" != 0 ] || fail "$FAKE_GH_FAIL did not stop"
+      if [ "$FAKE_GH_FAIL" = restore ]; then FAKE_GH_FAIL=upload run "$work/linux/app.zip" && fail 'retry ignored upload error'; fi
+      [[ $(<"$work/live") == 1 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$old" ]] || fail "$FAKE_GH_FAIL failed to restore" ;;
   esac
 done
 grep -Fq "app.zip#app.zip ($commit)" "$work/calls"
