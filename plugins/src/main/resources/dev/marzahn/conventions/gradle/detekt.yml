@@ -18,6 +18,10 @@ naming:
   TopLevelPropertyNaming:
     constantPattern: '[A-Z][_A-Z0-9]*|[A-Z][A-Za-z0-9]*'
 
+exceptions:
+  SwallowedException:
+    active: true
+
 style:
   MagicNumber:
     ignoreAnnotated: ['Composable']
@@ -28,12 +32,6 @@ style:
       - 'PreviewScreenSizes'
       - 'PreviewFontScale'
       - 'PreviewDynamicColors'
-
-exceptions:
-  SwallowedException:
-    active: true
-
-style:
   ForbiddenMethodCall:
     active: true
     excludes: ['**/src/test/**', '**/src/*Test/**', '**/src/androidTest*/**', '**/src/test[A-Z]*/**']
