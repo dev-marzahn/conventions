@@ -85,8 +85,7 @@ in the pull request's description saying why. Anything else is split into pull r
 
 Trigger a canary on pushes to the default branch and a nightly on a schedule. Serialize publishes per channel
 so two runs never move the same tag at once. The examples keep the running workflow and the latest pending run.
-Keep a `cliff.toml` at the root of the calling repository and at least one stable tag, `X.Y.Z` or `vX.Y.Z`,
-reachable from the build commit.
+Keep a `cliff.toml` at the root of the calling repository. You can publish before your first stable release.
 
 ```yaml
 name: Canary
@@ -171,9 +170,9 @@ set `heavy-test-task` to the name of the Gradle task that runs your heavy tests.
 | `java-version` | `25` | Temurin JDK for the build |
 | `working-directory` | `.` | Gradle build directory relative to the repository root |
 
-Use `connectedDebugAndroidTest` for an Android app's debug variant and `androidConnectedCheck` for a KMP
-library with Android device tests. To run both, register a task in your root build that depends on both tasks
-by their full project paths. Pass its name as `device-test-task`: the workflow passes one argument to Gradle,
+Use `connectedDebugAndroidTest` for an Android app's debug variant. To test both the app and a KMP library,
+register a task in your root build that depends on the app and library device test tasks by their full project
+paths. Pass its name as `device-test-task`: the workflow passes one argument to Gradle,
 so a space-separated list won't work.
 
 Run `android sdk list --all --platform=linux_x86_64`. For each of `minSdk` and `compileSdk`, find the matching
@@ -185,21 +184,27 @@ Each API level runs in a separate job with a 30-minute limit. The emulator cold-
 
 ### Prerelease version and publication
 
-`prerelease-version.yml` takes no inputs. Its `version` output is `<stable>+<commits since>.<short sha>`: for
-example, `102.11.0+5.abc1234` is five commits after `102.11.0` (or `v102.11.0`), the highest stable tag reachable
-from the commit. To ship binaries, add a build job that embeds this output and uploads artifacts, then make
-`publish` depend on both jobs.
+`prerelease-version.yml` takes no inputs. Its `version` output is `<base>+<commit count>.<short sha>`.
+
+- The base is the highest stable tag (`X.Y.Z` or `vX.Y.Z`) reachable from the build commit, without the `v`.
+  Five commits after `v102.11.0`, for example, you get `102.11.0+5.abc1234`.
+- Without a reachable stable tag, the base is `100.0.0` and the count includes every commit from the start
+  through the build commit. For a history of three commits, you get `100.0.0+3.abc1234`.
+
+To ship binaries, add a build job that embeds this output and uploads artifacts, then make `publish` depend on
+both jobs.
 
 `publish-prerelease.yml` has no outputs. It moves the channel tag to `github.sha` and replaces that channel's GitHub
 prerelease. The title is only the channel and the version without the commit: `Canary 102.11.0+5`,
 `Nightly 102.11.0+5`. The notes link to the build and list the changes since the previous publish on that channel
-and since the last stable tag, both through the caller's git-cliff configuration.
+and since the last stable tag. Without a reachable stable tag, git-cliff reads the entire history through the build
+commit for the second section. The caller's git-cliff configuration controls which commits appear in each section.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `channel` | required | `canary` or `nightly` |
 | `built-version` | empty | Refuse to publish if the computed version does not match the build |
-| `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached. Duplicate filenames across directories or artifacts stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
+| `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached. Duplicate filenames across directories or artifacts, `#` in a path or control characters in a filename stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
 | `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`. |
 | `app-name` | empty | Ignored. It is accepted so that a call written for `release-workflows` runs. |
 
@@ -213,7 +218,7 @@ Grant the `release` job `actions: read` and `contents: write`. Keep `cliff.toml`
 for git-cliff. The GitHub release includes the notes for the tag and any assets you supply. Its title is
 the version without the `v`.
 
-| Release-only input | Default | Meaning |
+| Release input | Default | Meaning |
 | --- | --- | --- |
 | `nightly-workflow` | `nightly.yml` | Filename of your nightly workflow. An empty string skips the lookup, not the configured tests. |
 | `dry-run` | `false` | Set to `true` to skip the tag and default branch checks, apply the test gate and write `--unreleased` notes without creating a release. |
@@ -224,7 +229,7 @@ the version without the `v`.
 A successful nightly on the tagged commit lets you skip the suite. Without one, even if the nightly workflow
 is missing (HTTP 404), `release.yml` runs the tasks you configured through the [shared test inputs](#shared-test-inputs).
 Other lookup errors and a failed test on any API level block publication. To ship binaries, sign and upload
-them in a build job, add it to `release.needs` and pass its artifact name as in the next example.
+them in a build job, add it to `release.needs` and pass the artifact name as `assets-artifact`.
 
 ```yaml
 name: Release
@@ -408,7 +413,7 @@ to `publish-prerelease.yml` or `release.yml`.
 
 | Failure | Message |
 | --- | --- |
-| A secret is missing or blank, or the job names no environment | The action: `Missing Android signing secrets:` and each missing name |
+| A required signing secret is missing or blank | The action: `Missing Android signing secrets:` and each missing name |
 | `ANDROID_KEYSTORE_BASE64` is not base64 or decodes to nothing | The action: `Failed to decode ANDROID_KEYSTORE_BASE64` |
 
 For failures during the Gradle build, see [the plugin's signing cases](plugins.md#signing-the-release-build).
@@ -427,9 +432,9 @@ A caller of `dev-marzahn/release-workflows` changes only its `uses:` lines, to
 | `assets-artifact` | `assets-artifact` | None |
 | `extra-notes` | `extra-notes` | None |
 
-`prerelease-version.yml` takes no inputs in either repository, and both output `version`. Two things differ for
-the reader, not the caller: the prerelease title, `Example canary 102.11.0+5 (abc1234)` there and `Canary 102.11.0+5`
-here, and the stable tag the version counts from, which here may be a bare `X.Y.Z` as well as `vX.Y.Z`.
+`prerelease-version.yml` takes no inputs in either repository, and both output `version`. See
+[Prerelease version and publication](#prerelease-version-and-publication) for the title format and how to read
+the version with or without a stable tag.
 
 ## Testing a change
 
@@ -459,8 +464,8 @@ It builds the fixture app in `.github/android-signing/fixture` unsigned, then si
 throwaway keystore and checks the APK's certificate with `apksigner`. It names no environment and reads no secret.
 
 `canary-self-test.yml` publishes a real canary of this repository through the workflows on a pull request's
-branch. It runs only when the pull request gets the `canary-self-test` label. It needs a stable tag reachable from
-the branch. Afterwards, delete the `canary` release and tag:
+branch. It runs only when the pull request gets the `canary-self-test` label. Afterwards, delete the `canary`
+release and tag:
 
 ```sh
 gh release delete canary --repo dev-marzahn/conventions --cleanup-tag --yes
