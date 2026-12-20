@@ -175,7 +175,7 @@ jobs:
         env:
           CLIFF_RANGE: ${{ inputs.dry-run && '--unreleased' || '--current' }}
         run: |
-          npx --yes git-cliff@2.14.2 "$CLIFF_RANGE" --strip header >"$NOTES_FILE"
+          "$SCRIPTS/git-cliff.sh" "$CLIFF_RANGE" --strip header >"$NOTES_FILE"
           cat "$NOTES_FILE" >>"$GITHUB_STEP_SUMMARY"
       - name: Publish the GitHub release
         if: ${{ !inputs.dry-run }}
