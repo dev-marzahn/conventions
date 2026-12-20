@@ -14,10 +14,10 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 
 | Task | Runs | In CI |
 | --- | --- | --- |
-| `fastCheck` | Compiles every target, runs detekt with type resolution and the unit tests not [marked heavy](#test-tiers) | [`gradle-check.yml`](workflows.md#check) |
-| `check` | Every detekt task with type resolution and every unit test, heavy ones included | |
-| `heavyTest` | The unit tests marked heavy | The caller's nightly job ([canary and nightly](workflows.md#canary-and-nightly)) |
-| `lint` | Android Lint | The caller's nightly job and [`release.yml`](workflows.md#release) |
+| `fastCheck` | Compiles every target, runs typed detekt, the [copy-paste check](#copy-paste-check) and unit tests not [marked heavy](#test-tiers) | [`gradle-check.yml`](workflows.md#check) |
+| `check` | Typed detekt, the [copy-paste check](#copy-paste-check) and every unit test, heavy ones included | |
+| `heavyTest` | The unit tests marked heavy | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
+| `lint` | Android Lint | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
 
 ## Detekt
 
@@ -25,7 +25,7 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 parallel analysis and one shared config from the plugins artifact. By default, detekt fails the build on
 error-level findings. The shared config:
 
-- treats configuration validation warnings as errors;
+- treats warnings from detekt's configuration validation as errors (`config.warningsAsErrors`);
 - lets `@Composable` functions have PascalCase names;
 - turns on the `conventions` rule set, with `NewApi` on only where the [API-level rule](#the-api-level-rule) gets
   its inputs.
@@ -105,6 +105,29 @@ detekt task: `detektDebug` and `detektRelease` in an app, `detektMainAndroid` in
 It also puts that `android.jar` on the classpath of the variant's detekt tasks, its test tasks included. A module
 sets neither input itself. In tests and outside Android, `NewApi` stays off.
 
+## Copy-paste check
+
+`conventions.detekt` adds `cpdCheck` to `check` and `fastCheck`. It flags repeated blocks of at least 17 Kotlin
+tokens within a module. It compares `.kt` files across the module's main source sets, including shared and
+platform code in KMP and the static Kotlin and Java source directories of Android app variants. It skips imports,
+test and test fixture source sets, and generated files under the module's build directory.
+
+**On adoption**, existing duplicates fail both checks. To accept those copies, run this from the consumer's root:
+
+```sh
+./gradlew cpdBaseline
+```
+
+Commit each module's `config/cpd/baseline.txt` with the version bump so CI uses the same baseline. This file is
+separate from the [detekt baseline](#existing-findings). Running `cpdBaseline` again replaces it with all current
+matches.
+
+For each match outside the baseline, `cpdCheck` lists all copies by file and starting line. The baseline key
+includes the sorted relative file paths but not the line numbers. Adding a copy fails the check, and renaming a
+file can break a match even if the tokens stay the same.
+
+For all matches, run `cpdReport` and open the module's `build/reports/cpd/duplicates.txt`.
+
 ## Test tiers
 
 In Kotlin JVM modules, Kotlin Multiplatform modules with one JVM target and Android apps,
@@ -117,12 +140,12 @@ tiers:
 | --- | --- | --- |
 | JVM | `test` | `classes` |
 | Android app | `testDebugUnitTest` | `compileDebugKotlin` |
-| KMP library | `jvmTest` | the main compilation of every target |
+| KMP library | `<JVM target name>Test` (`jvmTest` by default) | the main compilation of each platform target |
 
 - `fastTest` runs the tests not marked heavy.
 - `heavyTest` runs the tests marked heavy.
-- `fastCheck` runs the compile tasks and `fastTest`, in no fixed order, and with `conventions.detekt` the typed
-  detekt tasks.
+- `fastCheck` runs the compile tasks and `fastTest` in no fixed order. The [task table](#quality-plugins) includes
+  the checks from `conventions.detekt`.
 
 The plain unit-test task still runs every test, and `check` runs it. If you enable Android host tests in a KMP
 library, they stay out of the tiers. A KMP library needs exactly one JVM target: with none it gets no tiers,
