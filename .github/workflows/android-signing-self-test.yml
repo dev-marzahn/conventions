@@ -1,0 +1,100 @@
+name: Android signing self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  self-test:
+    if: github.event.label.name == 'android-signing-self-test'
+    concurrency:
+      group: android-signing-self-test-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: zulu
+          java-version: 21
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platforms;android-37.0 build-tools;37.0.0
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+      - name: Publish conventions to Maven local
+        run: ./gradlew publishToMavenLocal
+      - name: Build unsigned release APK without signing variables
+        run: |
+          ./gradlew -p .github/android-signing/fixture assembleRelease
+          apk=.github/android-signing/fixture/build/outputs/apk/release/signing-fixture-release-unsigned.apk
+          test -f "$apk"
+          if "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"; then
+            printf 'Expected unsigned APK to fail apksigner verify: %s\n' "$apk" >&2
+            exit 1
+          fi
+          ./gradlew -p .github/android-signing/fixture clean
+      - name: Generate throwaway keystore
+        id: keystore
+        run: |
+          keystore="$RUNNER_TEMP/generated.keystore"
+          store_pass='self-test-store-pass'
+          key_alias='self-test-key'
+          key_pass='self-test-key-pass'
+          keytool -genkeypair \
+            -storetype JKS \
+            -keystore "$keystore" \
+            -storepass "$store_pass" \
+            -keypass "$key_pass" \
+            -alias "$key_alias" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 1 \
+            -dname 'CN=Conventions Self-Test' \
+            -noprompt
+          encoded=$(base64 <"$keystore" | tr -d '\n')
+          cert_sha256=$(keytool -list -v -keystore "$keystore" -storepass "$store_pass" -alias "$key_alias" |
+            awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')
+          if [[ ! $cert_sha256 =~ ^[0-9a-f]{64}$ ]]; then
+            printf 'Expected 64-hex SHA-256 certificate digest from keytool, got: %s\n' "$cert_sha256" >&2
+            exit 1
+          fi
+          printf '::add-mask::%s\n' "$encoded"
+          {
+            printf 'keystore-base64=%s\n' "$encoded"
+            printf 'keystore-password=%s\n' "$store_pass"
+            printf 'key-alias=%s\n' "$key_alias"
+            printf 'key-password=%s\n' "$key_pass"
+            printf 'cert-sha256=%s\n' "$cert_sha256"
+          } >>"$GITHUB_OUTPUT"
+      - name: Prepare Android signing
+        uses: ./.github/android-signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ steps.keystore.outputs.keystore-base64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.keystore-password }}
+          ANDROID_KEY_ALIAS: ${{ steps.keystore.outputs.key-alias }}
+          ANDROID_KEY_PASSWORD: ${{ steps.keystore.outputs.key-password }}
+      - name: Build and verify signed release APK
+        env:
+          EXPECTED_SHA256: ${{ steps.keystore.outputs.cert-sha256 }}
+        run: |
+          if [[ ! $EXPECTED_SHA256 =~ ^[0-9a-f]{64}$ ]]; then
+            printf 'Expected 64-hex EXPECTED_SHA256, got: %s\n' "$EXPECTED_SHA256" >&2
+            exit 1
+          fi
+          ./gradlew -p .github/android-signing/fixture assembleRelease
+          apk=.github/android-signing/fixture/build/outputs/apk/release/signing-fixture-release.apk
+          test -f "$apk"
+          certs=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk")
+          printf '%s\n' "$certs"
+          actual_sha256=$(awk '/certificate SHA-256 digest: / {print tolower($NF); exit}' <<<"$certs")
+          if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
+            printf 'APK certificate SHA-256 digest mismatch: expected %s, got %s\n' "$EXPECTED_SHA256" "$actual_sha256" >&2
+            exit 1
+          fi
