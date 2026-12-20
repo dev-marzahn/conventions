@@ -17,6 +17,7 @@ class ConventionsRuleSetProvider : RuleSetProvider {
             ::RunBlockingOutsideMain,
             ::StateWrittenDuringLayout,
             ::FreshRememberKey,
+            ::MigrationCallsLiveCode,
         ),
     )
 }

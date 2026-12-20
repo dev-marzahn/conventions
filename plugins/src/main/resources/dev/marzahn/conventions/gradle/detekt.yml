@@ -43,3 +43,5 @@ conventions:
     active: true
   FreshRememberKey:
     active: true
+  MigrationCallsLiveCode:
+    active: true
