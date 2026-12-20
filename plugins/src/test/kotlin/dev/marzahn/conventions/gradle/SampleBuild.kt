@@ -56,9 +56,11 @@ class SampleBuild(
         )
     }
 
-    fun run(vararg tasks: String): BuildResult = runner(*tasks).build()
+    fun run(vararg tasks: String, environment: Map<String, String?> = emptyMap()): BuildResult =
+        runner(tasks, environment).build()
 
-    fun runAndFail(vararg tasks: String): BuildResult = runner(*tasks).buildAndFail()
+    fun runAndFail(vararg tasks: String, environment: Map<String, String?> = emptyMap()): BuildResult =
+        runner(tasks, environment).buildAndFail()
 
     fun testsRunBy(testTask: String): Set<String> =
         dir.resolve("build/test-results/$testTask").walk()
@@ -66,11 +68,24 @@ class SampleBuild(
             .flatMap { TEST_CASE.findAll(it.readText()).map { match -> match.groupValues[1] } }
             .toSet()
 
-    private fun runner(vararg tasks: String): GradleRunner =
+    private fun runner(tasks: Array<out String>, environment: Map<String, String?>): GradleRunner =
         GradleRunner.create()
             .withProjectDir(dir)
+            .apply {
+                if (environment.isNotEmpty()) {
+                    withEnvironment(mergedEnvironment(environment))
+                }
+            }
             .withArguments(*tasks, "--stacktrace", "--configuration-cache")
             .forwardOutput()
+
+    private fun mergedEnvironment(overrides: Map<String, String?>): Map<String, String> =
+        buildMap {
+            putAll(System.getenv())
+            overrides.forEach { (key, value) ->
+                if (value == null) remove(key) else put(key, value)
+            }
+        }
 
     fun classFileJavaVersions(className: String): Set<Int> {
         val classFiles = dir.resolve("build").walk().filter { it.name == "$className.class" }.toList()
