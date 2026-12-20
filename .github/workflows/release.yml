@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       heavy-test-task:
-        description: The Gradle task that runs the heavy tests when no nightly passed on the tagged commit
+        description: The Gradle task that runs the heavy tests when no nightly passed on the tagged commit; empty with an empty lint-task skips the tests job
         type: string
         default: heavyTest
       lint-task:
@@ -20,7 +20,7 @@ on:
         type: string
         default: ''
       nightly-workflow:
-        description: The file name of the caller's nightly workflow, whose green run on the tagged commit spares the tests
+        description: The file name of the caller's nightly workflow, whose green run on the tagged commit spares the tests; empty looks up no nightly
         type: string
         default: nightly.yml
       java-version:
@@ -57,12 +57,15 @@ jobs:
       TAG: ${{ github.ref_name }}
       REF_TYPE: ${{ github.ref_type }}
       DELETED: ${{ github.event.deleted }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - name: Check the tag
         if: ${{ !inputs.dry-run }}
         run: |
           [[ $GITHUB_EVENT_NAME == push && $DELETED == false && $REF_TYPE == tag && $TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
             { echo "::error::A release runs on an X.Y.Z or vX.Y.Z tag push, not the $REF_TYPE $TAG"; exit 1; }
+          [ -n "$DEFAULT_BRANCH" ] ||
+            { echo "::error::Could not determine the repository default branch for tag $TAG"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository }}
@@ -76,12 +79,14 @@ jobs:
         uses: ./.release-gating/.github/release-gating/gate
         with:
           nightly-workflow: ${{ inputs.nightly-workflow }}
+          lookup-nightly: ${{ inputs.nightly-workflow != '' }}
+          require-default-branch: ${{ !inputs.dry-run }}
           on-lookup-error: fail
 
   tests:
     name: Run the heavy tests and Android Lint
     needs: gate
-    if: needs.gate.outputs.run-tests == 'true'
+    if: needs.gate.outputs.run-tests == 'true' && (inputs.heavy-test-task != '' || inputs.lint-task != '')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     permissions:
@@ -177,12 +182,19 @@ jobs:
         run: |
           "$SCRIPTS/git-cliff.sh" "$CLIFF_RANGE" --strip header >"$NOTES_FILE"
           cat "$NOTES_FILE" >>"$GITHUB_STEP_SUMMARY"
+      - name: Check the assets
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          "$SCRIPTS/check-assets.sh"
+          if [ "$DRY_RUN" = true ] && [ -s "$RUNNER_TEMP/assets.list" ]; then
+            tr '\0' '\n' <"$RUNNER_TEMP/assets.list"
+          fi
       - name: Publish the GitHub release
         if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          "$SCRIPTS/check-assets.sh"
           assets=()
           while IFS= read -r -d '' file; do assets+=("$file"); done <"$RUNNER_TEMP/assets.list"
           "$SCRIPTS/tag-unmoved.sh" "$TAG" "$GITHUB_SHA" 'the release checks'

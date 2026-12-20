@@ -23,6 +23,7 @@ print(body)' ".github/workflows/$1.yml" "$2" "$3"
 }
 
 prepare=$(step release publish 'Create the download directory')
+check_assets=$(step release publish 'Check the assets')
 publish=$(step release publish 'Publish the GitHub release')
 guard=$(step release gate 'Check the tag')
 for workflow in release publish-prerelease; do
@@ -79,9 +80,10 @@ rm find
 mkdir assets/apk-arm assets/apk-x86
 touch assets/apk-{arm,x86}/app.apk
 reject 'duplicate prerelease assets' "$notes"
-export GITHUB_ENV="$work/env" TAG=100.0.0 REF_TYPE=tag GITHUB_EVENT_NAME=push DELETED=false
+export GITHUB_ENV="$work/env" TAG=100.0.0 REF_TYPE=tag GITHUB_EVENT_NAME=push DELETED=false DEFAULT_BRANCH=main
 DELETED=true reject 'deleted tag' "$guard"
 GITHUB_EVENT_NAME=workflow_dispatch reject 'not a push' "$guard"
+DEFAULT_BRANCH='' reject 'missing default branch' "$guard"
 bash -e -c "$guard"
 mkdir -p .release/assets runner
 export RUNNER_TEMP="$work/runner" ASSETS_DIR="$work/.release/assets"
@@ -93,13 +95,15 @@ while IFS= read -r setting; do export "${setting?}"; done <"$GITHUB_ENV"
 rm gh
 ln -s "$SCRIPTS/test-workflows.sh" gh
 export work remote="$GITHUB_SHA"
-reject 'checkout file with empty download' "$publish"
+DRY_RUN=false reject 'checkout file with empty download' "$check_assets"
 cp -R assets/apk-* "$ASSETS_DIR/"
-reject 'duplicate release assets' "$publish"
+DRY_RUN=false reject 'duplicate release assets' "$check_assets"
 rm "$ASSETS_DIR/apk-arm/app.apk"
 ln -s "$SCRIPTS/test-workflows.sh" find
-reject 'partial scan' "$publish"
+DRY_RUN=false reject 'partial scan' "$check_assets"
 rm find
+DRY_RUN=true bash -e -c "$check_assets" | grep -qxF "$ASSETS_DIR/apk-x86/app.apk"
+DRY_RUN=false bash -e -c "$check_assets"
 remote=def5678 reject 'moved tag' "$publish"
 [ ! -e published ] || { cat published; failed=1; }
 bash -e -c "$publish"
