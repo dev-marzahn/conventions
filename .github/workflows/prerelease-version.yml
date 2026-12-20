@@ -4,7 +4,7 @@ on:
   workflow_call:
     outputs:
       version:
-        description: The prerelease version of the commit, <last stable>+<commits since>.<short sha>
+        description: The prerelease version of the commit, <last stable>+<commits since>.<short sha> (100.0.0+<commits>.<short sha> with no stable tag)
         value: ${{ jobs.version.outputs.version }}
 
 permissions: {}
