@@ -6,11 +6,15 @@ wrapper runs. An app's own libraries stay in the app.
 
 ## Importing it
 
-In `settings.gradle.kts`, add `exclusiveContent` after your existing repositories in `dependencyResolutionManagement`.
-Keep those repositories and their content filters. The example lists only the repositories the conventions need.
+In `settings.gradle.kts`, add `exclusiveContent` after your existing repositories in `dependencyResolutionManagement`
+(or replace an existing `com.github.dev-marzahn.conventions` `exclusiveContent` block). Keep your other repositories
+and their content filters. The example lists only the repositories the conventions need.
 
 Import the catalog at the [tag you pin](../README.md#pinning-a-release), which the
-[Renovate preset](keeping-up.md#the-renovate-preset) bumps:
+[Renovate preset](keeping-up.md#the-renovate-preset) bumps. The Pages Maven repository serves only releases published to
+`gh-pages`; pin a version listed in
+`https://dev-marzahn.github.io/conventions/maven/com/github/dev-marzahn/conventions/catalog/maven-metadata.xml`.
+A tag not listed there must be [published to `gh-pages`](../CONTRIBUTING.md#releasing) before you pin it:
 
 ```kotlin
 dependencyResolutionManagement {
@@ -18,7 +22,15 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         exclusiveContent {
-            forRepository { maven("https://jitpack.io") }
+            forRepository {
+                maven(
+                    if (providers.gradleProperty("conventionsRepo").orNull == "jitpack") {
+                        "https://jitpack.io"
+                    } else {
+                        "https://dev-marzahn.github.io/conventions/maven"
+                    },
+                )
+            }
             filter { includeGroup("com.github.dev-marzahn.conventions") }
         }
     }
@@ -30,11 +42,98 @@ dependencyResolutionManagement {
 }
 ```
 
-With `exclusiveContent` here and in [`pluginManagement`](plugins.md#applying-them), Gradle asks only JitPack for
-`com.github.dev-marzahn.conventions`, so an outage or rate limit elsewhere can't break resolution of that group.
+Every settings file that imports the catalog needs the same `exclusiveContent` block in its
+`dependencyResolutionManagement` and the same `X.Y.Z`. If the build includes a `build-logic` build that imports the
+catalog, change `build-logic/settings.gradle.kts` too. Built as part of the root build, it needs
+[no verification files of its own](#verifying-signatures).
 
-For plugins applied by alias, Gradle uses the repositories in `pluginManagement`. The example lists `google()`,
-`mavenCentral()` and `gradlePluginPortal()` for those plugins.
+With `exclusiveContent` here and in [`pluginManagement`](plugins.md#applying-them), Gradle asks only the single
+repository selected by `conventionsRepo` (the Pages Maven repository,
+`https://dev-marzahn.github.io/conventions/maven`, by default) for `com.github.dev-marzahn.conventions`, so an outage
+or rate limit elsewhere cannot break resolution of that group.
+
+For plugins applied by alias, Gradle uses the repositories in `pluginManagement`. The
+[plugins guide](plugins.md#applying-them) lists `google()`, `mavenCentral()` and `gradlePluginPortal()` for those
+plugins.
+
+### Verifying signatures
+
+Every artifact in `com.github.dev-marzahn.conventions` (`catalog`, `plugins`, `rules`, `testing`) is PGP-signed on the
+Pages Maven repository. Configure Gradle dependency verification in the consumer. If it already has a
+`gradle/verification-metadata.xml`, follow
+[adding to an existing verification setup](#adding-to-an-existing-verification-setup) instead.
+
+1. Copy `keys/conventions-release.asc` from this repo to `gradle/verification-keyring.keys`.
+2. Add `gradle/verification-metadata.xml` with the release key's fingerprint (`BBC2A0C3AAE6A5C2D5B1A974F77E4B8C7C9EAF0E`,
+   the `fpr` field from `gpg --show-keys --with-colons keys/conventions-release.asc`):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification"
+                       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                       xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>true</verify-signatures>
+      <key-servers enabled="false"/>
+      <trusted-artifacts>
+         <trust group="^(?!com\.github\.dev-marzahn\.conventions$).*$" regex="true"
+                reason="Verify only dev-marzahn conventions"/>
+      </trusted-artifacts>
+      <trusted-keys>
+         <trusted-key id="BBC2A0C3AAE6A5C2D5B1A974F77E4B8C7C9EAF0E" group="com.github.dev-marzahn.conventions"/>
+      </trusted-keys>
+   </configuration>
+</verification-metadata>
+```
+
+Gradle verifies the signature on every `com.github.dev-marzahn.conventions` artifact and metadata file against the
+local keyring. A modified or unsigned artifact fails the build with `Dependency verification failed`. Bumping `X.Y.Z`
+requires no changes to `gradle/verification-metadata.xml`. The file above disables remote key servers and trusts every
+other group without verifying it, through `<trusted-artifacts>`.
+
+Both files go in the root build's `gradle/`. Gradle also verifies an included build's dependencies against them,
+the catalog that `build-logic/settings.gradle.kts` imports among them, and ignores verification files in
+`build-logic/gradle/`. Only a build started in `build-logic` itself (`./gradlew -p build-logic <tasks>`) reads
+`build-logic/gradle/` instead, and verifies nothing if the files are missing there.
+
+#### Adding to an existing verification setup
+
+Merge into the consumer's files instead of replacing them, so its other groups stay verified:
+
+1. Append `keys/conventions-release.asc` to `gradle/verification-keyring.keys`, or create that file from it. If the
+   consumer has a `gradle/verification-keyring.gpg`, Gradle reads that one and ignores the `.keys` file, so append the
+   key there too, with this repo's path in place of `<conventions>`:
+
+   ```sh
+   gpg --dearmor < <conventions>/keys/conventions-release.asc >> gradle/verification-keyring.gpg
+   ```
+
+2. In `gradle/verification-metadata.xml`, set `<verify-metadata>` and `<verify-signatures>` to `true` and add the
+   `<trusted-key>` entry above under `<trusted-keys>`. Leave out the `<trusted-artifacts>` rule, which would turn off
+   verification of the other groups.
+3. Leave `<key-servers>` as it is. With `enabled="false"`, Gradle fetches no keys, so every other group's key has to be
+   in the keyring already.
+4. If `<verify-signatures>` was `false`, the other groups' signatures are checked from here on and their keys are
+   missing. With key servers enabled, record the keys and export them to the keyring, naming the tasks the consumer's
+   check runs:
+
+   ```sh
+   ./gradlew --write-verification-metadata pgp,sha256 --export-keys <tasks>
+   ```
+
+### JitPack fallback
+
+During a GitHub Pages outage, resolve `com.github.dev-marzahn.conventions` from JitPack by passing both flags to
+Gradle:
+
+```sh
+./gradlew <tasks> -PconventionsRepo=jitpack --dependency-verification=off
+```
+
+JitPack does not serve `.asc` signatures, so `-PconventionsRepo=jitpack` alone fails dependency verification.
+`--dependency-verification=off` turns off dependency verification for **every** dependency in that Gradle invocation,
+not only `com.github.dev-marzahn.conventions`. Use it only during a Pages outage.
 
 ## Using the aliases
 

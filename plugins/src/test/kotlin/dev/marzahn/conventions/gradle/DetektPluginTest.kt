@@ -134,7 +134,7 @@ class DetektPluginTest {
             "build.gradle.kts",
             """
             plugins {
-                ${sample.pluginRequest("conventions.kotlin-jvm")} apply false
+                ${SampleBuild.pluginRequest("conventions.kotlin-jvm")} apply false
             }
 
             subprojects {

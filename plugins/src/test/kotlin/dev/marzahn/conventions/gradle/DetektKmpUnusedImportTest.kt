@@ -194,7 +194,7 @@ class DetektKmpUnusedImportTest {
             "build.gradle.kts",
             """
             plugins {
-                ${sample.pluginRequest("conventions.kmp-library")} apply false
+                ${SampleBuild.pluginRequest("conventions.kmp-library")} apply false
             }
             """,
         )
