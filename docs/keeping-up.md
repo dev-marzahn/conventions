@@ -35,7 +35,7 @@ ignore:
   - dependency-name: "dev-marzahn/conventions/.github/workflows/*"
 ```
 
-Write the whole coordinate in one quoted string. The preset disables Renovate's Gradle manager for this group and uses a regex that cannot match a coordinate split across `module` and `version.ref`. For each match, Renovate looks up releases in this repo's tags.
+Write the whole coordinate in one quoted string. The preset disables Renovate's Gradle manager for this group and uses a regex that cannot match a coordinate split across `module` and `version.ref`. For each match, Renovate looks up releases in this repo's tags. Because [signature verification](catalog.md#verifying-signatures) trusts the release signing key rather than per-version checksums, bump pull requests need no edits to `gradle/verification-metadata.xml`.
 
 The catalog publishes the version in [gradle-version.txt](../gradle-version.txt). Renovate's wrapper manager gets its one candidate from the same file at the latest stable tag through jsDelivr's `@latest` alias. A change on `main` alone cannot raise the wrapper version. The alias is cached, so a new tag may take time to reach Renovate.
 

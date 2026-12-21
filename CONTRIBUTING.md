@@ -127,40 +127,64 @@ the tag is the bare version, with no `v`.
 2. Tag `main`: `git tag X.Y.Z && git push origin X.Y.Z`.
 
 The tag push runs the `Release this repo` workflow
-(`.github/workflows/release-this-repo.yml`). It:
+(`.github/workflows/release-this-repo.yml`). It runs three jobs:
 
-1. Asks JitPack to build the tag and waits up to 30 minutes for the build.
-   JitPack runs `jitpack.yml`, `./gradlew publishToMavenLocal
-   -Pversion=$VERSION`, with no secrets.
-2. Checks that JitPack built the tag's commit and that the `catalog`,
-   `plugins`, `rules` and `testing` artifacts resolve at the tag.
-3. Checks that the tag still points at that commit, so it was not moved
-   during the wait, then creates the GitHub release for the tag, titled `X.Y.Z`. Its notes are the git-cliff
-   notes (`cliff.toml`) since the previous stable tag, then a JitPack
-   section: the commit built, links to the JitPack page and build log, and
-   the coordinates that resolve.
+1. `release` (`.github/release-this-repo/release.sh`): asks JitPack to build
+   the tag and waits up to 30 minutes (`jitpack.yml` runs `./gradlew
+   publishToMavenLocal -Pversion=$VERSION` with no secrets), checks that
+   JitPack built the tag's commit and that `catalog`, `plugins`, `rules` and
+   `testing` resolve at the tag, verifies the tag still points at that commit,
+   and creates the GitHub release titled `X.Y.Z` if it does not already exist.
+   Its notes are the git-cliff notes (`cliff.toml`) since the previous stable
+   tag, then a JitPack section (commit built, JitPack page and build log links,
+   and resolved coordinates).
+2. `publish-pages` (`.github/release-this-repo/publish-pages.sh`): checks that
+   the GitHub release exists, checks out the tag, builds and PGP-signs
+   (`catalog`, `plugins`, `rules`, `testing`, excluding plugin marker
+   publications) with `.github/release-this-repo/publish-pages.init.gradle.kts`,
+   writes `.nojekyll` if absent, and pushes the signed artifacts (`.pom`,
+   `.module`, `.toml`/`.jar`, and `.asc`) to `maven/` on `gh-pages` without
+   `--force`. This step reads two repository secrets, `PGP_SIGNING_KEY`
+   (armored private key) and `PGP_SIGNING_PASSWORD`, scoped only to this step.
+   The matching armored public key lives at `keys/conventions-release.asc`
+   ([verifying signatures](docs/catalog.md#verifying-signatures)).
+   Versions on `gh-pages` are write-once: the script fails if any module's
+   directory for `X.Y.Z` already exists, and refuses any commit that modifies
+   or deletes existing files outside `maven-metadata.xml` and its checksums.
+3. `request-pages-build` (`.github/release-this-repo/request-pages-build.sh`):
+   requests a GitHub Pages build (`POST /pages/builds`) when Pages is enabled
+   for the repo (or logs a warning if Pages is not enabled). Because it is a
+   separate job, a Pages API failure after `gh-pages` is pushed can be retried
+   with **Re-run failed jobs** without hitting the write-once check.
 
-A failed or unfinished JitPack build fails the run with a link to the
-build log, and no release is created. Each run's summary shows the title
-and notes it published. To see a release:
+A failed or unfinished JitPack build fails the `release` job with a link to the
+build log, creating no GitHub release and leaving `gh-pages` untouched. The
+`release` and `publish-pages` jobs append their summaries to the run summary.
+To see a release:
 
 | What | Where |
 | --- | --- |
 | The run | The `Release this repo` workflow on the repo's Actions tab |
 | The GitHub release | `https://github.com/dev-marzahn/conventions/releases/tag/X.Y.Z` |
+| The Pages Maven repository | `https://dev-marzahn.github.io/conventions/maven` |
 | The JitPack build | `https://jitpack.io/#dev-marzahn/conventions/X.Y.Z` |
 | The JitPack build log | `https://jitpack.io/com/github/dev-marzahn/conventions/X.Y.Z/build.log` |
 
-To release a tag that is already pushed but has no GitHub release, such as
-one whose run failed, dispatch the workflow with its `tag` input:
+To publish an already-pushed tag (for example, after a failed run or to publish
+an existing GitHub release to `gh-pages`), dispatch the workflow with its `tag`
+input:
 
 ```sh
 gh workflow run release-this-repo.yml --repo dev-marzahn/conventions -f tag=X.Y.Z
 ```
 
-To see the title and notes without releasing anything, run the dry run
-from a checkout that has the tag. It needs `curl`, `jq` and `npx`, and
-waits for JitPack like the workflow:
+If the GitHub release already exists, `release` skips creating another and
+`publish-pages` publishes the signed artifacts to `gh-pages`. If `X.Y.Z` is
+already on `gh-pages`, `publish-pages` fails without rewriting it.
+
+To see the GitHub release title and notes without creating a release or pushing
+`gh-pages`, run the dry run from a checkout that has the tag. It needs `curl`,
+`jq` and `npx`, and waits for JitPack like the workflow:
 
 ```sh
 .github/release-this-repo/release.sh dev-marzahn/conventions X.Y.Z

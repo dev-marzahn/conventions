@@ -32,6 +32,10 @@ A consumer names one release tag, `X.Y.Z`, everywhere it uses this repo:
 
 A build that applies `conventions.detekt` pins no rules artifact ([detekt](docs/quality.md#detekt)); one without it
 pins the rules as in [turning the rules on](docs/rules.md#turning-the-rules-on).
+The Maven artifacts (`catalog`, `plugins`, `rules`, `testing`) resolve from this repo's GitHub Pages Maven repository
+(`https://dev-marzahn.github.io/conventions/maven`), PGP-signed and verified against the release key
+([verifying signatures](docs/catalog.md#verifying-signatures)); JitPack is an explicit opt-in for a Pages outage
+([JitPack fallback](docs/catalog.md#jitpack-fallback)).
 The [Renovate preset](docs/keeping-up.md#the-renovate-preset) needs the Renovate GitHub app and takes no pin.
 
 To try a change before it is tagged, see [CONTRIBUTING.md](CONTRIBUTING.md#building-and-checking), which also covers
