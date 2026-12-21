@@ -121,18 +121,52 @@ one tag, and consumers pin them all to it. Versions are epoch semver,
 `{EPOCH * 100 + MAJOR}.MINOR.PATCH`, so the first release is `100.0.0` and
 the tag is the bare version, with no `v`.
 
-The Pages Maven repository is served only with GitHub Pages on, a one-time repo
-setting: [turn it on](#turning-github-pages-on) before you tag or dispatch.
+Run the commands from the root of a checkout, with `gh` logged in to an account
+that can push to the repo.
 
-1. Pick the version. Renaming or removing a plugin id, config key, catalog
+1. List the commits since the latest release:
+
+   ```sh
+   git fetch --tags origin main
+   git log "$(gh release view --repo dev-marzahn/conventions --json tagName --jq .tagName)..origin/main"
+   ```
+
+2. Pick the version. Renaming or removing a plugin id, config key, catalog
    alias or workflow input is a major release: `100.4.2` becomes `101.0.0`.
    A new epoch starts at the next hundred, `200.0.0`.
-2. Tag `main`: `git tag X.Y.Z && git push origin X.Y.Z`.
+3. Check that [GitHub Pages is on](#github-pages).
+4. Tag `main`. The tag push starts the release:
 
-The tag push runs the `Release this repo` workflow
-(`.github/workflows/release-this-repo.yml`). It runs three jobs:
+   ```sh
+   git tag X.Y.Z origin/main && git push origin X.Y.Z
+   ```
 
-1. `release` (`.github/release-this-repo/release.sh`): asks JitPack to build
+5. Find the run's id, then wait for it. The second command exits non-zero if
+   the run fails:
+
+   ```sh
+   gh run list --repo dev-marzahn/conventions --workflow release-this-repo.yml --limit 5
+   gh run watch RUN_ID --repo dev-marzahn/conventions --exit-status
+   ```
+
+6. Check that Pages serves the release. The build that the run requests can
+   finish after the run does; until then this fails with a 404:
+
+   ```sh
+   curl --fail --head https://dev-marzahn.github.io/conventions/maven/com/github/dev-marzahn/conventions/catalog/X.Y.Z/catalog-X.Y.Z.pom
+   ```
+
+If the run fails, [read its log and re-run it](#when-a-release-fails).
+
+### What the release runs
+
+The `Release this repo` workflow (`.github/workflows/release-this-repo.yml`)
+runs these jobs in order, each only if the one before it succeeded:
+
+1. `require-pages` (`.github/release-this-repo/require-pages.sh`): fails the
+   run, before anything is published, unless
+   [GitHub Pages](#github-pages) deploys from the branch `gh-pages`, folder `/`.
+2. `release` (`.github/release-this-repo/release.sh`): asks JitPack to build
    the tag and waits up to 30 minutes (`jitpack.yml` runs `./gradlew
    publishToMavenLocal -Pversion=$VERSION` with no secrets), checks that
    JitPack built the tag's commit and that `catalog`, `plugins`, `rules` and
@@ -141,7 +175,7 @@ The tag push runs the `Release this repo` workflow
    Its notes are the git-cliff notes (`cliff.toml`) since the previous stable
    tag, then a JitPack section (commit built, JitPack page and build log links,
    and resolved coordinates).
-2. `publish-pages` (`.github/release-this-repo/publish-pages.sh`): checks that
+3. `publish-pages` (`.github/release-this-repo/publish-pages.sh`): checks that
    the GitHub release exists, checks out the tag, builds and PGP-signs
    (`catalog`, `plugins`, `rules`, `testing`, excluding plugin marker
    publications) with `.github/release-this-repo/publish-pages.init.gradle.kts`,
@@ -154,11 +188,10 @@ The tag push runs the `Release this repo` workflow
    Versions on `gh-pages` are write-once: the script fails if any module's
    directory for `X.Y.Z` already exists, and refuses any commit that modifies
    or deletes existing files outside `maven-metadata.xml` and its checksums.
-3. `request-pages-build` (`.github/release-this-repo/request-pages-build.sh`):
-   requests a GitHub Pages build (`POST /pages/builds`), which needs
-   [Pages turned on](#turning-github-pages-on). Because it is a separate job, a
-   Pages API failure after `gh-pages` is pushed can be retried with **Re-run
-   failed jobs** without hitting the write-once check.
+4. `request-pages-build` (`.github/release-this-repo/request-pages-build.sh`):
+   checks Pages again and requests a build (`POST /pages/builds`). Because it
+   is a separate job, you can [re-run it](#when-a-release-fails) after
+   `gh-pages` is pushed without hitting the write-once check.
 
 A failed or unfinished JitPack build fails the `release` job with a link to the
 build log, creating no GitHub release and leaving `gh-pages` untouched. The
@@ -167,15 +200,14 @@ To see a release:
 
 | What | Where |
 | --- | --- |
-| The run | The `Release this repo` workflow on the repo's Actions tab |
+| The run | `gh run view RUN_ID --repo dev-marzahn/conventions` |
 | The GitHub release | `https://github.com/dev-marzahn/conventions/releases/tag/X.Y.Z` |
 | The Pages Maven repository | `https://dev-marzahn.github.io/conventions/maven` |
 | The JitPack build | `https://jitpack.io/#dev-marzahn/conventions/X.Y.Z` |
 | The JitPack build log | `https://jitpack.io/com/github/dev-marzahn/conventions/X.Y.Z/build.log` |
 
-To publish an already-pushed tag (for example, after a failed run or to publish
-an existing GitHub release to `gh-pages`), dispatch the workflow with its `tag`
-input:
+To publish an already-pushed tag, for example an existing GitHub release that is
+not on `gh-pages`, dispatch the workflow with its `tag` input:
 
 ```sh
 gh workflow run release-this-repo.yml --repo dev-marzahn/conventions -f tag=X.Y.Z
@@ -193,37 +225,39 @@ To see the GitHub release title and notes without creating a release or pushing
 .github/release-this-repo/release.sh dev-marzahn/conventions X.Y.Z
 ```
 
-### Turning GitHub Pages on
+### GitHub Pages
 
-Pages must deploy from the branch `gh-pages`, folder `/ (root)`: the release
-writes the repository to `maven/` there, which Pages serves at
-`https://dev-marzahn.github.io/conventions/maven`. You need admin or maintainer
-rights on the repo.
+The release writes the Maven repository to `maven/` on `gh-pages`, so Pages must
+deploy from that branch, folder `/`. This prints `legacy gh-pages /` when it
+does, and fails with `HTTP 404` when Pages is off:
 
-1. GitHub accepts only a branch that exists. If
-   `git ls-remote --heads origin gh-pages` prints nothing, create the branch
-   with only a `.nojekyll` file. This leaves your checkout as it is:
+```sh
+gh api repos/dev-marzahn/conventions/pages --jq '.build_type + " " + .source.branch + " " + .source.path'
+```
 
-   ```sh
-   tree=$(printf '100644 blob %s\t.nojekyll\n' "$(git hash-object -w --stdin </dev/null)" | git mktree)
-   git push origin "$(git commit-tree "$tree" -m 'Create gh-pages'):refs/heads/gh-pages"
-   ```
+On any other answer, turn Pages on:
 
-2. On GitHub, open **Settings**, then **Pages**. Under **Build and
-   deployment**, set **Source** to **Deploy from a branch**, choose `gh-pages`
-   and `/ (root)`, and click **Save**. Or run:
+```sh
+.github/release-this-repo/enable-pages.sh dev-marzahn/conventions
+```
 
-   ```sh
-   gh api -X POST repos/dev-marzahn/conventions/pages -f 'source[branch]=gh-pages' -f 'source[path]=/'
-   ```
+The script creates `gh-pages` if it is missing and points Pages at it. You can
+run it again safely. It needs `gh` logged in to an account with admin or
+maintainer rights on the repo.
 
-3. Check the source. This prints `gh-pages /`:
+### When a release fails
 
-   ```sh
-   gh api repos/dev-marzahn/conventions/pages --jq '.source.branch + " " + .source.path'
-   ```
+Read the log of the failed jobs:
 
-With Pages off, a release run still succeeds and pushes `gh-pages`, but nothing
-is served. Its `Request Pages build X.Y.Z` job shows the warning `GitHub Pages is
-not enabled for dev-marzahn/conventions; pushed gh-pages without requesting a
-Pages build`. Turn Pages on, then re-run that job.
+```sh
+gh run view RUN_ID --repo dev-marzahn/conventions --log-failed
+```
+
+If `require-pages` or `request-pages-build` failed with `GitHub Pages is off for
+dev-marzahn/conventions` or `does not deploy from the branch gh-pages, folder /`,
+run [`enable-pages.sh`](#github-pages) first. Then re-run the failed jobs and the
+jobs that depend on them, on the same tag:
+
+```sh
+gh run rerun RUN_ID --repo dev-marzahn/conventions --failed
+```
