@@ -2,28 +2,60 @@
 set -euo pipefail
 
 if [[ ${0##*/} == gh ]]; then
+  http_error() { echo "gh: $1" >&2; exit 1; }
+  field() { printf '%s\n' "${fields[@]}" | sed -n "s/^$1=//p"; }
+  expect_fields() { [ "${fields[*]}" = "$*" ] || { echo "gh stub: $method $endpoint got ${fields[*]}" >&2; exit 2; }; }
+  answer() { jq -r "$filter"; }
   case $1 in
     api)
       shift
-      if [ "${1-}" = -X ] && [ "${2-}" = POST ] && [ "${3-}" = "repos/o/r/pages/builds" ]; then
-        case ${pages_build_mode:-ok} in
-          ok) printf '%s\n' "$3" >>"$work/pages-builds"; exit 0 ;;
-          500) echo 'gh: Internal Server Error (HTTP 500)' >&2; exit 1 ;;
-          *) exit 2 ;;
+      method=GET filter=. fields=()
+      while [ $# -gt 0 ]; do
+        case $1 in
+          -X) method=$2; shift 2 ;;
+          -f) fields+=("$2"); shift 2 ;;
+          --jq) filter=$2; shift 2 ;;
+          *) endpoint=$1; shift ;;
         esac
-      fi
-      case ${1-} in
-        repos/o/r/pages)
-          case ${pages_api_mode:-ok} in
-            ok) exit 0 ;;
-            404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
-            500) echo 'gh: Internal Server Error (HTTP 500)' >&2; exit 1 ;;
-            *) exit 2 ;;
-          esac
+      done
+      case "$method $endpoint" in
+        'GET repos/o/r/pages')
+          [ "${pages_api_mode:-ok}" = ok ] || http_error 'Internal Server Error (HTTP 500)'
+          [ -e "$work/pages.json" ] || http_error 'Not Found (HTTP 404)'
+          answer <"$work/pages.json"
           ;;
-        repos/o/r/commits/refs/tags/*) printf '%s\n' "$remote_commit" ;;
+        'POST repos/o/r/pages' | 'PUT repos/o/r/pages')
+          expect_fields 'build_type=legacy' 'source[branch]=gh-pages' 'source[path]=/'
+          git -C "$work/origin.git" rev-parse --verify --quiet refs/heads/gh-pages >/dev/null || http_error 'Validation Failed (HTTP 422)'
+          if [ -e "$work/pages.json" ]; then expected_method=PUT; else expected_method=POST; fi
+          [ "$method" = "$expected_method" ] || http_error 'Conflict (HTTP 409)'
+          [ "${pages_change_mode:-ok}" != refused ] || http_error 'Internal Server Error (HTTP 500)'
+          echo '{"build_type":"legacy","source":{"branch":"gh-pages","path":"/"}}' >"$work/pages.json"
+          [ "${pages_change_mode:-ok}" != applied-with-empty-error ] || { echo 'unexpected end of JSON input' >&2; exit 1; }
+          ;;
+        'POST repos/o/r/pages/builds')
+          [ "${pages_build_mode:-ok}" = ok ] || http_error 'Internal Server Error (HTTP 500)'
+          ;;
+        'GET repos/o/r/git/matching-refs/heads/gh-pages')
+          git -C "$work/origin.git" for-each-ref --format='{"ref":"%(refname)"}' 'refs/heads/gh-pages*' | jq -s . | answer
+          ;;
+        'POST repos/o/r/git/trees')
+          expect_fields 'tree[][path]=.nojekyll' 'tree[][mode]=100644' 'tree[][type]=blob' 'tree[][content]='
+          blob=$(git -C "$work/origin.git" hash-object -w --stdin </dev/null)
+          tree=$(printf '100644 blob %s\t.nojekyll\n' "$blob" | git -C "$work/origin.git" mktree)
+          printf '{"sha":"%s"}' "$tree" | answer
+          ;;
+        'POST repos/o/r/git/commits')
+          commit=$(git -C "$work/origin.git" -c user.name=test -c user.email=test@example.com commit-tree "$(field tree)" -m "$(field message)")
+          printf '{"sha":"%s"}' "$commit" | answer
+          ;;
+        'POST repos/o/r/git/refs')
+          git -C "$work/origin.git" update-ref "$(field ref)" "$(field sha)" 0000000000000000000000000000000000000000
+          ;;
+        'GET repos/o/r/commits/refs/tags/'*) printf '%s\n' "$remote_commit" ;;
         *) exit 2 ;;
       esac
+      [ "$method" = GET ] || printf '%s %s\n' "$method" "$endpoint" >>"$work/api-writes"
       ;;
     release)
       case ${2-} in
@@ -54,7 +86,7 @@ export work
 failed=0
 fail() { echo "FAIL: $*" >&2; [ ! -e "$work/log" ] || cat "$work/log" >&2; failed=1; }
 
-python3 -I -c '
+python3 -I - "$workflow" >"$work/triggers" <<'EOF'
 import re, sys, yaml
 
 def github_filter(pattern):
@@ -79,7 +111,13 @@ tag_input = triggers["workflow_dispatch"]["inputs"]["tag"]
 if tag_input.get("required") is not True or tag_input.get("type") != "string":
     problems.append(f"the dispatch input tag is {tag_input}")
 
+require_job = doc["jobs"]["require-pages"]
+if require_job.get("permissions") != {"contents": "read", "pages": "read"}:
+    problems.append(f"require-pages permissions are {require_job.get('permissions')}")
+
 release_job = doc["jobs"]["release"]
+if release_job.get("needs") != "require-pages":
+    problems.append(f"release needs is {release_job.get('needs')}")
 if release_job.get("permissions") != {"contents": "write"}:
     problems.append(f"release permissions are {release_job.get('permissions')}")
 release_checkout = next((s for s in release_job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")), None)
@@ -134,7 +172,8 @@ else:
         problems.append(f"expected 1 run step in request-pages-build job, got {len(build_runs)}")
     elif any(secret in build_runs[0].get("env", {}) for secret in ("PGP_SIGNING_KEY", "PGP_SIGNING_PASSWORD")):
         problems.append("signing secrets reach request-pages-build step")
-sys.stdout.writelines(problem + "\n" for problem in problems)' "$workflow" >"$work/triggers"
+sys.stdout.writelines(problem + "\n" for problem in problems)
+EOF
 [ ! -s "$work/triggers" ] || fail "the workflow checks: $(<"$work/triggers")"
 
 mkdir "$work/steps" "$work/bin" "$work/releases"
@@ -143,10 +182,10 @@ import sys, yaml
 workflow_path, steps_dir = sys.argv[1:]
 with open(workflow_path) as workflow:
     jobs = yaml.safe_load(workflow)["jobs"]
-for index, job_name in enumerate(("release", "publish-pages", "request-pages-build")):
+for job_name in ("require-pages", "release", "publish-pages", "request-pages-build"):
     job = jobs[job_name]
     run_step = next(s for s in job["steps"] if "run" in s)
-    with open(f"{steps_dir}/{index:02}.sh", "w") as script:
+    with open(f"{steps_dir}/{job_name}.sh", "w") as script:
         script.write(run_step["run"])
 for name, value in jobs["release"]["env"].items():
     if "${{" not in value:
@@ -360,16 +399,19 @@ run_release_step() {
   export TAG=$1 remote_commit=${moved_to:-$(git rev-parse --verify --quiet "$1^{commit}" || true)}
   export GITHUB_STEP_SUMMARY="$work/summary"
   rm -f "$GITHUB_STEP_SUMMARY" "$work/released" "$work/released-notes"
-  bash --noprofile --norc -eo pipefail "$work/steps/00.sh" >"$work/log" 2>&1
+  run_step release >"$work/log" 2>&1
 }
+
+run_step() { bash --noprofile --norc -eo pipefail "$work/steps/$1.sh"; }
 
 run_job() {
   export TAG=$1 remote_commit=${moved_to:-$(git rev-parse --verify --quiet "$1^{commit}" || true)}
-  rm -f "$work/summary" "$work/pages-summary" "$work/released" "$work/released-notes" "$work/pages-builds"
-  GITHUB_STEP_SUMMARY="$work/summary" bash --noprofile --norc -eo pipefail "$work/steps/00.sh" >"$work/log" 2>&1 || return 1
+  rm -f "$work/summary" "$work/pages-summary" "$work/released" "$work/released-notes" "$work/api-writes"
+  run_step require-pages >"$work/log" 2>&1 || return 1
+  GITHUB_STEP_SUMMARY="$work/summary" run_step release >>"$work/log" 2>&1 || return 1
   GITHUB_STEP_SUMMARY="$work/pages-summary" PGP_SIGNING_KEY="$signing_key" PGP_SIGNING_PASSWORD="$signing_password" \
-    bash --noprofile --norc -eo pipefail "$work/steps/01.sh" >>"$work/log" 2>&1 || return 1
-  bash --noprofile --norc -eo pipefail "$work/steps/02.sh" >>"$work/log" 2>&1 || return 1
+    run_step publish-pages >>"$work/log" 2>&1 || return 1
+  run_step request-pages-build >>"$work/log" 2>&1 || return 1
 }
 
 releases_step_only() {
@@ -398,7 +440,33 @@ releases_nothing() {
 
 coordinates() { for module in catalog plugins rules testing; do printf -- '- `com.github.o.r:%s:%s`\n' "$module" "$1"; done; }
 
+enable_pages() {
+  rm -f "$work/api-writes"
+  .github/release-this-repo/enable-pages.sh o/r >"$work/log" 2>&1
+}
+
 jitpack_built 100.1.0 ok
+releases_nothing 'a release with Pages off' 100.1.0 \
+  'GitHub Pages is off for o/r: run .github/release-this-repo/enable-pages.sh o/r'
+git -C "$origin" fetch --quiet "$repository" 100.0.0:refs/heads/gh-pages-draft
+enable_pages || fail 'enabling Pages failed'
+[ "$(git -C "$origin" ls-tree -r --name-only gh-pages)" = .nojekyll ] || fail 'enabling Pages: gh-pages does not hold only .nojekyll'
+grep -Fxq 'POST repos/o/r/pages' "$work/api-writes" || fail 'enabling Pages did not turn it on'
+created_gh_pages=$(gh_pages_rev)
+enable_pages || fail 'enabling Pages again failed'
+[ ! -e "$work/api-writes" ] || fail "enabling Pages again wrote $(<"$work/api-writes")"
+[ "$(gh_pages_rev)" = "$created_gh_pages" ] || fail 'enabling Pages again changed gh-pages'
+
+echo '{"build_type":"legacy","source":{"branch":"main","path":"/docs"}}' >"$work/pages.json"
+releases_nothing 'a release with Pages on another branch' 100.1.0 'does not deploy from the branch gh-pages, folder /'
+enable_pages || fail 'moving Pages to gh-pages failed'
+[ "$(<"$work/api-writes")" = 'PUT repos/o/r/pages' ] || fail "moving Pages to gh-pages wrote $(<"$work/api-writes")"
+
+rm "$work/pages.json"
+if pages_change_mode=refused enable_pages; then fail 'enabling Pages passed when GitHub refused the change'; fi
+grep -Fq 'Internal Server Error (HTTP 500)' "$work/log" || fail 'enabling Pages did not report why GitHub refused the change'
+pages_change_mode=applied-with-empty-error enable_pages || fail 'enabling Pages failed when GitHub applied the change but answered an empty error'
+
 rm -f "$work/releases/100.1.0"
 run_job 100.1.0 || fail 'D1: full release run failed'
 grep -Fxq -- 'release create 100.1.0 --repo o/r --verify-tag --title 100.1.0 --notes' "$work/released" || fail "D1: wrong release: $(<"$work/released")"
@@ -409,7 +477,7 @@ done
 grep -Fq '### Maven repository' "$work/released-notes" && fail 'R1-S1: release notes should not list Maven repository before Pages publish'
 grep -Fq 'https://o.github.io/r/maven' "$work/pages-summary" || fail 'R1-S2: Pages summary lacks the Maven repository URL'
 grep -Fq 'First plugins' "$work/released-notes" && fail 'the notes reach past the previous stable tag'
-grep -Fxq 'repos/o/r/pages/builds' "$work/pages-builds" || fail 'D1: did not request a Pages build'
+grep -Fxq 'POST repos/o/r/pages/builds' "$work/api-writes" || fail 'D1: did not request a Pages build'
 
 pages_checkout=$work/pages-verify
 git clone --quiet --branch gh-pages "$origin" "$pages_checkout"
@@ -527,11 +595,9 @@ grep -Fq 'is already published to gh-pages' "$work/log" || fail 'D2: did not rep
 
 jitpack_built 100.0.0 ok
 : >"$work/releases/100.0.0"
-pages_api_mode=404 run_job 100.0.0 || fail 'D3: backfill dispatch failed when Pages is not yet enabled (404)'
+run_job 100.0.0 || fail 'D3: backfill dispatch failed'
 [ ! -e "$work/released" ] || fail "D3: created a duplicate GitHub release: $(<"$work/released")"
 [ "$(gh_pages_rev)" != "$rev_after_100_1_0" ] || fail 'D3: backfill dispatch did not update gh-pages'
-[ ! -e "$work/pages-builds" ] || fail 'R1-S6: requested a Pages build when Pages returned 404'
-grep -Fq 'GitHub Pages is not enabled for o/r' "$work/log" || fail 'R1-S6: did not warn on 404 from Pages API'
 git -C "$origin" ls-tree -r --name-only gh-pages >"$work/pages-tree"
 grep -Fq 'maven/com/github/o/r/catalog/100.0.0/catalog-100.0.0.toml.asc' "$work/pages-tree" || fail 'D3: backfill missing 100.0.0 catalog signature'
 grep -Fq 'maven/com/github/o/r/plugins/100.1.0/plugins-100.1.0.jar.asc' "$work/pages-tree" || fail 'D3: backfill dropped 100.1.0 plugins'
@@ -561,18 +627,18 @@ grep -Fq 'refusing to modify or delete existing file on gh-pages: maven/com/gith
 [ "$(gh_pages_rev)" = "$rev_before_s5" ] || fail 'R1-S5: gh-pages changed when an existing file was modified'
 
 rev_before_s1=$(gh_pages_rev)
-rm -f "$work/pages-builds"
-if pages_api_mode=500 bash --noprofile --norc -eo pipefail "$work/steps/02.sh" >"$work/log" 2>&1; then
+rm -f "$work/api-writes"
+if pages_api_mode=500 run_step request-pages-build >"$work/log" 2>&1; then
   fail 'R1-S6: Pages API 500 error succeeded silently'
 fi
 grep -Fq 'failed to check GitHub Pages for o/r' "$work/log" || fail 'R1-S6: did not report Pages API 500 error'
-if pages_build_mode=500 bash --noprofile --norc -eo pipefail "$work/steps/02.sh" >"$work/log" 2>&1; then
+if pages_build_mode=500 run_step request-pages-build >"$work/log" 2>&1; then
   fail 'R2-S1: Pages build POST 500 error succeeded silently'
 fi
 grep -Fq 'failed to request GitHub Pages build for o/r' "$work/log" || fail 'R2-S1: did not report Pages build POST 500 error'
-bash --noprofile --norc -eo pipefail "$work/steps/02.sh" >"$work/log" 2>&1 \
+run_step request-pages-build >"$work/log" 2>&1 \
   || fail 'R2-S1: rerunning request-pages-build after a Pages API failure failed'
-grep -Fxq 'repos/o/r/pages/builds' "$work/pages-builds" || fail 'R2-S1: rerun did not request a Pages build'
+grep -Fxq 'POST repos/o/r/pages/builds' "$work/api-writes" || fail 'R2-S1: rerun did not request a Pages build'
 [ "$(gh_pages_rev)" = "$rev_before_s1" ] || fail 'R2-S1: rerunning request-pages-build changed gh-pages'
 
 rev_before_d4=$(gh_pages_rev)

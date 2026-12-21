@@ -36,12 +36,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if git ${git_auth_args[@]+"${git_auth_args[@]}"} ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-  git ${git_auth_args[@]+"${git_auth_args[@]}"} clone --quiet --branch gh-pages --single-branch --depth 1 "$remote_url" "$staging/pages"
-else
-  git init --quiet -b gh-pages "$staging/pages"
-  git -C "$staging/pages" remote add origin "$remote_url"
-fi
+git ${git_auth_args[@]+"${git_auth_args[@]}"} clone --quiet --branch gh-pages --single-branch --depth 1 "$remote_url" "$staging/pages" \
+  || die "failed to clone gh-pages"
 
 for module in "${modules[@]}"; do
   if [ -e "$staging/pages/maven/$repository_path/$module/$tag" ]; then
