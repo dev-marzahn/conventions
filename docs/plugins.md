@@ -108,7 +108,8 @@ plugins {
 }
 ```
 
-A build-logic module imports the catalog in its own `settings.gradle.kts` the same way and takes the same aliases as
+A `build-logic` build imports the catalog in its own `settings.gradle.kts`, with the
+[same repository block and version](catalog.md#importing-it) as the root build. It takes the same aliases as
 dependencies, each as its plugin marker artifact:
 
 ```kotlin
