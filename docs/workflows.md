@@ -87,6 +87,17 @@ Trigger a canary on pushes to the default branch and a nightly on a schedule. Se
 so two runs never move the same tag at once. The examples keep the running workflow and the latest pending run.
 Keep a `cliff.toml` at the root of the calling repository. You can publish before your first stable release.
 
+Keep GitHub's immutable releases off in a repository that publishes `canary` or `nightly`. Each publish replaces the
+release under one tag and moves that tag. GitHub locks the tag of an immutable release, so the next publish fails.
+Turning the setting off afterwards does not free the channel: a tag name that an immutable release used can't be used
+again, even after you delete the release
+([GitHub's docs](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)).
+In a checkout of the repository, this prints `false` when the setting is off:
+
+```sh
+gh api 'repos/{owner}/{repo}/immutable-releases' --jq .enabled
+```
+
 ```yaml
 name: Canary
 on:
@@ -443,18 +454,20 @@ the version with or without a stable tag.
 
 ## Testing a change
 
-On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint` and the tests
-in `.github/prerelease/`, `.github/pr-size/`, `.github/release-this-repo/`, `.github/release-gating/` and
-`.github/android-signing/`.
+On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint`, the
+`test-*.sh` scripts in `.github/prerelease/` and the `test.sh` in each of `.github/pr-size/`,
+`.github/release-this-repo/`, `.github/release-gating/` and `.github/android-signing/`.
 
-To check the nightly and release on a pull request, add one of these labels, then remove it. Both callers use
-`dry-run: true` for the release.
+To check the nightly and release on a pull request, add one of these labels, then remove it. Every release they
+run uses `dry-run: true`.
 
 - `release-gating-self-test`: on a fresh commit, check that the Android fixture passes on API 26 and 37.0
   and the rules jobs start no emulator. After a successful run, reapply the label on the same commit to see
   both workflows skip the suite.
 - `release-gating-device-failure`: check that the failing fixture on API 26 fails the nightly and the release
   skips its `publish` job.
+- `release-non-gradle-self-test`: check that a release [without Gradle](#without-gradle) skips the `tests` and
+  `device-tests` jobs and lists its asset in the `publish` job's log.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.
@@ -469,13 +482,27 @@ It builds the fixture app in `.github/android-signing/fixture` unsigned, signs i
 throwaway keystore and step-level secrets, checks the APK's certificate with `apksigner`, and checks that a later
 step sees `ANDROID_KEYSTORE_FILE` and none of the four signing secrets. It names no environment and reads no secret.
 
-`canary-self-test.yml` publishes a real canary of this repository through the workflows on a pull request's
-branch. It runs only when the pull request gets the `canary-self-test` label. Afterwards, delete the `canary`
-release and tag:
+When you change `prerelease-version.yml`, `publish-prerelease.yml` or a script they run from `.github/prerelease/`,
+push the commit and publish two real canaries with it in the sandbox repository
+[`dev-marzahn/conventions-sandbox`](https://github.com/dev-marzahn/conventions-sandbox). CI does not run this test:
 
 ```sh
-gh release delete canary --repo dev-marzahn/conventions --cleanup-tag --yes
+.github/prerelease/sandbox-test.sh <commit>
 ```
+
+`<commit>` is a SHA of 7 to 40 lowercase hex digits that is on GitHub in `dev-marzahn/conventions`; branch names and
+`HEAD` are refused. You need `jq`, `gh` logged in with push access to the sandbox and the `workflow` scope, and `git`
+able to push there with the protocol `gh` uses. Set git's `user.name` and `user.email` in your global config: the
+script commits in a fresh clone, which does not see an identity set only in this checkout.
+
+The script waits for unfinished sandbox runs, deletes every release in the sandbox and its `canary` tag, then pushes
+two commits to the sandbox's `main`. Each runs a canary through the workflows at `<commit>`. Run one test at a time:
+they share the sandbox's `canary` channel.
+
+A pass exits 0 and prints a link to each run, then `Passed: the second canary replaced the first:` and the release
+link. It shows that both runs succeeded and that each left the `canary` tag on its own commit, with one published
+prerelease there and no other release or draft. The last canary stays in the sandbox until the next test. The canaries
+carry no assets: `.github/prerelease/test-publish.sh` covers uploads against a simulated GitHub.
 
 To reproduce a Lint failure from the `tests` job, run `./gradlew lint --continue` in the consumer's Gradle
 build directory. Substitute the caller's `lint-task` if it differs from the default.
