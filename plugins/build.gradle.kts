@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -23,6 +24,7 @@ dependencies {
         exclude(group = "nl.stokpop.typemapper")
     }
     testImplementation(kotlin("test-junit"))
+    testImplementation(libs.bcpg)
     testImplementation(libs.snakeyaml.engine)
 }
 
@@ -73,10 +75,15 @@ val androidSdk: Provider<String> = providers.environmentVariable("ANDROID_HOME")
     },
 )
 
+val mavenLocalPath: Provider<String> = providers.systemProperty("maven.repo.local")
+    .map { File(it).absolutePath }
+    .orElse(providers.systemProperty("user.home").map { File(it, ".m2/repository").absolutePath })
+
 tasks.test {
     description = "Builds sample consumers that apply each plugin as published to Maven local."
     dependsOn(tasks.publishToMavenLocal, ":rules:publishToMavenLocal", ":testing:publishToMavenLocal", ":catalog:publishToMavenLocal")
-    systemProperty("conventions.version", project.version.toString())
+    val mavenLocal = mavenLocalPath
+    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dconventions.mavenLocal=${mavenLocal.get()}") })
     val sdk = androidSdk
     doFirst {
         val sdkDir = sdk.orNull ?: error("Set ANDROID_HOME, or sdk.dir in local.properties, to build the Android samples.")

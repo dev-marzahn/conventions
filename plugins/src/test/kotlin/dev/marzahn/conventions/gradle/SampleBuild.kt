@@ -6,33 +6,34 @@ import kotlin.test.assertTrue
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 
-class SampleBuild(
+class SampleBuild private constructor(
     private val dir: File,
-    pluginId: String,
+    settingsScript: String,
     buildScript: String,
-    catalogPlugins: List<String> = emptyList(),
 ) {
-    private val version = requireNotNull(System.getProperty("conventions.version")) {
-        "System property conventions.version is unset: run the samples through ./gradlew :plugins:test, which sets it."
-    }
+    constructor(
+        dir: File,
+        pluginId: String,
+        buildScript: String,
+        catalogPlugins: List<String> = emptyList(),
+    ) : this(
+        dir = dir,
+        settingsScript = defaultSettings(),
+        buildScript = buildString {
+            appendLine("plugins {")
+            (listOf(pluginRequest(pluginId)) + catalogPlugins.map { "alias(conventions.plugins.$it)" })
+                .forEach(::appendLine)
+            appendLine("}")
+            appendLine()
+            append(buildScript.trimIndent())
+        },
+    )
 
     init {
         write("gradle.properties", "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g")
-        write("settings.gradle.kts", settings())
-        val pluginLines = listOf(pluginRequest(pluginId)) + catalogPlugins.map { "alias(conventions.plugins.$it)" }
-        write(
-            "build.gradle.kts",
-            buildString {
-                appendLine("plugins {")
-                pluginLines.forEach(::appendLine)
-                appendLine("}")
-                appendLine()
-                append(buildScript.trimIndent())
-            },
-        )
+        write("settings.gradle.kts", settingsScript)
+        write("build.gradle.kts", buildScript)
     }
-
-    fun pluginRequest(pluginId: String): String = """id("$pluginId") version "$version""""
 
     fun include(vararg modules: String) {
         val includes = buildString { modules.forEach { appendLine("""include("$it")""") } }
@@ -100,47 +101,51 @@ class SampleBuild(
             input.readUnsignedShort() - CLASS_FILE_VERSION_OF_JAVA_ZERO
         }
 
-    private fun settings() =
-        """
-        pluginManagement {
-            repositories {
-                mavenLocal {
-                    content { includeGroup("$GROUP") }
+    companion object {
+        private const val CLASS_FILE_VERSION_OF_JAVA_ZERO = 44
+        private val TEST_CASE = Regex("""<testcase name="(\w+)(?:\(\))?"""")
+
+        fun withScripts(dir: File, settingsScript: String, buildScript: String): SampleBuild =
+            SampleBuild(dir, settingsScript, buildScript)
+
+        fun pluginRequest(pluginId: String): String = """id("$pluginId") version "$CONVENTIONS_VERSION""""
+
+        private fun defaultSettings() =
+            """
+            pluginManagement {
+                repositories {
+                    mavenLocal {
+                        content { includeGroup("$CONVENTIONS_GROUP") }
+                    }
+                    google()
+                    mavenCentral()
+                    gradlePluginPortal()
                 }
-                google()
-                mavenCentral()
-                gradlePluginPortal()
-            }
-            resolutionStrategy {
-                eachPlugin {
-                    if (requested.id.namespace == "conventions") {
-                        useModule("$GROUP:plugins:" + requested.version)
+                resolutionStrategy {
+                    eachPlugin {
+                        if (requested.id.namespace == "conventions") {
+                            useModule("$CONVENTIONS_GROUP:plugins:" + requested.version)
+                        }
                     }
                 }
             }
-        }
 
-        dependencyResolutionManagement {
-            repositories {
-                mavenLocal {
-                    content { includeGroup("$GROUP") }
+            dependencyResolutionManagement {
+                repositories {
+                    mavenLocal {
+                        content { includeGroup("$CONVENTIONS_GROUP") }
+                    }
+                    google()
+                    mavenCentral()
                 }
-                google()
-                mavenCentral()
-            }
-            versionCatalogs {
-                create("conventions") {
-                    from("$GROUP:catalog:$version")
+                versionCatalogs {
+                    create("conventions") {
+                        from("$CONVENTIONS_GROUP:catalog:$CONVENTIONS_VERSION")
+                    }
                 }
             }
-        }
 
-        rootProject.name = "sample"
-        """
-
-    private companion object {
-        const val GROUP = "com.github.dev-marzahn.conventions"
-        const val CLASS_FILE_VERSION_OF_JAVA_ZERO = 44
-        val TEST_CASE = Regex("""<testcase name="(\w+)(?:\(\))?"""")
+            rootProject.name = "sample"
+            """
     }
 }
