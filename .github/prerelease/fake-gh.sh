@@ -58,10 +58,6 @@ reject_403() {
 
 case "$*" in
   "api --include repos/o/r/git/ref/tags/$channel")
-    case $failure in
-      tag-403) printf 'HTTP/2 403 Forbidden\n\n'; reject_403 ;;
-      tag-500) printf 'HTTP/2 500 Internal Server Error\n\n'; fail_gh tag-500 ;;
-    esac
     if sha=$(read_tag); then
       printf 'HTTP/2 200 OK\n\n{"object":{"sha":"%s"}}\n' "$sha"
       exit 0
@@ -156,9 +152,7 @@ case "$*" in
     [ "$failure" != delete-draft ] || fail_gh delete-draft
     id=${4##*/}
     if [ -s live ] && [ "$(<live)" = "$id" ]; then
-      if [ "${FAKE_GH_ALLOW_DELETE_LIVE:-false}" != true ]; then
-        echo 'deleted live release' >>unexpected
-      fi
+      echo 'deleted live release' >>unexpected
       : >live
       : >live_tag
     fi
