@@ -188,7 +188,7 @@ Android variant ends up with ([quality.md](quality.md#the-api-level-rule)).
 ## Signing the release build
 
 `conventions.android-app` signs the `release` build type from four environment variables, read when the build is
-configured. In CI the [signing action](workflows.md#signing) sets them.
+configured. For CI setup, see [Signing](workflows.md#signing).
 
 | Variable | Holds |
 | --- | --- |
