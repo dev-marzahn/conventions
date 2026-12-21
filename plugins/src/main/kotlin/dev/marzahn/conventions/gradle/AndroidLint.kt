@@ -7,10 +7,17 @@ import org.gradle.kotlin.dsl.getByType
 
 internal const val LINT_TASK = "lint"
 
+private val VERSION_UPDATE_CHECKS = setOf(
+    "AndroidGradlePluginVersion",
+    "GradleDependency",
+    "NewerVersionAvailable",
+)
+
 internal fun Lint.failOnWarningsInShippedCode() {
     ignoreTestSources = true
     warningsAsErrors = true
     abortOnError = true
+    disable += VERSION_UPDATE_CHECKS
 }
 
 internal fun Project.lintBeforeReleasePackaging() {

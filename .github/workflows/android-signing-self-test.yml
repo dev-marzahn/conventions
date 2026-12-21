@@ -33,7 +33,7 @@ jobs:
       - name: Build unsigned release APK without signing variables
         run: |
           ./gradlew -p .github/android-signing/fixture assembleRelease
-          apk=.github/android-signing/fixture/build/outputs/apk/release/signing-fixture-release-unsigned.apk
+          apk=.github/android-signing/fixture/app/build/outputs/apk/release/app-release-unsigned.apk
           test -f "$apk"
           if "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"; then
             printf 'Expected unsigned APK to fail apksigner verify: %s\n' "$apk" >&2
@@ -92,7 +92,7 @@ jobs:
             exit 1
           fi
           ./gradlew -p .github/android-signing/fixture assembleRelease
-          apk=.github/android-signing/fixture/build/outputs/apk/release/signing-fixture-release.apk
+          apk=.github/android-signing/fixture/app/build/outputs/apk/release/app-release.apk
           test -f "$apk"
           certs=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk")
           printf '%s\n' "$certs"
