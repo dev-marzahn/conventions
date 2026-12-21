@@ -121,6 +121,9 @@ one tag, and consumers pin them all to it. Versions are epoch semver,
 `{EPOCH * 100 + MAJOR}.MINOR.PATCH`, so the first release is `100.0.0` and
 the tag is the bare version, with no `v`.
 
+The Pages Maven repository is served only with GitHub Pages on, a one-time repo
+setting: [turn it on](#turning-github-pages-on) before you tag or dispatch.
+
 1. Pick the version. Renaming or removing a plugin id, config key, catalog
    alias or workflow input is a major release: `100.4.2` becomes `101.0.0`.
    A new epoch starts at the next hundred, `200.0.0`.
@@ -152,10 +155,10 @@ The tag push runs the `Release this repo` workflow
    directory for `X.Y.Z` already exists, and refuses any commit that modifies
    or deletes existing files outside `maven-metadata.xml` and its checksums.
 3. `request-pages-build` (`.github/release-this-repo/request-pages-build.sh`):
-   requests a GitHub Pages build (`POST /pages/builds`) when Pages is enabled
-   for the repo (or logs a warning if Pages is not enabled). Because it is a
-   separate job, a Pages API failure after `gh-pages` is pushed can be retried
-   with **Re-run failed jobs** without hitting the write-once check.
+   requests a GitHub Pages build (`POST /pages/builds`), which needs
+   [Pages turned on](#turning-github-pages-on). Because it is a separate job, a
+   Pages API failure after `gh-pages` is pushed can be retried with **Re-run
+   failed jobs** without hitting the write-once check.
 
 A failed or unfinished JitPack build fails the `release` job with a link to the
 build log, creating no GitHub release and leaving `gh-pages` untouched. The
@@ -189,3 +192,38 @@ To see the GitHub release title and notes without creating a release or pushing
 ```sh
 .github/release-this-repo/release.sh dev-marzahn/conventions X.Y.Z
 ```
+
+### Turning GitHub Pages on
+
+Pages must deploy from the branch `gh-pages`, folder `/ (root)`: the release
+writes the repository to `maven/` there, which Pages serves at
+`https://dev-marzahn.github.io/conventions/maven`. You need admin or maintainer
+rights on the repo.
+
+1. GitHub accepts only a branch that exists. If
+   `git ls-remote --heads origin gh-pages` prints nothing, create the branch
+   with only a `.nojekyll` file. This leaves your checkout as it is:
+
+   ```sh
+   tree=$(printf '100644 blob %s\t.nojekyll\n' "$(git hash-object -w --stdin </dev/null)" | git mktree)
+   git push origin "$(git commit-tree "$tree" -m 'Create gh-pages'):refs/heads/gh-pages"
+   ```
+
+2. On GitHub, open **Settings**, then **Pages**. Under **Build and
+   deployment**, set **Source** to **Deploy from a branch**, choose `gh-pages`
+   and `/ (root)`, and click **Save**. Or run:
+
+   ```sh
+   gh api -X POST repos/dev-marzahn/conventions/pages -f 'source[branch]=gh-pages' -f 'source[path]=/'
+   ```
+
+3. Check the source. This prints `gh-pages /`:
+
+   ```sh
+   gh api repos/dev-marzahn/conventions/pages --jq '.source.branch + " " + .source.path'
+   ```
+
+With Pages off, a release run still succeeds and pushes `gh-pages`, but nothing
+is served. Its `Request Pages build X.Y.Z` job shows the warning `GitHub Pages is
+not enabled for dev-marzahn/conventions; pushed gh-pages without requesting a
+Pages build`. Turn Pages on, then re-run that job.

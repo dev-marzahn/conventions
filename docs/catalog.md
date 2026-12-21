@@ -42,6 +42,11 @@ dependencyResolutionManagement {
 }
 ```
 
+Every settings file that imports the catalog needs the same `exclusiveContent` block in its
+`dependencyResolutionManagement` and the same `X.Y.Z`. If the build includes a `build-logic` build that imports the
+catalog, change `build-logic/settings.gradle.kts` too. Built as part of the root build, it needs
+[no verification files of its own](#verifying-signatures).
+
 With `exclusiveContent` here and in [`pluginManagement`](plugins.md#applying-them), Gradle asks only the single
 repository selected by `conventionsRepo` (the Pages Maven repository,
 `https://dev-marzahn.github.io/conventions/maven`, by default) for `com.github.dev-marzahn.conventions`, so an outage
@@ -86,6 +91,11 @@ Gradle verifies the signature on every `com.github.dev-marzahn.conventions` arti
 local keyring. A modified or unsigned artifact fails the build with `Dependency verification failed`. Bumping `X.Y.Z`
 requires no changes to `gradle/verification-metadata.xml`. The file above disables remote key servers and trusts every
 other group without verifying it, through `<trusted-artifacts>`.
+
+Both files go in the root build's `gradle/`. Gradle also verifies an included build's dependencies against them,
+the catalog that `build-logic/settings.gradle.kts` imports among them, and ignores verification files in
+`build-logic/gradle/`. Only a build started in `build-logic` itself (`./gradlew -p build-logic <tasks>`) reads
+`build-logic/gradle/` instead, and verifies nothing if the files are missing there.
 
 #### Adding to an existing verification setup
 
