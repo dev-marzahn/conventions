@@ -82,6 +82,9 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ steps.keystore.outputs.key-password }}
       - name: Build and verify signed release APK
         env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.keystore-password }}
+          ANDROID_KEY_ALIAS: ${{ steps.keystore.outputs.key-alias }}
+          ANDROID_KEY_PASSWORD: ${{ steps.keystore.outputs.key-password }}
           EXPECTED_SHA256: ${{ steps.keystore.outputs.cert-sha256 }}
         run: |
           if [[ ! $EXPECTED_SHA256 =~ ^[0-9a-f]{64}$ ]]; then
@@ -98,3 +101,17 @@ jobs:
             printf 'APK certificate SHA-256 digest mismatch: expected %s, got %s\n' "$EXPECTED_SHA256" "$actual_sha256" >&2
             exit 1
           fi
+      - name: Verify signing secrets stay out of later steps
+        run: |
+          if [ -z "${ANDROID_KEYSTORE_FILE:-}" ]; then
+            printf 'Expected ANDROID_KEYSTORE_FILE to remain set in later steps\n' >&2
+            exit 1
+          fi
+          leaked=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -n "${!name+x}" ]; then
+              printf 'Signing secret leaked into step environment: %s\n' "$name" >&2
+              leaked=1
+            fi
+          done
+          exit "$leaked"

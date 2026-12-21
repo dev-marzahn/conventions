@@ -68,19 +68,6 @@ if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d >"$k
   exit 1
 fi
 
-write_env() {
-  local name=$1 value=$2 delimiter
-  delimiter="ghadelim_$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
-  printf '%s<<%s\n%s\n%s\n' "$name" "$delimiter" "$value" "$delimiter"
-}
-
-write_all_env() {
-  write_env ANDROID_KEYSTORE_FILE "$keystore"
-  write_env ANDROID_KEYSTORE_PASSWORD "$ANDROID_KEYSTORE_PASSWORD"
-  write_env ANDROID_KEY_ALIAS "$ANDROID_KEY_ALIAS"
-  write_env ANDROID_KEY_PASSWORD "$ANDROID_KEY_PASSWORD"
-}
-
-write_all_env >>"$GITHUB_ENV"
+printf 'ANDROID_KEYSTORE_FILE=%s\n' "$keystore" >>"$GITHUB_ENV"
 
 trap - EXIT
