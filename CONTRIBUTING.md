@@ -110,8 +110,9 @@ a flush-left `## ` heading such as `## Evidence`. At the end of the commit
 message, only a trailing block of `Co-authored-by:`, `Signed-off-by:`,
 `Reviewed-by:`, `Acked-by:`, `Tested-by:` or `Helped-by:` trailers is
 removed; other trailers in the section stay in the note. Use plain sentences
-with inline code. The release notes omit fenced code blocks even inside
-`## Migration`. Without that section, readers see just the bullet.
+with inline code, or a 4-space indented code block for a snippet to copy.
+The release notes omit fenced code blocks even inside `## Migration`. Without
+that section, readers see just the bullet.
 
 ## Releasing
 

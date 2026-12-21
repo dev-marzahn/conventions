@@ -45,6 +45,22 @@ class AndroidLintTest {
         assertEquals(setOf("apk", "aab"), releaseArtifacts())
     }
 
+    @Test
+    fun `release lint passes on a catalog AGP older than the running one, flagged without network`() {
+        val sample = app()
+        sample.write(
+            "gradle/libs.versions.toml",
+            """
+            [plugins]
+            android-application = { id = "com.android.application", version = "8.0.0" }
+            """,
+        )
+
+        val result = sample.run("assembleRelease")
+        assertEquals(TaskOutcome.SUCCESS, result.task(":lintRelease")?.outcome)
+        assertEquals(setOf("apk"), releaseArtifacts())
+    }
+
     private fun releaseArtifacts() = dir.root.resolve("build/outputs").walk()
         .filter { it.isFile }.map { it.extension }.toSet().intersect(setOf("apk", "aab"))
 

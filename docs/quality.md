@@ -259,6 +259,15 @@ class LegacyArchiveTest {
 (`warningsAsErrors`, `abortOnError`, `ignoreTestSources`). It takes `lint` out of `check`, so neither `check` nor
 `fastCheck` runs it; a build that puts it back fails, naming the task.
 
+It turns off the three checks that look for newer versions: `AndroidGradlePluginVersion`, `GradleDependency` and
+`NewerVersionAvailable`. With warnings as errors, each one would fail a release build whenever the Android Gradle
+Plugin or a library publishes a newer version. Renovate keeps the versions current instead. In this repo it updates
+the [catalog](catalog.md) ([Dependency updates](../CONTRIBUTING.md#dependency-updates)), and the
+[Renovate preset](keeping-up.md#the-renovate-preset) opens the pull request that brings each release into the app.
+The preset updates only the conventions pins; Renovate's own `gradle` manager updates the app's other libraries, so a
+Renovate config that restricts `enabledManagers` must keep `gradle`. A `lint.xml` needs no entry for these three
+checks.
+
 In an app, `assembleRelease` and `bundleRelease` run full Lint before packaging. For each release variant,
 including flavors, `package<Variant>`, `package<Variant>Bundle` and `bundle<Variant>` depend on `lint<Variant>`.
 If Lint fails, Gradle writes neither the APK nor the AAB for that variant. The plugin sets

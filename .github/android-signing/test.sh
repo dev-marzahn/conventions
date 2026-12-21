@@ -12,20 +12,10 @@ fail() {
 }
 
 read_env() {
-  local file=$1 key=$2 line delim
+  local file=$1 key=$2 line
   while IFS= read -r line; do
-    if [[ $line == "$key<<"* ]]; then
-      delim=${line#"$key<<"}
-      local value='' first=1
-      while IFS= read -r line && [ "$line" != "$delim" ]; do
-        if [ "$first" -eq 1 ]; then
-          value=$line
-          first=0
-        else
-          value+=$'\n'"$line"
-        fi
-      done
-      printf '%s' "$value"
+    if [[ $line == "$key="* ]]; then
+      printf '%s' "${line#"$key="}"
       return 0
     fi
   done <"$file"
@@ -69,12 +59,22 @@ keystore_file=$(read_env "$last_env" ANDROID_KEYSTORE_FILE) || fail 'ANDROID_KEY
 [[ $keystore_file == "$last_temp/"* ]] || fail "keystore outside RUNNER_TEMP: $keystore_file"
 [ -f "$keystore_file" ] || fail "keystore file missing: $keystore_file"
 [ "$(cat "$keystore_file")" = "$payload" ] || fail 'decoded keystore contents mismatch'
-[ "$(read_env "$last_env" ANDROID_KEYSTORE_PASSWORD)" = 'store=pass word' ] || fail 'ANDROID_KEYSTORE_PASSWORD mismatch'
-[ "$(read_env "$last_env" ANDROID_KEY_ALIAS)" = 'release-key' ] || fail 'ANDROID_KEY_ALIAS mismatch'
-[ "$(read_env "$last_env" ANDROID_KEY_PASSWORD)" = 'key-secret-value' ] || fail 'ANDROID_KEY_PASSWORD mismatch'
-if read_env "$last_env" ANDROID_KEYSTORE_BASE64 >/dev/null 2>&1; then
-  fail 'ANDROID_KEYSTORE_BASE64 must not be exported to GITHUB_ENV'
-fi
+for forbidden_name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+  if grep -qF "$forbidden_name" "$last_env"; then
+    fail "$forbidden_name must not appear in GITHUB_ENV"
+  fi
+done
+for secret_value in "$encoded" 'store=pass word' 'release-key' 'key-secret-value'; do
+  if grep -qF "$secret_value" "$last_env"; then
+    fail "secret value must not appear in GITHUB_ENV: $secret_value"
+  fi
+done
+while IFS= read -r chunk; do
+  [ -n "$chunk" ] || continue
+  if grep -qF "$chunk" "$last_env"; then
+    fail "base64 chunk must not appear in GITHUB_ENV: $chunk"
+  fi
+done <<<"$wrapped"
 
 special_store_pass=$'p%25a%0Db%0Ac\rd'
 special_key_pass=$'line1\nline2\r'
@@ -91,8 +91,12 @@ grep -qxF '::add-mask::line1%0Aline2%0D' <<<"$output" || fail "did not escape LF
 if grep -qxF '::add-mask::line1' <<<"$output"; then
   fail "should not mask individual lines of non-base64 secrets: $output"
 fi
-[ "$(read_env "$last_env" ANDROID_KEYSTORE_PASSWORD)" = "$special_store_pass" ] || fail 'special ANDROID_KEYSTORE_PASSWORD mismatch'
-[ "$(read_env "$last_env" ANDROID_KEY_PASSWORD)" = "$special_key_pass" ] || fail 'special ANDROID_KEY_PASSWORD mismatch'
+read_env "$last_env" ANDROID_KEYSTORE_FILE >/dev/null || fail 'mask_escaping did not export ANDROID_KEYSTORE_FILE'
+for secret_value in "$encoded" "$special_store_pass" 'alias%25value' "$special_key_pass"; do
+  if grep -qF "$secret_value" "$last_env"; then
+    fail "mask_escaping leaked secret value to GITHUB_ENV"
+  fi
+done
 
 run_case missing_all
 [ "$status" -ne 0 ] || fail 'all missing secrets should fail'

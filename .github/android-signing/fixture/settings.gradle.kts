@@ -37,3 +37,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "signing-fixture"
+include(":app")

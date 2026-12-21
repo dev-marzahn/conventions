@@ -298,9 +298,11 @@ jobs:
 ## Signing
 
 An Android app signs its canary, nightly and release builds in its own build jobs, from four secrets kept in two
-GitHub environments, `canary` and `release`. The action `dev-marzahn/conventions/.github/android-signing` reads the
-secrets in the job and hands them to [`conventions.android-app`](plugins.md#signing-the-release-build), which signs
-the `release` build type.
+GitHub environments, `canary` and `release`. The action `dev-marzahn/conventions/.github/android-signing` checks and
+masks all four secrets, decodes the keystore into the runner's temporary directory and exports only
+`ANDROID_KEYSTORE_FILE` to the job. The Gradle step that signs takes `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` on its own `env`, so later steps do not see them, and
+[`conventions.android-app`](plugins.md#signing-the-release-build) reads all four to sign the `release` build type.
 
 ### The environments
 
@@ -372,10 +374,8 @@ Both environments get the same file. `gh` prompts for the other values so passwo
 ### The build job
 
 The job that builds the APK names its environment and, after its checkout and JDK setup, runs the action pinned to
-the release tag, then the Gradle build. The action decodes the keystore into the runner's temporary directory and
-sets `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` for the
-job's later steps. For an app with `gradlew` at the repository root, add this under `jobs:` in the canary
-and nightly examples:
+the release tag, then the Gradle build. For an app with `gradlew` at the repository root, add this under `jobs:` in
+the canary and nightly examples:
 
 ```yaml
   build:
@@ -398,7 +398,11 @@ and nightly examples:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      - run: ./gradlew assembleRelease
+      - env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
 ```
 
 In the canary and nightly examples, set `needs: [version, build]` on `publish` so it still reads the version output.
@@ -415,6 +419,7 @@ to `publish-prerelease.yml` or `release.yml`.
 | --- | --- |
 | A required signing secret is missing or blank | The action: `Missing Android signing secrets:` and each missing name |
 | `ANDROID_KEYSTORE_BASE64` is not base64 or decodes to nothing | The action: `Failed to decode ANDROID_KEYSTORE_BASE64` |
+| The Gradle step omits `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` or `ANDROID_KEY_PASSWORD` | `conventions.android-app`: `Incomplete Android release signing configuration; missing environment variables:` and each missing name |
 
 For failures during the Gradle build, see [the plugin's signing cases](plugins.md#signing-the-release-build).
 
@@ -460,8 +465,9 @@ gh workflow run pr-size-self-test.yml --repo dev-marzahn/conventions --ref <bran
 ```
 
 Add the `android-signing-self-test` label to a pull request to run `android-signing-self-test.yml`, then remove it.
-It builds the fixture app in `.github/android-signing/fixture` unsigned, then signs it through the action with a
-throwaway keystore and checks the APK's certificate with `apksigner`. It names no environment and reads no secret.
+It builds the fixture app in `.github/android-signing/fixture` unsigned, signs it through the action with a
+throwaway keystore and step-level secrets, checks the APK's certificate with `apksigner`, and checks that a later
+step sees `ANDROID_KEYSTORE_FILE` and none of the four signing secrets. It names no environment and reads no secret.
 
 `canary-self-test.yml` publishes a real canary of this repository through the workflows on a pull request's
 branch. It runs only when the pull request gets the `canary-self-test` label. Afterwards, delete the `canary`
