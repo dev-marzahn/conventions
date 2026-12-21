@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -12,62 +12,22 @@ const CONFIG = join(ROOT, ".github", "renovate.json");
 const REUSABLE_WORKFLOW_REF = /^[^/]+\/[^/]+\/\.github\/workflows\/[^/@]+\.ya?ml@/;
 const scratch = scratchDirectory("conventions-repo-renovate-");
 
-function unquote(value) {
-  const trimmed = value.trim();
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
+function dependabotActionsEntry(repoRoot) {
+  const entries = readFileSync(join(repoRoot, ".github", "dependabot.yml"), "utf8")
+    .split(/^(?= *- package-ecosystem:)/m)
+    .filter((entry) => /^ *- package-ecosystem: "github-actions"$/m.test(entry));
+  assert.equal(
+    entries.length,
+    1,
+    "expected one github-actions entry in .github/dependabot.yml so updates group across all directories",
+  );
+  return entries[0];
 }
 
-function dependabotActionDirectories(yaml) {
-  const lines = yaml
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => ({ indent: line.length - line.trimStart().length, text: line.trim() }))
-    .filter((line) => line.text.length > 0);
-
-  assert.ok(lines.some((line) => line.indent === 0 && line.text === "version: 2"), "expected Dependabot config version 2");
-  const updatesStart = lines.findIndex((line) => line.indent === 0 && line.text === "updates:");
-  assert.notEqual(updatesStart, -1, "expected updates list in .github/dependabot.yml");
-
-  const entries = [];
-  let current = null;
-  let listKey = null;
-  let itemIndent = -1;
-
-  for (let i = updatesStart + 1; i < lines.length; i += 1) {
-    let { indent, text } = lines[i];
-    if (indent === 0) break;
-    if (text.startsWith("- ") && (itemIndent === -1 || indent === itemIndent)) {
-      itemIndent = indent;
-      current = { directories: [] };
-      entries.push(current);
-      listKey = null;
-      text = text.slice(2).trim();
-      if (!text) continue;
-    } else if (listKey && text.startsWith("- ")) {
-      current[listKey].push(unquote(text.slice(2)));
-      continue;
-    }
-    assert.ok(current, `unexpected line before first update entry: ${text}`);
-    listKey = null;
-    const colon = text.indexOf(":");
-    assert.notEqual(colon, -1, `unexpected Dependabot config line: ${text}`);
-    const key = text.slice(0, colon).trim();
-    const value = text.slice(colon + 1).trim();
-    if (key === "directories" && !value) listKey = "directories";
-    else if (value) current[key] = unquote(value);
-  }
-
-  const directories = new Set();
-  for (const entry of entries) {
-    if (entry["package-ecosystem"] !== "github-actions") continue;
-    assert.ok(entry.interval, "expected schedule.interval in github-actions Dependabot entry");
-    if (entry.directory) directories.add(entry.directory);
-    for (const dir of entry.directories) directories.add(dir);
-  }
-  return directories;
+function dependabotDirectories(actionsEntry) {
+  const list = actionsEntry.match(/^ *directories:\n((?: *- ".+"\n)+)/m);
+  assert.ok(list, "expected a directories list of quoted paths in the github-actions Dependabot entry");
+  return [...list[1].matchAll(/"(.+)"/g)].map(([, directory]) => directory);
 }
 
 function workflowAndActionFiles(repoRoot, dir = join(repoRoot, ".github")) {
@@ -86,10 +46,8 @@ function workflowAndActionFiles(repoRoot, dir = join(repoRoot, ".github")) {
   return files.sort();
 }
 
-function verifyDependabotCoverage(repoRoot) {
-  const required = new Set();
-  let pinCount = 0;
-
+function collectExternalPins(repoRoot) {
+  const pins = [];
   for (const file of workflowAndActionFiles(repoRoot)) {
     const rel = relative(repoRoot, file);
     const dependabotDir = rel.startsWith(".github/workflows/") ? "/" : `/${dirname(rel)}`;
@@ -101,23 +59,81 @@ function verifyDependabotCoverage(repoRoot) {
     );
     for (const raw of yamlUses(text)) {
       if (raw.startsWith("./") || raw.startsWith("docker://") || REUSABLE_WORKFLOW_REF.test(raw)) continue;
-      assert.match(
-        raw,
-        /^[^@\s]+@[0-9a-f]{40}$/,
-        `expected bare 40-character SHA at ${rel}, got: ${raw}`,
-      );
-      pinCount += 1;
-      required.add(dependabotDir);
+      const match = raw.match(/^([^@\s]+)@([0-9a-f]{40})$/);
+      assert.ok(match, `expected bare 40-character SHA at ${rel}, got: ${raw}`);
+      const [, action, sha] = match;
+      pins.push({ action, sha, rel, dependabotDir });
     }
   }
+  assert.ok(pins.length > 0, "expected external action pins under .github/");
+  return pins;
+}
 
-  assert.ok(pinCount > 0, "expected external action pins under .github/");
-  const configured = dependabotActionDirectories(readFileSync(join(repoRoot, ".github", "dependabot.yml"), "utf8"));
+function verifyOneShaPerAction(pins) {
+  const byAction = Map.groupBy(pins, (pin) => pin.action.toLowerCase());
+  for (const group of byAction.values()) {
+    const conflict = group.find((pin) => pin.sha !== group[0].sha);
+    if (!conflict) continue;
+    assert.fail(
+      `expected one SHA for ${group[0].action} across .github/, got ${group[0].sha} in ${group[0].rel} and ${conflict.sha} in ${conflict.rel}`,
+    );
+  }
+}
+
+function verifyDependabotCoverage(repoRoot, pins) {
+  const required = new Set(pins.map((pin) => pin.dependabotDir));
+  const actionsEntry = dependabotActionsEntry(repoRoot);
+  assert.match(
+    actionsEntry,
+    /^ *group-by: "dependency-name"\n *patterns:\n *- "\*"$/m,
+    'expected a group in the github-actions Dependabot entry with group-by: dependency-name, followed by patterns starting with "*"',
+  );
   assert.deepEqual(
-    [...configured].sort(),
+    dependabotDirectories(actionsEntry).sort(),
     [...required].sort(),
     "expected .github/dependabot.yml to match every .github directory with an external action pin",
   );
+}
+
+function verifyGithubActionPins(repoRoot) {
+  const pins = collectExternalPins(repoRoot);
+  verifyOneShaPerAction(pins);
+  verifyDependabotCoverage(repoRoot, pins);
+}
+
+function actionPinsFixture(name, { directories, grouped = true, workflowPin, extraFiles = {} }) {
+  const groupLines = grouped
+    ? [
+        "    groups:",
+        "      actions:",
+        '        group-by: "dependency-name"',
+        "        patterns:",
+        '          - "*"',
+      ]
+    : [];
+  return repoWith(scratch, name, {
+    ".github/dependabot.yml": [
+      "version: 2",
+      "updates:",
+      '  - package-ecosystem: "github-actions"',
+      "    directories:",
+      ...directories.map((dir) => `      - "${dir}"`),
+      "    schedule:",
+      '      interval: "weekly"',
+      ...groupLines,
+      "",
+    ].join("\n"),
+    ".github/workflows/ci.yml": [
+      "on: push",
+      "jobs:",
+      "  check:",
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      `      - uses: ${workflowPin}`,
+      "",
+    ].join("\n"),
+    ...extraFiles,
+  });
 }
 
 function versionIn(text, pattern, label) {
@@ -181,44 +197,62 @@ test("Renovate's validator accepts the repo config", async () => {
   await npx(["renovate-config-validator", "--strict", "--no-global", CONFIG]);
 });
 
-test("Dependabot covers every .github directory with an external action pin, and every pin is a bare 40-character SHA", () => {
-  verifyDependabotCoverage(ROOT);
+test("Dependabot covers every .github directory with an external action pin, groups updates by dependency-name, every pin is a bare 40-character SHA, and each action uses one SHA", () => {
+  verifyGithubActionPins(ROOT);
+});
+
+test("Action pin check rejects the same external action pinned to two different SHAs", () => {
+  const fixtureRoot = actionPinsFixture("mixed-sha-fixture", {
+    directories: ["/", "/.github/helper"],
+    workflowPin: "actions/checkout@0000000000000000000000000000000000000000",
+    extraFiles: {
+      ".github/helper/action.yml": [
+        "runs:",
+        "  using: composite",
+        "  steps:",
+        "    - uses: actions/checkout@1111111111111111111111111111111111111111",
+        "",
+      ].join("\n"),
+    },
+  });
+  assert.throws(
+    () => verifyGithubActionPins(fixtureRoot),
+    /expected one SHA for actions\/checkout across \.github\//,
+  );
 });
 
 test("Dependabot coverage rejects a composite action in an unlisted directory with a flow-style step", () => {
-  const fixtureRoot = join(scratch, "dependabot-flow-fixture");
-  const files = {
-    ".github/dependabot.yml": [
-      "version: 2",
-      "updates:",
-      '  - package-ecosystem: "github-actions"',
-      "    directories:",
-      '      - "/"',
-      "    schedule:",
-      '      interval: "weekly"',
-      "",
-    ].join("\n"),
-    ".github/workflows/ci.yml": [
-      "on: push",
-      "jobs:",
-      "  check:",
-      "    runs-on: ubuntu-latest",
-      "    steps:",
-      "      - uses: actions/checkout@0000000000000000000000000000000000000000",
-      "",
-    ].join("\n"),
-    ".github/unlisted-action/action.yml": [
-      "runs:",
-      "  using: composite",
-      "  steps: [{ uses: actions/checkout@0000000000000000000000000000000000000000 }]",
-      "",
-    ].join("\n"),
-  };
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(fixtureRoot, path)), { recursive: true });
-    writeFileSync(join(fixtureRoot, path), text);
-  }
-  assert.throws(() => verifyDependabotCoverage(fixtureRoot), /\/\.github\/unlisted-action/);
+  const fixtureRoot = actionPinsFixture("dependabot-flow-fixture", {
+    directories: ["/"],
+    workflowPin: "actions/checkout@0000000000000000000000000000000000000000",
+    extraFiles: {
+      ".github/unlisted-action/action.yml": [
+        "runs:",
+        "  using: composite",
+        "  steps: [{ uses: actions/checkout@0000000000000000000000000000000000000000 }]",
+        "",
+      ].join("\n"),
+    },
+  });
+  assert.throws(() => verifyGithubActionPins(fixtureRoot), /\/\.github\/unlisted-action/);
+});
+
+test("Dependabot coverage rejects a github-actions config without group-by: dependency-name across directories", () => {
+  const fixtureRoot = actionPinsFixture("dependabot-ungrouped-fixture", {
+    directories: ["/", "/.github/helper"],
+    grouped: false,
+    workflowPin: "actions/checkout@0000000000000000000000000000000000000000",
+    extraFiles: {
+      ".github/helper/action.yml": [
+        "runs:",
+        "  using: composite",
+        "  steps:",
+        "    - uses: actions/checkout@0000000000000000000000000000000000000000",
+        "",
+      ].join("\n"),
+    },
+  });
+  assert.throws(() => verifyGithubActionPins(fixtureRoot), /group-by: dependency-name/);
 });
 
 test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard approval while minors, patches and workflow refs open pull requests, and action SHA pins are left to Dependabot", async () => {
