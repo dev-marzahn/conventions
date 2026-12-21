@@ -10,7 +10,8 @@ jitpack=${JITPACK_URL:-https://jitpack.io}
 wait_seconds=${JITPACK_WAIT_SECONDS:-1800}
 interval_seconds=${JITPACK_INTERVAL_SECONDS:-20}
 request_seconds=30
-modules=(catalog plugins rules testing)
+scripts=$(cd "$(dirname "$0")" && pwd)
+. "$scripts/modules.sh"
 
 group="com.github.${repository/\//.}"
 repository_path="com/github/$repository"
