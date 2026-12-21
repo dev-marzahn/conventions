@@ -13,20 +13,29 @@ The detekt, test-tier and Android Lint plugins they apply are in [quality.md](qu
 
 Move the build's wrapper first: [the Gradle version](catalog.md#the-gradle-version).
 
-Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`. JitPack serves the plugin markers
-under its own group, as `com.github.dev-marzahn.conventions:conventions.<name>.gradle.plugin`, not at
+Every plugin ships in one artifact, `com.github.dev-marzahn.conventions:plugins`. The Pages Maven repository does not
+publish plugin markers, and JitPack serves them under `com.github.dev-marzahn.conventions` rather than
 `conventions.<name>:conventions.<name>.gradle.plugin`, where Gradle looks a plugin id up. So the consumer's
 `settings.gradle.kts` maps the `conventions` ids to the artifact, at the tag it pins
 ([pinning a release](../README.md#pinning-a-release)).
 
-In `pluginManagement`, insert `exclusiveContent` first in your existing `repositories` block. Keep your repositories
-and their content filters. The example lists only the repositories the conventions need:
+In `pluginManagement`, insert `exclusiveContent` first in your existing `repositories` block (or replace an existing
+`com.github.dev-marzahn.conventions` `exclusiveContent` block). Keep your other repositories and their content filters.
+The example lists only the repositories the conventions need:
 
 ```kotlin
 pluginManagement {
     repositories {
         exclusiveContent {
-            forRepository { maven("https://jitpack.io") }
+            forRepository {
+                maven(
+                    if (providers.gradleProperty("conventionsRepo").orNull == "jitpack") {
+                        "https://jitpack.io"
+                    } else {
+                        "https://dev-marzahn.github.io/conventions/maven"
+                    },
+                )
+            }
             filter { includeGroup("com.github.dev-marzahn.conventions") }
         }
         google()
@@ -43,10 +52,13 @@ pluginManagement {
 }
 ```
 
-Renovate bumps it: [the Renovate preset](keeping-up.md#the-renovate-preset).
+Renovate bumps it: [the Renovate preset](keeping-up.md#the-renovate-preset). Pin the same version as
+[the catalog](catalog.md#importing-it).
 
 Use the same `exclusiveContent` block in [`dependencyResolutionManagement`](catalog.md#importing-it) for the
-[rules artifact](quality.md#detekt) the detekt plugin adds.
+[rules artifact](quality.md#detekt) the detekt plugin adds, and configure
+[signature verification](catalog.md#verifying-signatures). For a GitHub Pages outage, see
+[JitPack fallback](catalog.md#jitpack-fallback).
 
 The artifact brings the Kotlin Gradle plugin and AGP at the catalog's `kotlin` and `agp` versions, and the detekt
 Gradle plugin at the catalog's `detekt`. Load the plugins once in the root `build.gradle.kts`:
