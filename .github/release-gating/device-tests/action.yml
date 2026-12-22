@@ -18,33 +18,12 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-      with:
-        distribution: temurin
-        java-version: ${{ inputs.java-version }}
-    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-    - name: Let the emulator use KVM
-      shell: bash
-      run: |
-        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
-          sudo tee /etc/udev/rules.d/99-kvm4all.rules
-        sudo udevadm control --reload-rules
-        sudo udevadm trigger --name-match=kvm
-    - id: sdk
-      shell: bash
-      run: echo "home=$ANDROID_HOME" >>"$GITHUB_OUTPUT"
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: ${{ steps.sdk.outputs.home }}/system-images/android-${{ inputs.api-level }}/google_apis/x86_64
-        key: system-image-${{ inputs.api-level }}-google_apis-x86_64
     - name: Run the device tests
-      uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+      uses: ./.release-gating/.github/release-gating/emulator
       env:
         DEVICE_TEST_TASK: ${{ inputs.device-test-task }}
       with:
-        api-level: ${{ inputs.api-level }}
-        target: google_apis
-        arch: x86_64
-        emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-        working-directory: ${{ inputs.working-directory }}
         script: ./gradlew "$DEVICE_TEST_TASK" --continue
+        api-level: ${{ inputs.api-level }}
+        java-version: ${{ inputs.java-version }}
+        working-directory: ${{ inputs.working-directory }}

@@ -23,10 +23,10 @@ internal fun Project.checkApiLevels(
         val variantTask = detektTaskOf(variant.name)
         val nestedTasks = variant.nestedComponents.map { detektTaskOf(it.name) }.toSet()
         val minSdk = variant.minSdk.apiLevel
-        val apiLevelConfig = tasks.register<WriteDetektConfig>("write${variantTask.capitalized()}ApiLevelConfig") {
+        val apiLevelConfig = tasks.register<WriteTextFile>("write${variantTask.capitalized()}ApiLevelConfig") {
             description = "Writes the minSdk and API database the conventions.NewApi rule reads for $variantTask."
             text.set(bootClasspath.map { newApiConfig(minSdk, apiDatabaseOf(it)) })
-            configFile.set(layout.buildDirectory.file("conventions/detekt/$variantTask-api-level.yml"))
+            file.set(layout.buildDirectory.file("conventions/detekt/$variantTask-api-level.yml"))
         }
         tasks.withType<Detekt>().named { it == variantTask || it in nestedTasks }.configureEach {
             classpath.from(bootClasspath)

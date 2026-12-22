@@ -1,0 +1,46 @@
+12-22 15:42:49.562   673   703 I am_proc_start: [0,5995,10215,dev.marzahn.conventions.smokefixture,next-top-activity,{dev.marzahn.conventions.smokefixture/dev.marzahn.conventions.smokefixture.MainActivity}]
+12-22 15:42:50.022  6023  6023 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-22 15:42:50.022  6023  6023 F DEBUG   : Build fingerprint: 'google/sdk_gphone64_arm64/emu64a:16/BE2A.250530.026.F3/13894323:userdebug/dev-keys'
+12-22 15:42:50.022  6023  6023 F DEBUG   : Revision: '0'
+12-22 15:42:50.022  6023  6023 F DEBUG   : ABI: 'arm64'
+12-22 15:42:50.022  6023  6023 F DEBUG   : Timestamp: 2026-12-22 15:42:49.804618441+0000
+12-22 15:42:50.022  6023  6023 F DEBUG   : Process uptime: 1s
+12-22 15:42:50.022  6023  6023 F DEBUG   : Cmdline: dev.marzahn.conventions.smokefixture
+12-22 15:42:50.022  6023  6023 F DEBUG   : pid: 5995, tid: 5995, name: ns.smokefixture  >>> dev.marzahn.conventions.smokefixture <<<
+12-22 15:42:50.022  6023  6023 F DEBUG   : uid: 10215
+12-22 15:42:50.022  6023  6023 F DEBUG   : tagged_addr_ctrl: 0000000000000001 (PR_TAGGED_ADDR_ENABLE)
+12-22 15:42:50.022  6023  6023 F DEBUG   : pac_enabled_keys: 000000000000000f (PR_PAC_APIAKEY, PR_PAC_APIBKEY, PR_PAC_APDAKEY, PR_PAC_APDBKEY)
+12-22 15:42:50.022  6023  6023 F DEBUG   : signal 11 (SIGSEGV), code 0 (SI_USER from pid 6019, uid 0), fault addr --------
+12-22 15:42:50.022  6023  6023 F DEBUG   :     x0  fffffffffffffffc  x1  0000007fc48ec800  x2  0000000000000010  x3  00000000000002a5
+12-22 15:42:50.022  6023  6023 F DEBUG   :     x4  0000000000000000  x5  0000000000000008  x6  00000000ffffffff  x7  000000006ff85430
+12-22 15:42:50.022  6023  6023 F DEBUG   :     x8  0000000000000016  x9  0000000000000004  x10 0000000000000001  x11 0000000000000000
+12-22 15:42:50.022  6023  6023 F DEBUG   :     x12 b4000077f9dd6ec8  x13 b4000077f9de00f0  x14 0000000000046e10  x15 0000011fa8e8d0b7
+12-22 15:42:50.022  6023  6023 F DEBUG   :     x16 00000078c5236c40  x17 00000078c2354c8c  x18 00000078dc930000  x19 0000000000000000
+12-22 15:42:50.022  6023  6023 F DEBUG   :     x20 0000000000000000  x21 0000000000000000  x22 00000000000002a5  x23 b4000077f9de23d0
+12-22 15:42:50.022  6023  6023 F DEBUG   :     x24 00000078dba65880  x25 0000007fc48ec800  x26 00000000000002a5  x27 7fffffffffffffff
+12-22 15:42:50.022  6023  6023 F DEBUG   :     x28 b4000077f9dd6ec8  x29 0000007fc48ec920
+12-22 15:42:50.022  6023  6023 F DEBUG   :     lr  00000078c52288ac  sp  0000007fc48ec7a0  pc  00000078c23a0188  pst 0000000060001000
+12-22 15:42:50.022  6023  6023 F DEBUG   : 22 total frames
+12-22 15:42:50.022  6023  6023 F DEBUG   : backtrace:
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #00 pc 00000000000d5188  /apex/com.android.runtime/lib64/bionic/libc.so (__epoll_pwait+8) (BuildId: 2445fc73ede03b9536eef49355aff375)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #01 pc 00000000000168a8  /system/lib64/libutils.so (android::Looper::pollOnce(int, int*, int*, void**)+292) (BuildId: 97881ed1ac37c033984e97922ff9027b)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #02 pc 00000000001cf324  /system/lib64/libandroid_runtime.so (android::android_os_MessageQueue_nativePollOnce(_JNIEnv*, _jobject*, long, int)+44) (BuildId: d2709c129e71fb74eab7847fbed936ba)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #03 pc 000000000083e370  /system/framework/arm64/boot-framework.oat (art_jni_trampoline+112) (BuildId: 9c1b1c982121166d73574b76a3bd22852a41523a)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #04 pc 0000000000521ccc  /system/framework/arm64/boot-framework.oat (android.os.MessageQueue.nextLegacy+268) (BuildId: 9c1b1c982121166d73574b76a3bd22852a41523a)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #05 pc 000000000052879c  /system/framework/arm64/boot-framework.oat (android.os.MessageQueue.next+44) (BuildId: 9c1b1c982121166d73574b76a3bd22852a41523a)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #06 pc 000000000051a8f8  /system/framework/arm64/boot-framework.oat (android.os.Looper.loopOnce+88) (BuildId: 9c1b1c982121166d73574b76a3bd22852a41523a)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #07 pc 000000000051a824  /system/framework/arm64/boot-framework.oat (android.os.Looper.loop+244) (BuildId: 9c1b1c982121166d73574b76a3bd22852a41523a)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #08 pc 000000000025030c  /system/framework/arm64/boot-framework.oat (android.app.ActivityThread.main+1500) (BuildId: 9c1b1c982121166d73574b76a3bd22852a41523a)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #09 pc 0000000000328460  /apex/com.android.art/lib64/libart.so (art_quick_invoke_static_stub+640) (BuildId: b229f9d1b6196afaae086f29f029f907)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #10 pc 00000000003224a0  /apex/com.android.art/lib64/libart.so (_jobject* art::InvokeMethod<(art::PointerSize)8>(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, _jobject*, _jobject*, unsigned long)+544) (BuildId: b229f9d1b6196afaae086f29f029f907)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #11 pc 00000000005c5af8  /apex/com.android.art/lib64/libart.so (art::Method_invoke(_JNIEnv*, _jobject*, _jobject*, _jobjectArray*) (.__uniq.165753521025965369065708152063621506277)+32) (BuildId: b229f9d1b6196afaae086f29f029f907)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #12 pc 00000000002d6104  /system/framework/arm64/boot.oat (art_jni_trampoline+116) (BuildId: 77456caa68a3fea1e678f6934a75ea083a49f342)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #13 pc 00000000007f1dd4  /system/framework/arm64/boot-framework.oat (com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run+116) (BuildId: 9c1b1c982121166d73574b76a3bd22852a41523a)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #14 pc 00000000007f8e20  /system/framework/arm64/boot-framework.oat (com.android.internal.os.ZygoteInit.main+3040) (BuildId: 9c1b1c982121166d73574b76a3bd22852a41523a)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #15 pc 0000000000328460  /apex/com.android.art/lib64/libart.so (art_quick_invoke_static_stub+640) (BuildId: b229f9d1b6196afaae086f29f029f907)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #16 pc 0000000000327098  /apex/com.android.art/lib64/libart.so (art::JValue art::InvokeWithVarArgs<_jmethodID*>(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, _jmethodID*, std::__va_list)+800) (BuildId: b229f9d1b6196afaae086f29f029f907)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #17 pc 000000000064a850  /apex/com.android.art/lib64/libart.so (art::JNI<true>::CallStaticVoidMethodV(_JNIEnv*, _jclass*, _jmethodID*, std::__va_list)+156) (BuildId: b229f9d1b6196afaae086f29f029f907)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #18 pc 00000000000ff09c  /system/lib64/libandroid_runtime.so (_JNIEnv::CallStaticVoidMethod(_jclass*, _jmethodID*, ...)+104) (BuildId: d2709c129e71fb74eab7847fbed936ba)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #19 pc 000000000012918c  /system/lib64/libandroid_runtime.so (android::AndroidRuntime::start(char const*, android::Vector<android::String8> const&, bool)+904) (BuildId: d2709c129e71fb74eab7847fbed936ba)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #20 pc 0000000000004564  /system/bin/app_process64 (main+1200) (BuildId: bc83fa691872471af3dc0c1a72a63d9b)
+12-22 15:42:50.022  6023  6023 F DEBUG   :       #21 pc 0000000000069ec8  /apex/com.android.runtime/lib64/bionic/libc.so (__libc_init+120) (BuildId: 2445fc73ede03b9536eef49355aff375)

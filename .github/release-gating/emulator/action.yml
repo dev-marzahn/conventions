@@ -1,0 +1,48 @@
+name: Run a script on an emulator
+description: Sets up the JDK and Gradle, cold-boots an emulator from a cached system image and runs the script while it is up
+
+inputs:
+  script:
+    description: The commands to run once the emulator has booted; each line runs in a shell of its own
+    required: true
+  api-level:
+    description: The API level of the emulator, as the SDK names it, e.g. 26 or 37.0
+    required: true
+  java-version:
+    description: The JDK the build runs on, Temurin
+    required: true
+  working-directory:
+    description: The directory the script runs in, relative to the repository root
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+    - name: Let the emulator use KVM
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+          sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - id: sdk
+      shell: bash
+      run: echo "home=$ANDROID_HOME" >>"$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ steps.sdk.outputs.home }}/system-images/android-${{ inputs.api-level }}/google_apis/x86_64
+        key: system-image-${{ inputs.api-level }}-google_apis-x86_64
+    - name: Boot the emulator and run the script
+      uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+      with:
+        api-level: ${{ inputs.api-level }}
+        target: google_apis
+        arch: x86_64
+        emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        working-directory: ${{ inputs.working-directory }}
+        script: ${{ inputs.script }}

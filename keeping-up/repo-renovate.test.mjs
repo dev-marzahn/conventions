@@ -261,7 +261,7 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
   const pluginsBuild = readFileSync(join(ROOT, "plugins", "build.gradle.kts"), "utf8");
   const rulesBuild = readFileSync(join(ROOT, "rules", "build.gradle.kts"), "utf8");
   const checkWorkflow = readFileSync(join(ROOT, ".github", "workflows", "check.yml"), "utf8");
-  const deviceTestsAction = readFileSync(join(ROOT, ".github", "release-gating", "device-tests", "action.yml"), "utf8");
+  const emulatorAction = readFileSync(join(ROOT, ".github", "release-gating", "emulator", "action.yml"), "utf8");
 
   const kotlin = releasesAbove([tomlVersion(catalogToml, "kotlin"), tomlVersion(libsToml, "kotlin")]);
   const agp = releasesAbove([tomlVersion(catalogToml, "agp")]);
@@ -327,7 +327,7 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
       "plugins/build.gradle.kts": pluginsBuild,
       "rules/build.gradle.kts": rulesBuild,
       ".github/workflows/check.yml": checkWorkflow,
-      ".github/release-gating/device-tests/action.yml": deviceTestsAction,
+      ".github/release-gating/emulator/action.yml": emulatorAction,
       ".github/workflows/versioned-action.yml": [
         "on: push",
         "jobs:",
@@ -475,7 +475,7 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
     );
     for (const expectedFile of [
       ".github/workflows/check.yml",
-      ".github/release-gating/device-tests/action.yml",
+      ".github/release-gating/emulator/action.yml",
       ".github/workflows/sha-action.yml",
     ]) {
       assert.ok(

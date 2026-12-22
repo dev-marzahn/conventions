@@ -1,9 +1,6 @@
-import dev.marzahn.conventions.gradle.SHARED_JAVA_VERSION
-import dev.marzahn.conventions.gradle.SHARED_MIN_SDK
-import dev.marzahn.conventions.gradle.SHARED_TARGET_SDK
 import dev.marzahn.conventions.gradle.configureReleaseSigning
 import dev.marzahn.conventions.gradle.failOnWarnings
-import dev.marzahn.conventions.gradle.sharedCompileSdk
+import dev.marzahn.conventions.gradle.useSharedLevels
 
 plugins {
     id("com.android.application")
@@ -13,17 +10,7 @@ plugins {
 }
 
 android {
-    compileSdk { sharedCompileSdk() }
-
-    defaultConfig {
-        minSdk = SHARED_MIN_SDK
-        targetSdk = SHARED_TARGET_SDK
-    }
-
-    compileOptions {
-        sourceCompatibility = SHARED_JAVA_VERSION
-        targetCompatibility = SHARED_JAVA_VERSION
-    }
+    useSharedLevels()
 
     buildTypes {
         release {
