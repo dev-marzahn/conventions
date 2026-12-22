@@ -6,6 +6,7 @@ The rules artifact holds one rule set, `conventions`.
 
 With [conventions.detekt](quality.md#detekt), run `check`. If you also apply
 [conventions.test-tiers](quality.md#test-tiers), you can run `fastCheck` instead.
+Findings in Android device tests show in [`detektNonDebug`](quality.md#which-tasks-run-where), not in `check`.
 The [shared config](../plugins/src/main/resources/dev/marzahn/conventions/gradle/detekt.yml)
 enables the `conventions` rules below except `NewApi`. See [the API-level rule](quality.md#the-api-level-rule)
 for Android variants.
@@ -51,6 +52,68 @@ The rule reports:
 For example, `assertEquals(300, transition.durationMillis)` reports, while `assertEquals(300, count)`
 and `assertEquals(1.seconds, network.timeout)` pass. Test fixtures, mutable properties, custom getters
 and expressions such as `assertEquals(Dimens.padding + gap, width)` also pass.
+
+## `conventions` / `MeasuredTimeAssertion`
+
+A test that asserts on measured time fails on a slow machine and doesn't check what the code did.
+In test sources, `assertTrue(measureTime { engine.run(script) } < 5.seconds)` reports.
+`assertEquals(ScriptResult.OutOfTime, engine.run(script))` passes.
+
+The rule checks Kotlin test, JUnit 4 and JUnit 5 assertions, AssertJ and Truth chains, and `assert`,
+`check` and `require`. It reports a duration from:
+
+- `measureTime`, `measureTimedValue`, `measureNanoTime` or `measureTimeMillis`;
+- `elapsedNow()` on a mark from `TimeSource.Monotonic`;
+- the difference between two such marks, or two readings of `System.nanoTime()`,
+  `System.currentTimeMillis()` or Android's `SystemClock`.
+
+It follows the duration through local `val`s, arithmetic and scope functions such as `let`. It doesn't
+follow a `var`, a property, a collection or a function of yours that takes or returns the duration, so
+`samples.max() < 5.seconds`, `isQuick(took)` and `timed() < 5.seconds` pass. Differences of
+`Clock.System.now()` also pass.
+
+A time that you only log or put in the failure message passes, as does a duration that the code under
+test returns.
+
+Assert the result instead. If the code itself depends on time, pass it a `TimeSource` and use a
+`TestTimeSource` in the test. To track speed, log the time in a benchmark.
+
+## `conventions` / `RealTimeWait`
+
+A test that waits on the real clock is slow, and its result depends on the machine. In test sources
+the rule reports:
+
+- `Thread.sleep`, `TimeUnit.sleep` and `SystemClock.sleep`, even inside `runTest`.
+- `delay` in `runBlocking` or on a real dispatcher, such as `withContext(Dispatchers.Default)` inside
+  `runTest`.
+- `withTimeoutOrNull` in real time when the test expects the timeout or ignores the result, as in
+  `assertNull(withTimeoutOrNull(100) { saved.first() })`.
+- A `while` or `do` loop whose condition reads the real clock, as in
+  `while (!mark.hasPassedNow()) engine.load()`.
+- A `while` or `do` loop that yields, sleeps or delays and checks a real deadline in its body, as in
+  `while (!isSaved()) { if (mark.hasPassedNow()) break; Thread.yield() }`.
+- A `while` or `do` loop that yields, sleeps or delays inside a real timeout, as in
+  `withTimeout(5.seconds) { while (!isSaved()) delay(10) }`.
+
+Wait for a signal instead: a `Flow`, a latch, a future or Compose's `waitUntil`. A timeout that only
+stops a hung test is fine: `withTimeout(5.seconds) { saved.first { it } }` passes, as does
+`withTimeoutOrNull(5.seconds) { saved.first { it } } ?: error("not saved")`. For delays, use `runTest`,
+where `delay` and timeouts run in virtual time. To show that nothing happened, let the work finish,
+then assert the state.
+
+A deadline checked only in the body passes if the loop has no pause:
+`while (true) { if (mark.hasPassedNow()) break; engine.load() }`.
+
+Inside a real timeout, a loop that yields passes when it is bounded by a count, empties a collection,
+or waits on a latch, future or channel. A count kept in an `AtomicInteger` doesn't qualify. The loop
+also passes when it calls another suspend function outside its exit checks, which can hide real
+polling: `while (!isSaved()) { refresh(); yield() }` passes if `refresh` suspends. A sleep or real
+`delay` in any of these loops still reports.
+
+The rule skips a wait when it can't tell which clock applies. `suspend fun settle() = delay(100)`
+passes even if a test calls it from `runBlocking`, as does a `delay` inside your own wrapper around
+`runBlocking`. It also misses a deadline hidden in a helper such as `isLate()`, `Thread::sleep` passed
+as a reference and `assertFailsWith<TimeoutCancellationException>`.
 
 ## `conventions` / `FallbackWithoutCause`
 
