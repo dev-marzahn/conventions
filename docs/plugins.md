@@ -1,6 +1,6 @@
 # Convention plugins
 
-The KMP library, Android app and JVM app plugins: their ids, what each sets, and the values a consumer sets itself.
+The KMP library, Android app, JVM app and smoke plugins: their ids, what each sets, and the values a consumer sets.
 The detekt, test-tier and Android Lint plugins they apply are in [quality.md](quality.md), and
 `conventions.feature-flags`, which a module adds beside one of them, in [flags.md](flags.md).
 
@@ -9,6 +9,8 @@ The detekt, test-tier and Android Lint plugins they apply are in [quality.md](qu
 | `conventions.kmp-library` | A Kotlin Multiplatform library with a JVM and an Android target | `org.jetbrains.kotlin.multiplatform`, `com.android.kotlin.multiplatform.library`, `conventions.detekt`, `conventions.test-tiers`, `conventions.android-lint` |
 | `conventions.android-app` | An Android app | `com.android.application`, `conventions.detekt`, `conventions.test-tiers`, `conventions.android-lint` |
 | `conventions.kotlin-jvm` | A Kotlin JVM app or library | `org.jetbrains.kotlin.jvm`, `conventions.detekt`, `conventions.test-tiers` |
+| `conventions.android-smoke` | An Android app, beside `conventions.android-app`: [the smoke build](#the-smoke-build) | `com.android.application` |
+| `conventions.android-smoke-test` | The module that walks that build | `com.android.test`, `conventions.detekt` |
 
 ## Applying them
 
@@ -128,16 +130,18 @@ warnings as errors.
 
 ## What each sets
 
-| Setting | `kmp-library` | `android-app` | `kotlin-jvm` |
-| --- | --- | --- | --- |
-| Targets | `jvm()` and `android`, with a `jvmShared` source set group over both (`jvmSharedMain`, `jvmSharedTest`) | | |
-| JVM target | 17, on both targets | 17, through `compileOptions` | 17 |
-| Compiles against the JDK API of the JVM target | `jvm` target: `-Xjdk-release` | | `-Xjdk-release` for Kotlin, `release` for Java |
-| `compileSdk` | 37.1 | 37.1 | |
-| `minSdk` | 26 | 26 | |
-| `targetSdk` | | 37 | |
-| Kotlin warnings are errors | yes | yes | yes |
-| Release build | | minified, resources shrunk, `proguard-android-optimize.txt`, [signed from the environment](#signing-the-release-build) | |
+| Setting | `kmp-library` | `android-app` | `kotlin-jvm` | `android-smoke-test` |
+| --- | --- | --- | --- | --- |
+| Targets | `jvm()` and `android`, with a `jvmShared` source set group over both (`jvmSharedMain`, `jvmSharedTest`) | | | |
+| JVM target | 17, on both targets | 17, through `compileOptions` | 17 | 17, through `compileOptions` |
+| Compiles against the JDK API of the JVM target | `jvm` target: `-Xjdk-release` | | `-Xjdk-release` for Kotlin, `release` for Java | |
+| `compileSdk` | 37.1 | 37.1 | | 37.1 |
+| `minSdk` | 26 | 26 | | 26 |
+| `targetSdk` | | 37 | | 37 |
+| Kotlin warnings are errors | yes | yes | yes | yes |
+| Release build | | minified, resources shrunk, `proguard-android-optimize.txt`, [signed from the environment](#signing-the-release-build) | | |
+
+`conventions.android-smoke` sets only [the smoke build](#the-smoke-build).
 
 ## Setting your own values
 
@@ -221,6 +225,114 @@ A blank variable counts as unset.
   `Incomplete Android release signing configuration; missing environment variables:` and each missing name.
 
 The debug build keeps the debug key in all three cases.
+
+## The smoke build
+
+`conventions.android-smoke` adds the build type `smoke`: a copy of the app's `release`, shrunk by the same R8 rules, but
+signed with the debug key and running on fake data. A module of its own holds the walk, a test that opens that build
+and uses it from outside, as a user would.
+
+Start from an app that applies `conventions.android-app`. Add each line to what the named block holds and keep the
+app's own settings there. Substitute the app's module for `:app` and its application id for `com.example.app`.
+
+1. In `settings.gradle.kts`, add `include(":smoke-test")` below the other modules. In the root `build.gradle.kts`, add
+   `id("conventions.android-smoke") apply false` and `id("conventions.android-smoke-test") apply false` to `plugins`.
+2. In the app's `build.gradle.kts`, add `id("conventions.android-smoke")` to `plugins`, below `conventions.android-app`.
+3. Give the app fake data. Where `src/main` gets its data, call a function that `src/debug`, `src/release` and
+   `src/smoke` each define, and return the fakes from the one in `src/smoke/kotlin`. The smoke build reads neither
+   `src/debug` nor `src/release`, so whatever both define needs a version in `src/smoke`.
+
+   If only the smoke build uses the fakes, keep them all in `src/smoke/kotlin` and go on to step 4. If the debug build
+   uses them too, share them through a library module, since the [copy-paste check](quality.md#copy-paste-check) fails
+   on a copy:
+
+   - Add `include(":fakes")` to `settings.gradle.kts`.
+   - Create `fakes/build.gradle.kts`, which applies `conventions.kmp-library` and sets
+     [its `namespace`](#setting-your-own-values), and move the fakes to `fakes/src/commonMain/kotlin`, or to
+     `fakes/src/androidMain/kotlin` if they use Android's API. The module can't depend on the app, so the app's types
+     that the fakes use go in a library module too.
+   - In the app's `build.gradle.kts`, add both lines to `dependencies`:
+
+     ```kotlin
+     "debugImplementation"(project(":fakes"))
+     "smokeImplementation"(project(":fakes"))
+     ```
+
+4. Create `smoke-test/build.gradle.kts`:
+
+   ```kotlin
+   plugins {
+       id("conventions.android-smoke-test")
+   }
+
+   android {
+       namespace = "com.example.app.walk"
+       targetProjectPath = ":app"
+   }
+
+   dependencies {
+       implementation(conventions.androidx.test.ext.junit)
+       implementation(conventions.androidx.test.runner)
+       implementation(conventions.androidx.test.uiautomator)
+   }
+   ```
+
+5. Create `smoke-test/src/main/kotlin/com/example/app/walk/AppWalk.kt`. Replace `Home` with a text on the first screen:
+
+   ```kotlin
+   package com.example.app.walk
+
+   import android.content.Intent
+   import androidx.test.ext.junit.runners.AndroidJUnit4
+   import androidx.test.platform.app.InstrumentationRegistry
+   import androidx.test.uiautomator.By
+   import androidx.test.uiautomator.UiDevice
+   import androidx.test.uiautomator.Until
+   import org.junit.Assert.assertNotNull
+   import org.junit.Test
+   import org.junit.runner.RunWith
+
+   @RunWith(AndroidJUnit4::class)
+   class AppWalk {
+       @Test
+       fun opensHome() {
+           val instrumentation = InstrumentationRegistry.getInstrumentation()
+           val context = instrumentation.context
+           val launch = checkNotNull(context.packageManager.getLaunchIntentForPackage("com.example.app"))
+           context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+           val home = UiDevice.getInstance(instrumentation).wait(Until.findObject(By.text("Home")), 10_000)
+           assertNotNull("The first screen never showed", home)
+       }
+   }
+   ```
+
+6. Start an emulator and run `./gradlew :smoke-test:connectedSmokeAndroidTest`. If the app's release build is installed
+   there, uninstall it first: it has the same application id but another key.
+7. Add [the smoke job](workflows.md#the-smoke-job) to the canary and nightly workflows.
+
+Open the app only as above, never with `am start -W` or with UI Automator's `startApp`, `startActivity` or
+`startActivityIntent` inside `uiAutomator { ... }`, which run it. On API 26 that command does not return when the app
+crashes at start, so the smoke job would report the crash only after 40 minutes.
+
+The smoke build's own settings go in the app's `build.gradle.kts`, where they apply after the copy of `release`:
+
+```kotlin
+androidComponents {
+    finalizeDsl { it.buildTypes.getByName("smoke").applicationIdSuffix = ".smoke" }
+}
+```
+
+This example changes the smoke build's application id. With it, use `com.example.app.smoke` in the walk's
+`getLaunchIntentForPackage` and as the `application-id` of [the smoke job](workflows.md#the-smoke-job).
+
+Most settings in `buildTypes { getByName("smoke") { ... } }` fail the build with that hint. These are dropped there
+without a message: `externalNativeBuild`, `shaders`, `javaCompileOptions`, `optimization`, `vcsInfo`, the test coverage
+switches and the legacy multidex files.
+
+`assemble` and `build` also build `smoke`; `check`, `fastCheck` and `lint` leave it out. `detektNonDebug` checks it and
+the walk, which it holds to the rules of test code. If the app has a detekt baseline per variant,
+[record one](quality.md#existing-findings) for `smoke` too.
 
 ## What adopting them breaks
 
