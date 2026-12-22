@@ -30,7 +30,13 @@ class SampleBuild private constructor(
     )
 
     init {
-        write("gradle.properties", "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g")
+        write(
+            "gradle.properties",
+            """
+            org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g
+            org.gradle.vfs.watch=false
+            """,
+        )
         write("settings.gradle.kts", settingsScript)
         write("build.gradle.kts", buildScript)
     }

@@ -11,6 +11,10 @@ on:
         description: The Gradle task that runs Android Lint when no nightly passed on the tagged commit; any error it reports stops the release; empty runs no Lint
         type: string
         default: lint
+      detekt-task:
+        description: The Gradle task that runs typed detekt on non-debug variants and device tests when no nightly passed on the tagged commit; empty runs no detekt, and it does not run when heavy-test-task and lint-task are both empty
+        type: string
+        default: detektNonDebug
       device-test-task:
         description: The Gradle task that runs the instrumented tests on an emulator when no nightly passed on the tagged commit; empty starts no emulator
         type: string
@@ -84,7 +88,7 @@ jobs:
           on-lookup-error: fail
 
   tests:
-    name: Run the heavy tests and Android Lint
+    name: Run the heavy tests, Android Lint and non-debug detekt
     needs: gate
     if: needs.gate.outputs.run-tests == 'true' && (inputs.heavy-test-task != '' || inputs.lint-task != '')
     runs-on: ubuntu-latest
@@ -107,6 +111,7 @@ jobs:
         with:
           heavy-test-task: ${{ inputs.heavy-test-task }}
           lint-task: ${{ inputs.lint-task }}
+          detekt-task: ${{ inputs.detekt-task }}
           java-version: ${{ inputs.java-version }}
           working-directory: ${{ inputs.working-directory }}
 
