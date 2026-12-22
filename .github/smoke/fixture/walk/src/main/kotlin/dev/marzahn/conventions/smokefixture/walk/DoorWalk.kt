@@ -18,7 +18,7 @@ class DoorWalk {
 
     @Test
     fun opensTheDoor() {
-        device.executeShellCommand("am start -W -n $APP/.MainActivity")
+        device.executeShellCommand("am start -n $APP/.MainActivity")
 
         val closedDoor = device.wait(Until.findObject(By.pkg(APP).text("Closed")), STEP_TIMEOUT_MILLIS)
         assertNotNull("The app never showed a closed door", closedDoor)
