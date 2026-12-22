@@ -53,7 +53,7 @@ auto-merges those updates.
 
 You need JDK 17 or newer, Node.js with `npm` and `npx` (the version is in
 [the drift check's tests](docs/keeping-up.md#tests)), and an Android SDK with
-platforms 36 and 37, named by `ANDROID_HOME` or by `sdk.dir` in the repo's
+platforms 36 and 37.1, named by `ANDROID_HOME` or by `sdk.dir` in the repo's
 `local.properties`. One
 command runs everything a pull request must pass, the same command the
 `check` job runs:
