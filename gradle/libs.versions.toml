@@ -6,7 +6,7 @@ detekt = "2.0.0-alpha.8"
 assertj = { module = "org.assertj:assertj-core", version = "3.27.7" }
 bcpg = { module = "org.bouncycastle:bcpg-jdk18on", version = "1.87" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.11.0" }
-ktor-client-core = { module = "io.ktor:ktor-client-core", version = "3.6.2" }
+ktor-client-core = { module = "io.ktor:ktor-client-core", version = "3.6.3" }
 snakeyaml-engine = { module = "org.snakeyaml:snakeyaml-engine", version = "3.2" }
 truth = { module = "com.google.truth:truth", version = "1.4.5" }
 

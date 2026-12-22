@@ -1,8 +1,8 @@
-import dev.marzahn.conventions.gradle.SHARED_COMPILE_SDK
 import dev.marzahn.conventions.gradle.SHARED_JVM_TARGET
 import dev.marzahn.conventions.gradle.SHARED_MIN_SDK
 import dev.marzahn.conventions.gradle.compileAgainstJdkOfJvmTarget
 import dev.marzahn.conventions.gradle.failOnWarnings
+import dev.marzahn.conventions.gradle.sharedCompileSdk
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
@@ -33,7 +33,7 @@ kotlin {
     }
 
     android {
-        compileSdk = SHARED_COMPILE_SDK
+        compileSdk { sharedCompileSdk() }
         minSdk = SHARED_MIN_SDK
         compilerOptions {
             jvmTarget = SHARED_JVM_TARGET
