@@ -18,6 +18,8 @@ private val fluentFactories = mapOf(
     "com.google.common.truth" to setOf("Truth.assertThat", "StandardSubjectBuilder.that"),
 )
 
+internal val fluentLibraries = fluentFactories.keys
+
 private val equalityNames = setOf("assertEquals", "isEqualTo")
 
 internal fun KtCallExpression.mayBeEquality() = mayCall(equalityNames)

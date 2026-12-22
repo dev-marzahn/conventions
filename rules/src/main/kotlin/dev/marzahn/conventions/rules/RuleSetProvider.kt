@@ -18,6 +18,8 @@ class ConventionsRuleSetProvider : RuleSetProvider {
             ::StateWrittenDuringLayout,
             ::FreshRememberKey,
             ::MigrationCallsLiveCode,
+            ::MeasuredTimeAssertion,
+            ::RealTimeWait,
         ),
     )
 }
