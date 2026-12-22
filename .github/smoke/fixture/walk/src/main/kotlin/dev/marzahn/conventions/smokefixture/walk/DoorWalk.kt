@@ -1,5 +1,6 @@
 package dev.marzahn.conventions.smokefixture.walk
 
+import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -14,11 +15,14 @@ private const val STEP_TIMEOUT_MILLIS = 10_000L
 
 @RunWith(AndroidJUnit4::class)
 class DoorWalk {
-    private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
 
     @Test
     fun opensTheDoor() {
-        device.executeShellCommand("am start -n $APP/.MainActivity")
+        val context = instrumentation.context
+        val launch = checkNotNull(context.packageManager.getLaunchIntentForPackage(APP))
+        context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
         val closedDoor = device.wait(Until.findObject(By.pkg(APP).text("Closed")), STEP_TIMEOUT_MILLIS)
         assertNotNull("The app never showed a closed door", closedDoor)
