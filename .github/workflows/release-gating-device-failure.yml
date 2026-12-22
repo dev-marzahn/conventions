@@ -5,7 +5,7 @@ on:
     types: [labeled]
 
 concurrency:
-  group: release-gating-device-failure-${{ github.ref }}
+  group: release-gating-device-failure-${{ github.ref }}-${{ github.event.label.name }}
 
 permissions: {}
 

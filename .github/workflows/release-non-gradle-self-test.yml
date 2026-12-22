@@ -5,7 +5,7 @@ on:
     types: [labeled]
 
 concurrency:
-  group: release-non-gradle-self-test-${{ github.ref }}
+  group: release-non-gradle-self-test-${{ github.ref }}-${{ github.event.label.name }}
 
 permissions: {}
 

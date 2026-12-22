@@ -1,4 +1,5 @@
 plugins {
-    alias(conventions.plugins.android.application) apply false
-    id("com.android.test") version conventions.versions.agp apply false
+    id("conventions.android-app") apply false
+    id("conventions.android-smoke") apply false
+    id("conventions.android-smoke-test") apply false
 }
