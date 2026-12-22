@@ -103,9 +103,14 @@ _, directory, consumer, judged_commit = sys.argv
 
 def wiring(name, lookup_error):
     with (Path(directory) / f"{name}.yml").open() as workflow:
-        jobs = yaml.safe_load(workflow)["jobs"]
+        doc = yaml.safe_load(workflow)
+    inputs = doc[True]["workflow_call"]["inputs"]
+    expect(f"{name}.inputs.detekt-task.default", inputs.get("detekt-task", {}).get("default"), "detektNonDebug")
+    jobs = doc["jobs"]
     gate, = [s for s in jobs["gate"]["steps"] if s.get("id") == "gate"]
     expect(f"{name}.gate.on-lookup-error", gate.get("with", {}).get("on-lookup-error"), lookup_error)
+    tests_step, = [s for s in jobs["tests"]["steps"] if s.get("uses") == "./.release-gating/.github/release-gating/tests"]
+    expect(f"{name}.tests.detekt-task", tests_step.get("with", {}).get("detekt-task"), "${{ inputs.detekt-task }}")
     for job in ("tests", "device-tests"):
         checkouts = [step.get("with", {}) for step in jobs[job]["steps"]
                      if step.get("uses", "").startswith("actions/checkout@")
