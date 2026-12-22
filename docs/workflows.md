@@ -378,8 +378,9 @@ them in a build job, add it to `release.needs` and pass the artifact name as `as
 
 For [feature flags](flags.md) that a JVM module or KMP library owns, a release that skips the suite relies on tests
 that ran with the nightly's flags, not release's. When `release.yml` runs the tasks itself, they run with release's.
-Flags that an Android app owns are [all on](flags.md#which-flags-tests-see) in its `heavyTest` and debug device tests
-in both cases.
+Flags that an Android app owns are [all on](flags.md#which-flags-tests-see) in the tests of its `debug` variant in both
+cases. If the app turns on the [unit tests of another build type](quality.md#unit-tests-of-other-variants), such as
+`release`, `heavyTest` also runs their heavy ones, on the nightly's flags or release's like a library's tests.
 
 ```yaml
 name: Release

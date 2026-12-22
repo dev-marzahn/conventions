@@ -15,9 +15,9 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 | Task | Runs | In CI |
 | --- | --- | --- |
 | `fastCheck` | [Compilation and fast tests](#test-tiers), [typed detekt on debug variants and JVM code](#which-tasks-run-where) and the [copy-paste check](#copy-paste-check) | [`gradle-check.yml`](workflows.md#check) |
-| `check` | The same typed detekt, the [copy-paste check](#copy-paste-check) and every unit test, heavy ones included | |
+| `check` | The same typed detekt, the [copy-paste check](#copy-paste-check) and the unit tests not marked heavy, [Android host tests and other variants' unit tests](#test-tiers) included | |
 | `detektNonDebug` | [Typed detekt on the other variants and the device tests](#which-tasks-run-where) | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
-| `heavyTest` | The unit tests marked heavy | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
+| `heavyTest` | The [unit tests marked heavy](#test-tiers) | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
 | `lint` | Android Lint | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
 
 ## Detekt
@@ -230,14 +230,67 @@ tiers:
 | Android app | `testDebugUnitTest` | `compileDebugKotlin` |
 | KMP library | `<JVM target name>Test` (`jvmTest` by default) | the main compilation of each platform target |
 
-- `fastTest` runs the tests not marked heavy.
+- `fastTest` and the plain task in the table run the tests not marked heavy. `check` runs the plain task.
 - `heavyTest` runs the tests marked heavy.
 - `fastCheck` runs the compile tasks and `fastTest` in no fixed order. The [task table](#quality-plugins) includes
   the checks from `conventions.detekt`.
 
-The plain unit-test task still runs every test, and `check` runs it. If you enable Android host tests in a KMP
-library, they stay out of the tiers. A KMP library needs exactly one JVM target: with none it gets no tiers,
+A KMP library needs exactly one JVM target: with none it gets no tiers, so its plain test tasks run heavy tests too,
 and with two the build fails.
+
+Android host tests in a KMP library, and an Android app's unit tests on any variant but `debug`, are off by default. If
+you turn them on, `check` runs their plain task, and their heavy tests get a task named after it plus `Heavy`:
+
+| Unit tests | Plain task, run by `check` | Heavy tests |
+| --- | --- | --- |
+| [Android host tests](#android-host-tests) in a KMP library | `testAndroidHostTest` | `testAndroidHostTestHeavy` |
+| [Unit tests of another variant](#unit-tests-of-other-variants) in an Android app, such as `release` | `testReleaseUnitTest` | `testReleaseUnitTestHeavy` |
+
+`heavyTest` starts each `...Heavy` task after its own tests, even if one of them fails. `fastCheck` runs neither kind.
+
+The plugin leaves the selection of a `Test` task you register yourself alone. Such a task runs heavy tests too, unless
+you exclude them, and neither `check` nor `heavyTest` runs it unless you add it there.
+
+### Android host tests
+
+Turn them on in the KMP library's `build.gradle.kts`. The plugin adds no dependencies to them, so declare what they
+need on the `androidHostTest` source set:
+
+```kotlin
+kotlin {
+    android {
+        withHostTest {}
+    }
+
+    sourceSets.named("androidHostTest") {
+        dependencies {
+            implementation(project.dependencies.platform(conventions.junit.bom))
+            implementation("org.jetbrains.kotlin:kotlin-test-junit5")
+            runtimeOnly(conventions.junit.platform.launcher)
+        }
+    }
+}
+```
+
+JUnit 4 host tests need [three more dependencies](#marking-a-test-heavy).
+
+### Unit tests of other variants
+
+Turn them on for a build type in the Android app's `build.gradle.kts`:
+
+```kotlin
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests.getValue("UnitTest").enable = true
+    }
+}
+```
+
+A build type of your own works the same way: with `staging` in place of `release`, the heavy tests run in
+`testStagingUnitTestHeavy`. A heavy test in `src/test` runs on `debug` and on each variant you turn on, whose
+[feature flags](flags.md#which-flags-tests-see) can differ.
+
+### Marking a test heavy
 
 Mark a slow JUnit 5 test class, or one test in it, with `@Tag("heavy")`:
 
@@ -271,6 +324,20 @@ kotlin.sourceSets.named("jvmTest") {
 }
 ```
 
+For JUnit 4 tests in `src/androidHostTest`, declare it on the `androidHostTest` source set too, with the Vintage engine
+and the `testing` artifact, next to the [dependencies every host test needs](#android-host-tests). Replace `X.Y.Z` with
+the version of the plugins:
+
+```kotlin
+kotlin.sourceSets.named("androidHostTest") {
+    dependencies {
+        implementation("junit:junit:4.13.2")
+        implementation("com.github.dev-marzahn.conventions:testing:X.Y.Z")
+        runtimeOnly("org.junit.vintage:junit-vintage-engine")
+    }
+}
+```
+
 Mark a slow JUnit 4 test with the `Heavy` category from the `testing` artifact:
 
 ```kotlin
@@ -284,6 +351,28 @@ class LegacyArchiveTest {
     fun importsEveryEntry() = Unit
 }
 ```
+
+### Running one heavy test
+
+Name the test on the module's `heavyTest`. Substitute your module's path for `:shared`:
+
+```sh
+./gradlew :shared:heavyTest --tests '*FullArchiveTest'
+```
+
+`--tests` filters only the task it follows, so the module's `...Heavy` tasks, if it has any, still run all their tests.
+To skip one, exclude it by name, as in `-x testAndroidHostTestHeavy` or `-x testReleaseUnitTestHeavy`.
+
+For a heavy test in Android host tests or in another variant's unit tests, name it on the `...Heavy` task instead:
+
+```sh
+./gradlew :shared:testAndroidHostTestHeavy --tests '*FullArchiveTest'
+```
+
+Check the name: if it matches no heavy test, `heavyTest` and the `...Heavy` tasks pass without running any.
+
+On a plain task such as `jvmTest`, a name that matches only heavy tests fails with `No tests found for given includes`.
+If you name a class that has both kinds, the plain task runs only the tests not marked heavy.
 
 ## Android Lint
 

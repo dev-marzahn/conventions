@@ -76,8 +76,11 @@ It depends on the module that owns the flags:
 - **JVM module or KMP library**: the flags of the channel the build names, in the tests of every module that reads
   them. A check that names no channel, such as [`gradle-check.yml`](workflows.md#check), runs on release's flags. Tests
   of a feature that is off there call its code directly, not through the flagged branch.
-- **Android app**: every flag is on in its `debug` variant, whatever the channel. `fastTest`, `fastCheck`, `heavyTest`
-  and `connectedDebugAndroidTest` test that variant, so they never run the branch for a flag that is off.
+- **Android app**: every flag is on in its `debug` variant, whatever the channel. `fastTest`, `fastCheck`
+  and `connectedDebugAndroidTest` test that variant, so they never run the branch for a flag that is off. `check` and
+  `heavyTest` test it too. If you [turn on the unit tests of another build
+  type](quality.md#unit-tests-of-other-variants), such as `release`, both also test that one, on the flags of the
+  channel the build names, or release's if it names none.
 
 ## Local runs
 
