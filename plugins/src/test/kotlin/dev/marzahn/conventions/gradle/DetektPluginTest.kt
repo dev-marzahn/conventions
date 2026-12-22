@@ -319,7 +319,7 @@ class DetektPluginTest {
 
             android {
                 namespace = "sample.$name"
-                compileSdk = $SHARED_COMPILE_SDK
+                compileSdk = 36
                 $androidSettings
             }
             """,
