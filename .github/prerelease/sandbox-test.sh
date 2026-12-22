@@ -79,8 +79,21 @@ jobs:
     permissions:
       contents: read
     uses: $workflows/prerelease-version.yml@$tested
-  publish:
+  build:
     needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: git clone --quiet --depth 1 --revision=$tested https://github.com/$source_repository .
+      - name: Build the app and check that its canary-only flag is on
+        env:
+          ORG_GRADLE_PROJECT_conventionsChannel: $channel
+        run: |
+          report=\$(./gradlew --quiet -p .github/prerelease/flags-fixture run)
+          echo "\$report"
+          grep -qxF 'CANARY_ONLY is on' <<<"\$report"
+  publish:
+    needs: [version, build]
     permissions:
       contents: write
     uses: $workflows/publish-prerelease.yml@$tested

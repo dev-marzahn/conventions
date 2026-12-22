@@ -1,7 +1,8 @@
 # Convention plugins
 
 The KMP library, Android app and JVM app plugins: their ids, what each sets, and the values a consumer sets itself.
-The detekt, test-tier and Android Lint plugins they apply are in [quality.md](quality.md).
+The detekt, test-tier and Android Lint plugins they apply are in [quality.md](quality.md), and
+`conventions.feature-flags`, which a module adds beside one of them, in [flags.md](flags.md).
 
 | Id | For | Applies |
 | --- | --- | --- |
