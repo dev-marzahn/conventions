@@ -132,7 +132,7 @@ warnings as errors.
 | Targets | `jvm()` and `android`, with a `jvmShared` source set group over both (`jvmSharedMain`, `jvmSharedTest`) | | |
 | JVM target | 17, on both targets | 17, through `compileOptions` | 17 |
 | Compiles against the JDK API of the JVM target | `jvm` target: `-Xjdk-release` | | `-Xjdk-release` for Kotlin, `release` for Java |
-| `compileSdk` | 37 | 37 | |
+| `compileSdk` | 37.1 | 37.1 | |
 | `minSdk` | 26 | 26 | |
 | `targetSdk` | | 37 | |
 | Kotlin warnings are errors | yes | yes | yes |

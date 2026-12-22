@@ -188,7 +188,8 @@ so a space-separated list won't work.
 
 Run `android sdk list --all --platform=linux_x86_64`. For each of `minSdk` and `compileSdk`, find the matching
 `system-images/android-<level>/google_apis/x86_64`. For a whole number, use the bare level if listed (26 or
-36), otherwise use the listed `.0` image (37.0 for 37). If you specified a minor version, match it exactly.
+36), otherwise use the listed `.0` image (37.0 for 37). For a minor version, use its exact image if listed,
+otherwise the `.0` image of the same major version (37.0 for 37.1).
 Copy `<level>` into the JSON array, quoting dotted levels to preserve the minor version: `[26, "37.0"]`.
 
 Each API level runs in a separate job with a 30-minute limit. The emulator cold-boots even on a cache hit.
