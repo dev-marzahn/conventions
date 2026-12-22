@@ -170,12 +170,14 @@ jobs:
 Pass the same inputs to `nightly.yml` and `release.yml`. The release checks the nightly's result, not which
 checks you enabled. If you have no device tests, drop `device-test-task` and `device-api-levels` from both
 examples. For a JVM-only build, set `lint-task: ''` under `with:`. If your build has no `heavyTest` task,
-set `heavy-test-task` to the name of the Gradle task that runs your heavy tests.
+set `heavy-test-task` to the name of the Gradle task that runs your heavy tests. If no module applies
+`conventions.detekt`, set `detekt-task: ''`: without the plugin there is no `detektNonDebug` task and the job fails.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `heavy-test-task` | `heavyTest` | Gradle task for the heavy tests |
+| `heavy-test-task` | `heavyTest` | Gradle task for the heavy tests. An empty string skips them. |
 | `lint-task` | `lint` | Android Lint task. An empty string skips Lint. |
+| `detekt-task` | `detektNonDebug` | Gradle task for typed detekt on [the variants `check` leaves out](quality.md#which-tasks-run-where). An empty string skips detekt. `release.yml` also skips it when `heavy-test-task` and `lint-task` are both empty. |
 | `device-test-task` | empty | Gradle task for instrumented tests. Leave empty to start no emulator. |
 | `device-api-levels` | empty | Required with `device-test-task`. Pass a JSON array as a string, using the SDK's API level names. |
 | `java-version` | `25` | Temurin JDK for the build |
@@ -505,5 +507,6 @@ link. It shows that both runs succeeded and that each left the `canary` tag on i
 prerelease there and no other release or draft. The last canary stays in the sandbox until the next test. The canaries
 carry no assets: `.github/prerelease/test-publish.sh` covers uploads against a simulated GitHub.
 
-To reproduce a Lint failure from the `tests` job, run `./gradlew lint --continue` in the consumer's Gradle
-build directory. Substitute the caller's `lint-task` if it differs from the default.
+To reproduce a Lint or detekt failure from the `tests` job, run `./gradlew lint --continue` or
+`./gradlew detektNonDebug --continue` in the consumer's Gradle build directory. Substitute the caller's `lint-task`
+or `detekt-task` if it differs from the default.

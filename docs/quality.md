@@ -14,8 +14,9 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 
 | Task | Runs | In CI |
 | --- | --- | --- |
-| `fastCheck` | [Compilation and fast tests](#test-tiers), typed detekt and the [copy-paste check](#copy-paste-check) | [`gradle-check.yml`](workflows.md#check) |
-| `check` | Typed detekt, the [copy-paste check](#copy-paste-check) and every unit test, heavy ones included | |
+| `fastCheck` | [Compilation and fast tests](#test-tiers), [typed detekt on debug variants and JVM code](#which-tasks-run-where) and the [copy-paste check](#copy-paste-check) | [`gradle-check.yml`](workflows.md#check) |
+| `check` | The same typed detekt, the [copy-paste check](#copy-paste-check) and every unit test, heavy ones included | |
+| `detektNonDebug` | [Typed detekt on the other variants and the device tests](#which-tasks-run-where) | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
 | `heavyTest` | The unit tests marked heavy | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
 | `lint` | Android Lint | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
 
@@ -32,11 +33,41 @@ error-level findings. The shared config:
 
 The plugin adds the rules artifact to `detektPlugins` at the version of the plugins.
 
-`check` and `fastCheck` run each detekt task that analyses with type resolution: `detektMain` and `detektTest` in a
-JVM module, `detektDebug`, `detektRelease` and their test tasks in an app, `detektMainJvm`, `detektMainAndroid` and
-the test compilations' tasks in a KMP library. The plain `detekt` task and the `*SourceSet` tasks analyse without
-types and stay out of `check`; a build that puts `detekt` back into `check` fails, naming the task. The typed tasks
-skip sources under the module's build directory, where generated code lands.
+### Which tasks run where
+
+A typed detekt task analyses with type resolution. `check` runs a module's typed tasks, test fixtures included, except
+the ones it leaves to `detektNonDebug`:
+
+- in an Android app or a `com.android.library` module, every task of a build type other than `debug`, and the device
+  tests of `debug`;
+- in a KMP library, the Android device tests;
+- in a `com.android.test` module, every task.
+
+With test fixtures, host tests and device tests turned on, and no build types beyond `debug` and `release`, the tasks
+are:
+
+| Module | `check` | `detektNonDebug` |
+| --- | --- | --- |
+| JVM | `detektMain`, `detektTest`, `detektTestFixtures` | None |
+| Android app or `com.android.library` | `detektDebug`, `detektDebugUnitTest`, `detektDebugTestFixtures` | `detektRelease`, `detektReleaseTestFixtures`, `detektDebugAndroidTest` |
+| KMP library | `detektMainJvm`, `detektTestJvm`, `detektMainAndroid`, `detektHostTestAndroid` | `detektDeviceTestAndroid` |
+| `com.android.test` | None | Every variant's task, `detektDebug` included |
+
+`fastCheck` runs the same typed tasks as `check`, but only modules with [test tiers](#test-tiers) have it. A
+`com.android.library` module has no `fastCheck`, so [`gradle-check.yml`](workflows.md#check) skips its typed detekt:
+run `check` for that module.
+
+The shared nightly and release workflows run `detektNonDebug` by default, through their
+[`detekt-task` input](workflows.md#shared-test-inputs). A finding in `src/release` or `src/androidTest` therefore
+passes `check` and fails the nightly. To catch it before you push, run:
+
+```sh
+./gradlew detektNonDebug
+```
+
+The plain `detekt` task and the `*SourceSet` tasks analyse without types and stay out of `check`; a build that puts
+`detekt` back into `check` fails, naming the task. The typed tasks skip sources under the module's build directory,
+where generated code lands.
 
 ### Unused imports in common code
 
@@ -113,8 +144,8 @@ baseline = file("detekt-baseline.xml")
 ```
 
 From the project root, substitute your module's path for `:shared`. Run `./gradlew :shared:tasks --all` to list
-its tasks. For each typed task in [`check`](#detekt), including test compilations, run the matching baseline
-task. For example, in a JVM module:
+its tasks. For each typed task in [`check` and `detektNonDebug`](#which-tasks-run-where), including test
+compilations, run the matching baseline task. For example, in a JVM module:
 
 ```sh
 ./gradlew :shared:detektBaselineMain :shared:detektBaselineTest
@@ -163,10 +194,11 @@ sets neither input itself. In tests and outside Android, `NewApi` stays off.
 
 ## Copy-paste check
 
-`conventions.detekt` adds `cpdCheck` to `check` and `fastCheck`. It flags repeated blocks of at least 17 Kotlin
-tokens within a module. It compares `.kt` files across the module's main source sets, including shared and
-platform code in KMP and the static Kotlin and Java source directories of Android app variants. It skips imports,
-test and test fixture source sets, and generated files under the module's build directory.
+`conventions.detekt` adds `cpdCheck` to `check`, and to `fastCheck` in modules with [test tiers](#test-tiers). It
+flags repeated blocks of at least 17 Kotlin tokens within a module. It compares `.kt` files across the module's main
+source sets, including shared and platform code in KMP and the static Kotlin and Java source directories of Android
+app variants. It skips imports, test and test fixture source sets, and generated files under the module's build
+directory.
 
 **On adoption**, existing duplicates fail both checks. To accept those copies, run this from the consumer's root:
 
