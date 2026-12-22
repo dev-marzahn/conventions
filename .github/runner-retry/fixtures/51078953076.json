@@ -1,0 +1,127 @@
+{
+  "jobs": [
+    {
+      "id": 157718699479,
+      "name": "version / Work out the prerelease version",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000007339,
+      "steps": [
+        {
+          "name": "Set up job"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "name": "Work out the version"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "id": 157718702675,
+      "name": "Test that no canary build is dropped",
+      "status": "completed",
+      "conclusion": "skipped",
+      "run_attempt": 1,
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 157718880804,
+      "name": "package / Build signed canary APK",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "runner_id": 1000007342,
+      "steps": [
+        {
+          "name": "Set up job"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "name": "Run actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad"
+        },
+        {
+          "name": "Run gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c"
+        },
+        {
+          "name": "Run dev-marzahn/conventions/.github/android-signing@103.0.0"
+        },
+        {
+          "name": "Build the release APK"
+        },
+        {
+          "name": "Stage the signed APK"
+        },
+        {
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "name": "Post Run gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c"
+        },
+        {
+          "name": "Post Run actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "id": 157718880844,
+      "name": "package / Build canary DMG",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_attempt": 1,
+      "runner_id": 0,
+      "steps": []
+    },
+    {
+      "id": 157718885270,
+      "name": "package / Build debug ${{ inputs.channel }} APK",
+      "status": "completed",
+      "conclusion": "skipped",
+      "run_attempt": 1,
+      "runner_id": null,
+      "steps": []
+    },
+    {
+      "id": 157730519400,
+      "name": "publish",
+      "status": "completed",
+      "conclusion": "skipped",
+      "run_attempt": 1,
+      "runner_id": null,
+      "steps": []
+    }
+  ],
+  "annotations": {
+    "157718880844": [
+      {
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+      },
+      {
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+      }
+    ]
+  }
+}
