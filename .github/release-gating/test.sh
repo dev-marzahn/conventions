@@ -119,6 +119,15 @@ release = wiring("release", "fail")
 for field in ("if", "strategy", "timeout-minutes"):
     expect(f"release.device-tests.{field} vs nightly", release["device-tests"].get(field), nightly["device-tests"][field])
 
+nightly_env = yaml.safe_load((Path(directory) / "nightly.yml").read_text()).get("env", {})
+for job in ("tests", "device-tests"):
+    suite, = [s for s in nightly[job]["steps"] if s.get("uses") == f"./.release-gating/.github/release-gating/{job}"]
+    env = {**nightly_env, **nightly[job].get("env", {}), **suite.get("env", {})}
+    expect(f"nightly.{job} channel", env.get("ORG_GRADLE_PROJECT_conventionsChannel"), "nightly")
+gating = Path(directory).parent / "release-gating"
+for source in (Path(directory) / "release.yml", gating / "tests/action.yml", gating / "device-tests/action.yml"):
+    expect(f"{source.name} in {source.parent.name} names a channel", "conventionsChannel" in source.read_text(), False)
+
 missing = {"gate", "tests", "device-tests"} - set(release["publish"].get("needs", []))
 if missing:
     sys.exit(f"FAIL: release.publish.needs missing {sorted(missing)}")
