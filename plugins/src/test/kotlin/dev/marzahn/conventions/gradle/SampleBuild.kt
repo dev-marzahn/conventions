@@ -103,7 +103,7 @@ class SampleBuild private constructor(
 
     companion object {
         private const val CLASS_FILE_VERSION_OF_JAVA_ZERO = 44
-        private val TEST_CASE = Regex("""<testcase name="(\w+)(?:\(\))?"""")
+        private val TEST_CASE = Regex("""<testcase name="(\w+)(?:\(\))?(?:\[\w+])?"""")
 
         fun withScripts(dir: File, settingsScript: String, buildScript: String): SampleBuild =
             SampleBuild(dir, settingsScript, buildScript)
