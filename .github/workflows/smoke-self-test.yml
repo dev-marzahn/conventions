@@ -5,7 +5,8 @@ on:
     types: [labeled]
 
 concurrency:
-  group: smoke-self-test-${{ github.ref }}
+  group: smoke-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
 
 permissions: {}
 

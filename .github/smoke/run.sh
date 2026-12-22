@@ -8,16 +8,16 @@ save_log() {
   mv "$SMOKE_DIR/logcat.partial" "$SMOKE_DIR/logcat.txt"
 }
 
-record() {
-  local pass=$1 status=0
-  shift
-  "$@" 2>&1 | tee "$SMOKE_DIR/$pass.log" || status=$?
-  echo "$status" >"$SMOKE_DIR/$pass.status"
-  [ "$status" -eq 0 ]
-}
-
 surface_pending_anr() {
   adb shell input keyevent KEYCODE_UNKNOWN || true
+}
+
+run_pass() {
+  local pass=$1 status=0
+  "$pass" 2>&1 | tee "$SMOKE_DIR/$pass.log" || status=$?
+  echo "$status" >"$SMOKE_DIR/$pass.status"
+  surface_pending_anr
+  [ "$status" -eq 0 ]
 }
 
 walk() {
@@ -33,13 +33,9 @@ monkey() {
 
 touch "$SMOKE_DIR/emulator-started"
 trap save_log EXIT
-adb logcat -G 16M
+adb logcat -b main,system,crash,events -G 16M
 adb shell settings put global hide_error_dialogs 1
 
-if record walk walk; then
-  surface_pending_anr
-  if [ "$MONKEY_EVENTS" -gt 0 ]; then
-    record monkey monkey || true
-    surface_pending_anr
-  fi
+if run_pass walk && [ "$MONKEY_EVENTS" -gt 0 ]; then
+  run_pass monkey || true
 fi

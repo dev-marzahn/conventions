@@ -3,11 +3,14 @@ set -euo pipefail
 
 case ${0##*/} in
   adb)
-    echo "$*" >>"$ADB_CALLS"
-    [[ $* != logcat\ -b* ]] || echo 'the device log'
+    echo "$*" >>"$CALLS"
+    [[ $* != logcat\ -b\ all\ -d* ]] || echo 'the device log'
     exit
     ;;
-  gradlew) exit "$WALK_STATUS" ;;
+  gradlew)
+    echo 'gradlew' >>"$CALLS"
+    exit "$WALK_STATUS"
+    ;;
 esac
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -119,20 +122,24 @@ ln -s "$here/test.sh" "$work/bin/adb"
 ln -s "$here/test.sh" gradlew
 
 run() {
+  local walk=$1 expected_order=$2 order
   rm -rf "$SMOKE_DIR"
   mkdir "$SMOKE_DIR"
-  : >"$work/adb-calls"
-  WALK_STATUS=$1 ADB_CALLS="$work/adb-calls" PATH="$work/bin:$PATH" "$here/run.sh" >/dev/null ||
-    complain "run.sh with a walk that exits $1 fails itself"
-  [ "$(<"$SMOKE_DIR/walk.status")" = "$1" ] || complain "a walk that exits $1 is recorded as $(<"$SMOKE_DIR/walk.status")"
-  [ "$(<"$SMOKE_DIR/logcat.txt")" = 'the device log' ] || complain "a walk that exits $1 leaves no log"
+  : >"$work/calls"
+  WALK_STATUS=$walk CALLS="$work/calls" PATH="$work/bin:$PATH" "$here/run.sh" >/dev/null ||
+    complain "run.sh with a walk that exits $walk fails itself"
+  [ "$(<"$SMOKE_DIR/walk.status")" = "$walk" ] || complain "a walk that exits $walk is recorded as $(<"$SMOKE_DIR/walk.status")"
+  [ "$(<"$SMOKE_DIR/logcat.txt")" = 'the device log' ] || complain "a walk that exits $walk leaves no log"
+  order=$(grep -oE 'logcat .*-G|gradlew|keyevent|monkey|logcat .*-d' "$work/calls" | paste -sd ' ' -)
+  [ "$order" = "logcat -b main,system,crash,events -G $expected_order logcat -b all -d" ] ||
+    complain "a walk that exits $walk with $MONKEY_EVENTS random events ran: $order"
 }
 
-run 0
-! grep -q monkey "$work/adb-calls" || complain 'random events are sent by default'
-MONKEY_EVENTS=300 run 0
-grep -qE "^shell monkey -p $app -s 7 .* 300$" "$work/adb-calls" ||
-  complain "300 events with seed 7 became $(grep monkey "$work/adb-calls")"
-MONKEY_EVENTS=300 run 1
+run 0 'gradlew keyevent'
+run 1 'gradlew keyevent'
+MONKEY_EVENTS=300 run 0 'gradlew keyevent monkey keyevent'
+grep -qE "^shell monkey -p $app -s 7 .* 300$" "$work/calls" ||
+  complain "300 events with seed 7 became $(grep monkey "$work/calls")"
+MONKEY_EVENTS=300 run 1 'gradlew keyevent'
 
 exit "$failed"
