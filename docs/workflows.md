@@ -1,7 +1,7 @@
 # Reusable workflows
 
-The check, pull request size, canary, nightly and release workflows: their files and the inputs a consumer passes,
-and the Android signing action. Call each one at the release tag the consumer pins
+The check, pull request size, canary, nightly, retry and release workflows: their files and the inputs a consumer
+passes, and the Android signing action. Call each one at the release tag the consumer pins
 ([pinning a release](../README.md#pinning-a-release)).
 
 No workflow takes a secret; the signing action reads the ones its job passes it ([signing](#signing)). Each job
@@ -14,6 +14,7 @@ asks for the least permission it needs, so the caller grants that much to the ca
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
+| `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `release.yml` | Checks the tagged commit and publishes the GitHub release | `actions: read`, `contents: write` |
 
 ## Check
@@ -232,6 +233,47 @@ commit for the second section. The caller's git-cliff configuration controls whi
 | `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached. Duplicate filenames across directories or artifacts, `#` in a path or control characters in a filename stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
 | `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`. |
 | `app-name` | empty | Ignored. It is accepted so that a call written for `release-workflows` runs. |
+
+### When GitHub has no runner
+
+When GitHub finds no runner for a build job, it cancels the job with the message
+`The job was not acquired by Runner of type hosted even after multiple attempts`, and `publish` is skipped.
+`retry-unacquired-jobs.yml` reruns such a run's failed jobs and the jobs that depend on them. It takes no inputs.
+
+A run can't rerun its own jobs before it ends, so call it from a workflow of its own. Add this as a new file on the
+default branch, for example `.github/workflows/retry.yml`, beside your canary and nightly workflows. GitHub starts a
+`workflow_run` workflow only from the default branch.
+
+```yaml
+name: Retry unacquired jobs
+on:
+  workflow_run:
+    workflows: [Canary, Nightly]
+    types: [completed]
+permissions: {}
+jobs:
+  retry:
+    permissions:
+      actions: write
+      checks: read
+    uses: dev-marzahn/conventions/.github/workflows/retry-unacquired-jobs.yml@X.Y.Z
+```
+
+The names under `workflows:` must match the `name:` of your canary and nightly workflows exactly. A run of a
+workflow with any other name does not start the retry.
+
+It reruns a finished run only when every job that failed or was cancelled never got a runner. It leaves the run
+alone when:
+
+- another job failed in its own steps, such as a build or signing error
+- a person or a newer push cancelled a job
+- two reruns are used up, counting any you started by hand
+- someone has already started the failed jobs again
+- a newer run of the same workflow exists on the same branch, whatever its state: rerunning the older one could
+  publish an older build over a newer one
+
+The retry job's log and summary say whether it reran the run, or why not. If a GitHub API call fails, the retry job
+fails without rerunning anything, and its log names the call.
 
 ## Release
 
@@ -478,7 +520,8 @@ the version with or without a stable tag.
 
 On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint`, the
 `test-*.sh` scripts in `.github/prerelease/` and the `test.sh` in each of `.github/pr-size/`,
-`.github/release-this-repo/`, `.github/release-gating/` and `.github/android-signing/`.
+`.github/release-this-repo/`, `.github/release-gating/`, `.github/runner-retry/` and `.github/android-signing/`.
+`.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 
 To check the nightly and release on a pull request, add one of these labels, then remove it. Every release they
 run uses `dry-run: true`.

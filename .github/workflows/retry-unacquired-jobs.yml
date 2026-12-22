@@ -1,0 +1,36 @@
+name: Retry unacquired jobs
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Rerun the jobs GitHub never gave a runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .runner-retry
+          sparse-checkout: |
+            .github/prerelease
+            .github/runner-retry
+          persist-credentials: false
+      - name: Rerun the failed jobs if none of them got a runner
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          .runner-retry/.github/runner-retry/retry.sh "$RUN" "$RUN_NUMBER" "$WORKFLOW" "$HEAD_BRANCH" |
+            tee -a "$GITHUB_STEP_SUMMARY"
