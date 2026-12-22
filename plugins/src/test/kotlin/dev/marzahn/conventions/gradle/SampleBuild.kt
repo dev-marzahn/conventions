@@ -83,7 +83,7 @@ class SampleBuild private constructor(
                     withEnvironment(mergedEnvironment(environment))
                 }
             }
-            .withArguments(*tasks, "--stacktrace", "--configuration-cache")
+            .withArguments(*tasks, "--stacktrace", "--configuration-cache", "--no-watch-fs")
             .forwardOutput()
 
     private fun mergedEnvironment(overrides: Map<String, String?>): Map<String, String> =

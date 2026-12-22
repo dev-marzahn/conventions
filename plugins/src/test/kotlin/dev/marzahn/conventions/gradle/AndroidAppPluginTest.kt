@@ -31,6 +31,17 @@ class AndroidAppPluginTest {
     }
 
     @Test
+    fun `an Android app builds with the catalog's Coil and Compose at the shared compile SDK`() {
+        sample(
+            """
+            dependencies {
+                implementation(conventions.coil.compose)
+            }
+            """,
+        ).run("assembleDebug")
+    }
+
+    @Test
     fun `an Android app compiles for the JVM target and SDK levels it sets`() {
         val sample = sample(
             """
@@ -49,7 +60,8 @@ class AndroidAppPluginTest {
             androidComponents {
                 finalizeDsl {
                     println(
-                        "compileSdk=${'$'}{it.compileSdk} minSdk=${'$'}{it.defaultConfig.minSdk} " +
+                        "compileSdk=${'$'}{it.compileSdk}.${'$'}{it.compileSdkMinor} " +
+                            "minSdk=${'$'}{it.defaultConfig.minSdk} " +
                             "targetSdk=${'$'}{it.defaultConfig.targetSdk}",
                     )
                 }
@@ -59,7 +71,7 @@ class AndroidAppPluginTest {
 
         val result = sample.run("compileDebugKotlin")
 
-        assertContains(result.output, "compileSdk=36 minSdk=31 targetSdk=36")
+        assertContains(result.output, "compileSdk=36.null minSdk=31 targetSdk=36")
         assertEquals(setOf(21), sample.classFileJavaVersions("Sample"))
     }
 }
