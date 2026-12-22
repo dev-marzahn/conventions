@@ -1,0 +1,82 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "rules",
+    "version": "104.0.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.4"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "rules-104.0.0.jar",
+          "url": "rules-104.0.0.jar",
+          "size": 313114,
+          "sha512": "6b5c03821dc07067c7fbeab0eb279a462b83c16472278e88efab6a07d2de4d7a70543d6ce1d55486a100f38f24269017b549898e311cc15112784e771cea4725",
+          "sha256": "cbcff87d48cf1cbca30d67a30c042f7eba6e330ef388d0cad024a23496f3642a",
+          "sha1": "7366fff35e1e85e11303e9e0e1a466d54bab9d5b",
+          "md5": "78666b3772c1c58024fd053ed0a602c8"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "rules-104.0.0.jar",
+          "url": "rules-104.0.0.jar",
+          "size": 313114,
+          "sha512": "6b5c03821dc07067c7fbeab0eb279a462b83c16472278e88efab6a07d2de4d7a70543d6ce1d55486a100f38f24269017b549898e311cc15112784e771cea4725",
+          "sha256": "cbcff87d48cf1cbca30d67a30c042f7eba6e330ef388d0cad024a23496f3642a",
+          "sha1": "7366fff35e1e85e11303e9e0e1a466d54bab9d5b",
+          "md5": "78666b3772c1c58024fd053ed0a602c8"
+        }
+      ]
+    }
+  ]
+}
