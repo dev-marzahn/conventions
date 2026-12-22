@@ -97,7 +97,7 @@ private fun Project.applyReleaseSigning(
         keyAlias = config.keyAlias
         keyPassword = config.keyPassword
     }
-    android.buildTypes.named(RELEASE_SIGNING_CONFIG_NAME) {
+    android.buildTypes.named(RELEASE_BUILD_TYPE) {
         signingConfig = releaseSigning
     }
 }
@@ -107,7 +107,7 @@ private fun Project.failReleaseTasksOnIncompleteSigning(missing: List<String>) {
         missingVariables.set(missing)
     }
     val androidComponents = extensions.getByType<ApplicationAndroidComponentsExtension>()
-    androidComponents.onVariants(androidComponents.selector().withBuildType(RELEASE_SIGNING_CONFIG_NAME)) { variant ->
+    androidComponents.onVariants(androidComponents.selector().withBuildType(RELEASE_BUILD_TYPE)) { variant ->
         variant.lifecycleTasks.registerPreBuild(verify)
     }
 }

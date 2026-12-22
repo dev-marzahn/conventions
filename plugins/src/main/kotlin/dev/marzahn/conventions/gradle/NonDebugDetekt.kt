@@ -8,8 +8,6 @@ import com.android.build.api.variant.Variant
 
 internal const val NON_DEBUG_DETEKT_TASK = "detektNonDebug"
 
-private const val DEBUG_BUILD_TYPE = "debug"
-
 internal fun deferNonDebugDetektTasks(
     androidComponents: AndroidComponentsExtension<*, *, *>,
     nonDebugTasks: MutableSet<String>,

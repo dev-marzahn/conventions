@@ -53,7 +53,7 @@ class SharedDetektConfigTest {
     }
 
     private fun bundledConfig(): URL = assertNotNull(
-        WriteDetektConfig::class.java.getResource("detekt.yml"),
+        WriteTextFile::class.java.getResource("detekt.yml"),
         "The shared detekt config is missing from the plugins resources.",
     )
 

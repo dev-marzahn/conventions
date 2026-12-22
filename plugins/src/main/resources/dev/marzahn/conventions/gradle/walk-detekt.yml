@@ -1,0 +1,37 @@
+complexity:
+  TooManyFunctions:
+    active: false
+
+exceptions:
+  InstanceOfCheckForException:
+    active: false
+  ThrowingExceptionsWithoutMessageOrCause:
+    active: false
+  TooGenericExceptionCaught:
+    active: false
+
+naming:
+  FunctionNaming:
+    active: false
+
+performance:
+  SpreadOperator:
+    active: false
+
+potential-bugs:
+  UnsafeCallOnNullableType:
+    active: false
+
+standard-library:
+  ForEachOnRange:
+    active: false
+
+style:
+  ForbiddenMethodCall:
+    active: false
+  MagicNumber:
+    active: false
+
+conventions:
+  RunBlockingOutsideMain:
+    active: false

@@ -5,7 +5,6 @@ import dev.detekt.gradle.DetektCreateBaselineTask
 import dev.detekt.gradle.extensions.DetektExtension
 import java.io.File
 import kotlin.io.path.invariantSeparatorsPathString
-import org.gradle.api.DefaultTask
 import org.gradle.api.DomainObjectCollection
 import org.gradle.api.Project
 import org.gradle.api.file.ConfigurableFileCollection
@@ -14,14 +13,10 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
-import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.OutputFile
-import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.setProperty
 import org.gradle.kotlin.dsl.withType
-import org.gradle.work.DisableCachingByDefault
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
@@ -29,32 +24,6 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 internal const val UNTYPED_DETEKT_TASK = "detekt"
 
 private val TYPED_KMP_PLATFORMS = setOf(KotlinPlatformType.jvm, KotlinPlatformType.androidJvm)
-
-@DisableCachingByDefault(because = "Writing a short text file is cheaper than fetching it from a cache.")
-internal abstract class WriteDetektConfig : DefaultTask() {
-    @get:Input
-    abstract val text: Property<String>
-
-    @get:OutputFile
-    abstract val configFile: RegularFileProperty
-
-    @TaskAction
-    fun write() {
-        configFile.get().asFile.writeText(text.get())
-    }
-}
-
-private val sharedDetektConfigText: String =
-    requireNotNull(WriteDetektConfig::class.java.getResource("detekt.yml")) {
-        "The shared detekt config is missing from the plugins artifact."
-    }.readText()
-
-internal fun Project.registerSharedDetektConfig(): TaskProvider<WriteDetektConfig> =
-    tasks.register<WriteDetektConfig>("writeSharedDetektConfig") {
-        description = "Writes the shared detekt config bundled with the convention plugins."
-        text.set(sharedDetektConfigText)
-        configFile.set(layout.buildDirectory.file("conventions/detekt/shared.yml"))
-    }
 
 internal fun isTypedDetektTask(name: String): Boolean =
     name != UNTYPED_DETEKT_TASK && !name.endsWith("SourceSet")
@@ -101,7 +70,7 @@ internal fun Project.configureKmpDetekt(
 private fun Project.registerKmpSharedSourceRootsConfig(
     typedTargets: DomainObjectCollection<KotlinTarget>,
     basePath: DirectoryProperty,
-): TaskProvider<WriteDetektConfig> {
+): TaskProvider<WriteTextFile> {
     val sharedRootsYaml = basePath.map { baseDir ->
         val normalizedBase = baseDir.asFile.toPath().toAbsolutePath().normalize()
         val compilations = typedTargets.flatMap { it.compilations }
@@ -120,10 +89,10 @@ private fun Project.registerKmpSharedSourceRootsConfig(
         |
         """.trimMargin()
     }
-    return tasks.register<WriteDetektConfig>("writeKmpSharedSourceRootsConfig") {
+    return tasks.register<WriteTextFile>("writeKmpSharedSourceRootsConfig") {
         description = "Writes the shared KMP source roots for UnusedImport filtering on typed detekt tasks."
         text.set(sharedRootsYaml)
-        configFile.set(layout.buildDirectory.file("conventions/detekt/kmp-shared-source-roots.yml"))
+        file.set(layout.buildDirectory.file("conventions/detekt/kmp-shared-source-roots.yml"))
     }
 }
 
@@ -133,7 +102,7 @@ private fun Project.configureKmpCompilation(
     typedTargetNames: Provider<Set<String>>,
     extensionBaseline: RegularFileProperty,
     extensionBasePath: DirectoryProperty,
-    sharedSourceRootsConfig: TaskProvider<WriteDetektConfig>,
+    sharedSourceRootsConfig: TaskProvider<WriteTextFile>,
 ) {
     val projectLayout = layout
     val providerFactory = providers

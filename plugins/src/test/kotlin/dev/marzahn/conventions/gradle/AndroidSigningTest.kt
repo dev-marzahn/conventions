@@ -107,15 +107,6 @@ class AndroidSigningTest {
         assertApkSignedBy(apkIn("build/outputs/apk/debug"), "CN=Android Debug")
     }
 
-    private fun assertApkSignedBy(apk: File, expectedSigner: String) {
-        val cert = verifyApk(apk)
-        assertEquals(0, cert.exitCode, cert.output)
-        assertContains(cert.output, expectedSigner)
-    }
-
-    private fun signingEnvironment(overrides: Map<String, String> = emptyMap()): Map<String, String?> =
-        SIGNING_ENV_VARS.associateWith { null } + overrides
-
     private fun apksIn(relativeDir: String): List<File> =
         dir.root.resolve(relativeDir).walk().filter { it.isFile && it.extension == "apk" }.toList()
 
@@ -159,45 +150,8 @@ class AndroidSigningTest {
         return file
     }
 
-    private fun verifyApk(apk: File): ProcessOutput =
-        exec(apkSigner().absolutePath, "verify", "--print-certs", apk.absolutePath)
-
     private fun keytool(): File {
         val executable = if (isWindows()) "keytool.exe" else "keytool"
         return File(System.getProperty("java.home"), "bin/$executable")
-    }
-
-    private fun apkSigner(): File {
-        val sdkRoot = requireNotNull(System.getenv("ANDROID_HOME")) {
-            "ANDROID_HOME is unset."
-        }
-        val buildTools = File(sdkRoot, "build-tools")
-        val executable = if (isWindows()) "apksigner.bat" else "apksigner"
-        val signer = buildTools.listFiles()
-            ?.filter { it.isDirectory }
-            ?.sortedByDescending { it.name }
-            ?.map { File(it, executable) }
-            ?.firstOrNull { it.isFile }
-        return requireNotNull(signer) { "No $executable found under $buildTools" }
-    }
-
-    private fun isWindows(): Boolean =
-        System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
-
-    private fun exec(vararg command: String): ProcessOutput {
-        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readText()
-        return ProcessOutput(process.waitFor(), output)
-    }
-
-    private data class ProcessOutput(val exitCode: Int, val output: String)
-
-    private companion object {
-        val SIGNING_ENV_VARS = setOf(
-            "ANDROID_KEYSTORE_FILE",
-            "ANDROID_KEYSTORE_PASSWORD",
-            "ANDROID_KEY_ALIAS",
-            "ANDROID_KEY_PASSWORD",
-        )
     }
 }
