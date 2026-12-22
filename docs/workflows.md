@@ -1,6 +1,6 @@
 # Reusable workflows
 
-The check, pull request size, canary, nightly, retry and release workflows: their files and the inputs a consumer
+The check, pull request size, canary, nightly, smoke, retry and release workflows: their files and the inputs a consumer
 passes, and the Android signing action. Call each one at the release tag the consumer pins
 ([pinning a release](../README.md#pinning-a-release)).
 
@@ -14,6 +14,7 @@ asks for the least permission it needs, so the caller grants that much to the ca
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
+| `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `release.yml` | Checks the tagged commit and publishes the GitHub release | `actions: read`, `contents: write` |
 
@@ -85,7 +86,9 @@ in the pull request's description saying why. Anything else is split into pull r
 ## Canary and nightly
 
 Trigger a canary on pushes to the default branch and a nightly on a schedule. Serialize publishes per channel
-so two runs never move the same tag at once. The examples keep the running workflow and the latest pending run.
+so two runs never move the same tag at once. In the examples, a newer push replaces the waiting run and never cancels
+the running one, so the next canary builds the newest commit. Don't set `queue: max`: it builds every push in turn,
+and a busy `main` then gets ever further ahead of its canary.
 Keep a `cliff.toml` at the root of the calling repository. You can publish before your first stable release.
 
 Keep GitHub's immutable releases off in a repository that publishes `canary` or `nightly`. Each publish replaces the
@@ -100,7 +103,8 @@ gh api 'repos/{owner}/{repo}/immutable-releases' --jq .enabled
 ```
 
 The `env` at the top of each example passes the channel to the app's own [build job](#the-build-job), which turns on
-that channel's [feature flags](flags.md).
+that channel's [feature flags](flags.md). Without [a smoke build](plugins.md#the-smoke-build), leave out
+[the `smoke` job](#the-smoke-job) and its name in `needs`.
 
 ```yaml
 name: Canary
@@ -117,8 +121,16 @@ jobs:
     permissions:
       contents: read
     uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  smoke:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/smoke.yml@X.Y.Z
+    with:
+      channel: canary
+      application-id: com.example.app
+      smoke-task: ':smoke-test:connectedSmokeAndroidTest'
   publish:
-    needs: version
+    needs: [version, smoke]
     permissions:
       contents: write
     uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
@@ -167,8 +179,19 @@ jobs:
     permissions:
       contents: read
     uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  smoke:
+    needs: tests
+    if: needs.tests.outputs.tested == 'true'
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/smoke.yml@X.Y.Z
+    with:
+      channel: nightly
+      application-id: com.example.app
+      smoke-task: ':smoke-test:connectedSmokeAndroidTest'
+      monkey-events: 500
   publish:
-    needs: version
+    needs: [version, smoke]
     permissions:
       contents: write
     uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
@@ -176,6 +199,61 @@ jobs:
       channel: nightly
       built-version: ${{ needs.version.outputs.version }}
 ```
+
+### What each channel checks
+
+With the examples on this page, a channel publishes only after these passed:
+
+| Check | Canary | Nightly | Release |
+| --- | --- | --- | --- |
+| [The walk](#the-smoke-job) on the shrunk app | yes | yes, then random events | only as part of a nightly that passed on the commit |
+| Heavy tests, Lint, `detektNonDebug`, device tests | no | yes | yes, unless a nightly passed on the commit |
+
+None of them waits for `fastCheck`, which [the check](#check) runs on pull requests and on `main`.
+
+### The smoke job
+
+`smoke.yml` runs the walk of the app's [smoke build](plugins.md#the-smoke-build) on an emulator. It fails if the walk
+fails, or if the app crashes or stops responding (ANR), even when the walk itself passes.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `channel` | required | `canary` or `nightly`: whose [feature flags](flags.md) the build gets and whose tag marks the last published build. The `env` at the top of the examples does not reach this workflow. |
+| `application-id` | required | The smoke build's application id, any suffix included |
+| `smoke-task` | required | The full path of the walk module's `connectedSmokeAndroidTest` |
+| `api-level` | `37.0` | The emulator's API level, [as the SDK names it](#shared-test-inputs). For several levels, run the job in a `matrix`. |
+| `monkey-events` | `0` | How many random events (`adb shell monkey`) the app gets after the walk; the job fails if they take over 20 minutes |
+| `monkey-seed` | `1` | The seed of those events: the same seed sends the same ones |
+| `java-version` | `25` | Temurin JDK for the build |
+| `working-directory` | `.` | Gradle build directory relative to the repository root |
+
+Keep `smoke` in the `needs` of `publish`: nothing else stops a build that crashes. If `publish` has an `if:`, keep
+`always()` and `!cancelled()` out of it, since they let it run after a failed job.
+
+If your canary or nightly also has a `pull_request` trigger, give `smoke` the condition
+`if: github.event_name != 'pull_request'`. Nothing should be published from a pull request, and the job would start an
+emulator there. `publish` is then skipped on pull requests too, because it needs `smoke`. If `smoke` already has an
+`if:`, as in the nightly example, keep that condition, in parentheses if it has an `||`, and add this one with `&&`:
+
+```yaml
+if: needs.tests.outputs.tested == 'true' && github.event_name != 'pull_request'
+```
+
+### When the smoke job fails
+
+Nothing is published, and the channel's tag stays on its last published build. The job's summary, repeated in the log
+of its step `Judge the walk`, says what failed, with the stack trace of a crash. R8 renamed the app's code there.
+Translate it with `retrace` from the Android SDK's command-line tools, here for a canary of the module `app`:
+
+```sh
+gh run download RUN_ID --name smoke-canary-api-37.0 --dir smoke-report
+retrace smoke-report/app/build/outputs/mapping/smoke/mapping.txt smoke-report/report.md
+```
+
+The artifact also has the device's log (`logcat.txt`) and Gradle's (`walk.log`). Under `Suspect commits`, the summary
+lists every commit since the channel's last published build, those whose own canary was replaced included. If that
+build passed the walk, one of them broke the app or the walk. `None` means that build has the same commits: look for a
+cause outside the code. Before the channel's first publish, the summary names only the tested commit.
 
 ### Shared test inputs
 
@@ -217,8 +295,8 @@ Each API level runs in a separate job with a 30-minute limit. The emulator cold-
 - Without a reachable stable tag, the base is `100.0.0` and the count includes every commit from the start
   through the build commit. For a history of three commits, you get `100.0.0+3.abc1234`.
 
-To ship binaries, add a build job that embeds this output and uploads artifacts, then make `publish` depend on
-both jobs.
+To ship binaries, add a build job that embeds this output and uploads artifacts, then add it to the `needs` of
+`publish`.
 
 `publish-prerelease.yml` has no outputs. It moves the channel tag to `github.sha` and replaces that channel's GitHub
 prerelease. The title is only the channel and the version without the commit: `Canary 102.11.0+5`,
@@ -477,7 +555,7 @@ the canary and nightly examples:
         run: ./gradlew assembleRelease
 ```
 
-In the canary and nightly examples, set `needs: [version, build]` on `publish` so it still reads the version output.
+In the canary and nightly examples, set `needs: [version, build, smoke]` on `publish`.
 Gradle takes the channel for the [feature flags](flags.md#passing-the-channel-in-ci) from the `env` at the top of
 those examples; without it, the build ships with release's flags.
 
@@ -520,7 +598,8 @@ the version with or without a stable tag.
 
 On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint`, the
 `test-*.sh` scripts in `.github/prerelease/` and the `test.sh` in each of `.github/pr-size/`,
-`.github/release-this-repo/`, `.github/release-gating/`, `.github/runner-retry/` and `.github/android-signing/`.
+`.github/release-this-repo/`, `.github/release-gating/`, `.github/runner-retry/`, `.github/smoke/` and
+`.github/android-signing/`. `.github/smoke/test.sh` judges recorded device logs.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 
 To check the nightly and release on a pull request, add one of these labels, then remove it. Every release they
@@ -547,8 +626,12 @@ It builds the fixture app in `.github/android-signing/fixture` unsigned, signs i
 throwaway keystore and step-level secrets, checks the APK's certificate with `apksigner`, and checks that a later
 step sees `ANDROID_KEYSTORE_FILE` and none of the four signing secrets. It names no environment and reads no secret.
 
-When you change `prerelease-version.yml`, `publish-prerelease.yml`, a script they run from `.github/prerelease/` or
-how `conventions.feature-flags` reads the channel, push the commit and publish two real canaries with it in the
+Add the `smoke-self-test` label to a pull request to run `smoke.yml` on API 26 and 37.0, then remove it. It walks the
+app in `.github/smoke/fixture` once healthy and once with a planted crash at start. The run always ends red: it is
+right when its last job, `Only the planted crashes failed`, passes.
+
+When you change `prerelease-version.yml`, `publish-prerelease.yml`, `smoke.yml`, a script they run, a smoke plugin or
+how `conventions.feature-flags` reads the channel, push the commit and publish real canaries with it in the
 sandbox repository [`dev-marzahn/conventions-sandbox`](https://github.com/dev-marzahn/conventions-sandbox). CI does
 not run this test:
 
@@ -562,12 +645,15 @@ able to push there with the protocol `gh` uses. Set git's `user.name` and `user.
 script commits in a fresh clone, which does not see an identity set only in this checkout.
 
 The script waits for unfinished sandbox runs, deletes every release in the sandbox and its `canary` tag, then pushes
-two commits to the sandbox's `main`. Each runs a canary through the workflows at `<commit>`. Its build job runs the
+to the sandbox's `main`. Each push starts a canary through the workflows at `<commit>`. Its build job runs the
 app in `.github/prerelease/flags-fixture` with the conventions built from `<commit>` and the channel `canary`, and
-fails unless the app's canary-only flag is on. Run one test at a time: they share the sandbox's `canary` channel.
+fails unless the app's canary-only flag is on. Its smoke job walks the app in `.github/smoke/fixture`.
+Run one test at a time: they share the sandbox's `canary` channel. A test builds four canaries, in about 20 minutes.
 
-A pass exits 0 and prints a link to each run, then `Passed: the second canary replaced the first:` and the release
-link. It shows that both runs succeeded, that the channel reached both builds and that each run left the `canary` tag
+A pass exits 0 and prints a link to each run, then `Passed: the crash was stopped, its fix and the newest of the burst
+were published:` and the release link. It shows that a crashing canary failed in its smoke job alone, listed the
+commits since the last published one and left the tag and the release as they were. Of three pushes while the fixed
+canary was building, only the newest was built, and the fixed one finished. Each published canary left the `canary` tag
 on its own commit, with one published prerelease there and no other release or draft. The last canary stays in the
 sandbox until the next test. The canaries carry no assets: `.github/prerelease/test-publish.sh` covers uploads
 against a simulated GitHub.

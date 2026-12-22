@@ -8,7 +8,7 @@ consumer pins it is in the [README](README.md).
 | Part | Where | Details |
 | --- | --- | --- |
 | Version catalog and the Gradle version | `catalog/` | [docs/catalog.md](docs/catalog.md) |
-| Convention plugins: KMP library, Android app, JVM app | `plugins/` | [docs/plugins.md](docs/plugins.md) |
+| Convention plugins: KMP library, Android app, JVM app, smoke build | `plugins/` | [docs/plugins.md](docs/plugins.md) |
 | Convention plugins: detekt, test tiers, Android Lint | `plugins/` | [docs/quality.md](docs/quality.md) |
 | Convention plugin: feature flags | `plugins/` | [docs/flags.md](docs/flags.md) |
 | The JUnit 4 `Heavy` category the test tiers add | `testing/` | [docs/quality.md](docs/quality.md#test-tiers) |
