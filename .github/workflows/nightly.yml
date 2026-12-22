@@ -11,6 +11,10 @@ on:
         description: The Gradle task that runs Android Lint; empty runs no Lint
         type: string
         default: lint
+      detekt-task:
+        description: The Gradle task that runs typed detekt on non-debug variants and device tests; empty runs no detekt
+        type: string
+        default: detektNonDebug
       device-test-task:
         description: The Gradle task that runs the instrumented tests on an emulator, e.g. connectedDebugAndroidTest; empty starts no emulator
         type: string
@@ -61,7 +65,7 @@ jobs:
           on-lookup-error: run-tests
 
   tests:
-    name: Run the heavy tests and Android Lint
+    name: Run the heavy tests, Android Lint and non-debug detekt
     needs: gate
     if: needs.gate.outputs.run-tests == 'true'
     runs-on: ubuntu-latest
@@ -84,6 +88,7 @@ jobs:
         with:
           heavy-test-task: ${{ inputs.heavy-test-task }}
           lint-task: ${{ inputs.lint-task }}
+          detekt-task: ${{ inputs.detekt-task }}
           java-version: ${{ inputs.java-version }}
           working-directory: ${{ inputs.working-directory }}
 

@@ -230,6 +230,120 @@ class DetektPluginTest {
         assertContains(result.output, Regex("""Caller\.kt.*\[UseOrEmpty]"""))
     }
 
+    @Test
+    fun `an Android app checks its debug variant, and leaves release, androidTest and other build types to nightly`() {
+        val sample = SampleBuild(
+            dir.root,
+            "conventions.android-app",
+            """
+            android {
+                namespace = "sample.app"
+                buildTypes {
+                    create("benchmark") {
+                        initWith(getByName("release"))
+                    }
+                }
+            }
+            """,
+        )
+        sample.write("src/main/AndroidManifest.xml", "<manifest />")
+
+        assertDetektSplit(
+            sample,
+            checked = listOf(":detektDebug", ":detektDebugUnitTest"),
+            nonDebug = listOf(":detektRelease", ":detektDebugAndroidTest", ":detektBenchmark"),
+        )
+    }
+
+    @Test
+    fun `a KMP library checks its JVM, androidMain and host tests, and leaves device tests to nightly`() {
+        val sample = SampleBuild(
+            dir.root,
+            "conventions.kmp-library",
+            """
+            kotlin {
+                android {
+                    namespace = "sample.library"
+                    withHostTest {}
+                    withDeviceTest {}
+                }
+            }
+            """,
+        )
+
+        assertDetektSplit(
+            sample,
+            checked = listOf(":detektMainJvm", ":detektTestJvm", ":detektMainAndroid", ":detektHostTestAndroid"),
+            nonDebug = listOf(":detektDeviceTestAndroid"),
+        )
+    }
+
+    @Test
+    fun `a library checks its debug variant and fixtures, and a test module leaves every variant to nightly`() {
+        val sample = SampleBuild(
+            dir.root,
+            "conventions.detekt",
+            """
+            subprojects {
+                apply(plugin = "conventions.detekt")
+            }
+            """,
+        )
+        includeAndroidModule(sample, "app", "com.android.application")
+        includeAndroidModule(sample, "library", "com.android.library", "testFixtures { enable = true }")
+        includeAndroidModule(sample, "benchmark", "com.android.test", """targetProjectPath = ":app"""")
+
+        assertDetektSplit(
+            sample,
+            checked = listOf(
+                ":library:detektDebug",
+                ":library:detektDebugUnitTest",
+                ":library:detektDebugTestFixtures",
+            ),
+            nonDebug = listOf(
+                ":library:detektRelease",
+                ":library:detektReleaseTestFixtures",
+                ":library:detektDebugAndroidTest",
+                ":benchmark:detektDebug",
+            ),
+            checkTasks = listOf("check"),
+        )
+    }
+
+    private fun includeAndroidModule(sample: SampleBuild, name: String, plugin: String, androidSettings: String = "") {
+        sample.include(name)
+        sample.write(
+            "$name/build.gradle.kts",
+            """
+            plugins { id("$plugin") }
+
+            android {
+                namespace = "sample.$name"
+                compileSdk = 36
+                $androidSettings
+            }
+            """,
+        )
+    }
+
+    private fun assertDetektSplit(
+        sample: SampleBuild,
+        checked: List<String>,
+        nonDebug: List<String>,
+        checkTasks: List<String> = listOf("check", "fastCheck"),
+    ) {
+        for (task in checkTasks) {
+            assertRunsOnly(sample, task, runs = checked, skips = nonDebug)
+        }
+        assertRunsOnly(sample, "detektNonDebug", runs = nonDebug, skips = checked)
+    }
+
+    private fun assertRunsOnly(sample: SampleBuild, task: String, runs: List<String>, skips: List<String>) {
+        val dryRun = sample.run(task, "--dry-run").output
+        runs.forEach { assertContains(dryRun, "$it SKIPPED", message = "$it missing from $task") }
+        skips.forEach { assertFalse("$it SKIPPED" in dryRun, "$it ran in $task:\n$dryRun") }
+    }
+
     private fun emptyFunction(packageName: String) =
         """
         package $packageName
