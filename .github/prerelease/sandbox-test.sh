@@ -205,7 +205,10 @@ wait_until_building() {
   run_url=$(run_url_of "$1")
   for _ in {1..30}; do
     status=$(query_run "$run_url" status .status)
-    [ "$status" != in_progress ] || return 0
+    case $status in
+      in_progress) return ;;
+      completed) die "the run ended before the burst could be pushed: $run_url" ;;
+    esac
     sleep 4
   done
   die "the run is $status and did not start within two minutes: $run_url"
