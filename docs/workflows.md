@@ -230,6 +230,15 @@ fails, or if the app crashes or stops responding (ANR), even when the walk itsel
 Keep `smoke` in the `needs` of `publish`: nothing else stops a build that crashes. If `publish` has an `if:`, keep
 `always()` and `!cancelled()` out of it, since they let it run after a failed job.
 
+If your canary or nightly also has a `pull_request` trigger, give `smoke` the condition
+`if: github.event_name != 'pull_request'`. Nothing should be published from a pull request, and the job would start an
+emulator there. `publish` is then skipped on pull requests too, because it needs `smoke`. If `smoke` already has an
+`if:`, as in the nightly example, keep that condition, in parentheses if it has an `||`, and add this one with `&&`:
+
+```yaml
+if: needs.tests.outputs.tested == 'true' && github.event_name != 'pull_request'
+```
+
 ### When the smoke job fails
 
 Nothing is published, and the channel's tag stays on its last published build. The job's summary, repeated in the log
