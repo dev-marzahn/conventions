@@ -76,7 +76,7 @@ the consumer at `mavenLocal()` with version `dev`.
 | Catalog | `./gradlew :catalog:check` publishes the catalog to Maven local, imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. |
 | Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published to Maven local. Run them with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
-| Workflows and the signing action | The `Workflow tests` workflow and labelled self-test runs ([testing a change](docs/workflows.md#testing-a-change)). |
+| Workflows and the signing action | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease workflows, real canaries in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
 | Dependency updates and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the [drift tests](docs/keeping-up.md#tests), the consumer preset tests (`keeping-up/preset.test.mjs`) and checks for this repo's Renovate rules, Dependabot coverage and action pins (`keeping-up/repo-renovate.test.mjs`). |
 
 Before a release, run it against every consumer's checkout without
