@@ -1,0 +1,65 @@
+name: Smoke self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: smoke-self-test-${{ github.ref }}
+
+permissions: {}
+
+jobs:
+  healthy:
+    if: github.event.label.name == 'smoke-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: ['26', '37.0']
+    uses: ./.github/workflows/smoke.yml
+    with:
+      channel: canary
+      application-id: dev.marzahn.conventions.smokefixture
+      smoke-task: ':walk:connectedSmokeAndroidTest'
+      api-level: ${{ matrix.api-level }}
+      monkey-events: 500
+      working-directory: .github/smoke/fixture
+  crashing:
+    if: github.event.label.name == 'smoke-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: ['26', '37.0']
+    uses: ./.github/workflows/smoke.yml
+    with:
+      channel: nightly
+      application-id: dev.marzahn.conventions.smokefixture
+      smoke-task: ':walk:connectedSmokeAndroidTest'
+      api-level: ${{ matrix.api-level }}
+      working-directory: .github/smoke/fixture
+  expected:
+    name: Only the planted crashes failed
+    needs: [healthy, crashing]
+    if: ${{ !cancelled() && github.event.label.name == 'smoke-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      HEALTHY: ${{ needs.healthy.result }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: smoke-nightly-api-*
+          path: crashes
+      - run: |
+          [ "$HEALTHY" = success ] || { echo "::error::The healthy fixture ended in $HEALTHY"; exit 1; }
+          for api_level in 26 37.0; do
+            crash=crashes/smoke-nightly-api-$api_level
+            grep -xF '## dev.marzahn.conventions.smokefixture crashed' "$crash/report.md"
+            grep -F 'Planted crash at start' "$crash/report.md"
+            test -s "$crash/app/build/outputs/mapping/smoke/mapping.txt"
+          done

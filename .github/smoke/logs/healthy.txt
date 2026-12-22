@@ -1,0 +1,1 @@
+12-22 15:43:10.263   673   703 I am_proc_start: [0,6245,10215,dev.marzahn.conventions.smokefixture,next-top-activity,{dev.marzahn.conventions.smokefixture/dev.marzahn.conventions.smokefixture.MainActivity}]

@@ -1,0 +1,14 @@
+12-22 15:42:48.696   673   703 I am_proc_start: [0,5933,10215,dev.marzahn.conventions.smokefixture,next-top-activity,{dev.marzahn.conventions.smokefixture/dev.marzahn.conventions.smokefixture.MainActivity}]
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: FATAL EXCEPTION: main
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: Process: dev.marzahn.conventions.smokefixture, PID: 5933
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: android.app.RemoteServiceException$CrashedByAdbException: shell-induced crash
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at android.app.ActivityThread.throwRemoteServiceException(ActivityThread.java:2377)
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mthrowRemoteServiceException(Unknown Source:0)
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2741)
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:110)
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:248)
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:338)
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:9067)
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:593)
+12-22 15:42:48.861  5933  5933 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:932)

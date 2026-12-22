@@ -1,0 +1,15 @@
+12-22 15:43:09.381   673   703 I am_proc_start: [0,6125,10215,dev.marzahn.conventions.smokefixture,next-top-activity,{dev.marzahn.conventions.smokefixture/dev.marzahn.conventions.smokefixture.MainActivity}]
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: FATAL EXCEPTION: main
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: Process: com.google.android.apps.nexuslauncher, PID: 4735
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: android.app.RemoteServiceException$CrashedByAdbException: shell-induced crash
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at android.app.ActivityThread.throwRemoteServiceException(ActivityThread.java:2377)
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mthrowRemoteServiceException(Unknown Source:0)
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2741)
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:110)
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:248)
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:338)
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:9067)
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:593)
+12-22 15:43:09.590  4735  4735 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:932)
+12-22 15:43:09.643   673   703 I am_proc_start: [0,6165,10185,com.google.android.apps.nexuslauncher,service,{com.google.android.apps.nexuslauncher/com.android.quickstep.TouchInteractionService}]

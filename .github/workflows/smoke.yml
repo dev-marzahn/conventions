@@ -1,0 +1,100 @@
+name: Smoke
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: canary or nightly, the channel whose feature flags the build gets and whose tag marks the last published build
+        type: string
+        required: true
+      application-id:
+        description: The application id of the smoke build, whose crashes and ANRs fail the job
+        type: string
+        required: true
+      smoke-task:
+        description: The full path of the walk module's connectedSmokeAndroidTest, e.g. :smoke-test:connectedSmokeAndroidTest
+        type: string
+        required: true
+      api-level:
+        description: The API level of the emulator, as the SDK names it, e.g. 26 or 37.0
+        type: string
+        default: '37.0'
+      monkey-events:
+        description: How many random events the app gets after the walk; 0 sends none
+        type: number
+        default: 0
+      monkey-seed:
+        description: The seed of the random events; the same seed sends the same events
+        type: number
+        default: 1
+      java-version:
+        description: The JDK the build runs on, Temurin
+        type: string
+        default: '25'
+      working-directory:
+        description: The directory holding the Gradle build, relative to the repository root
+        type: string
+        default: .
+
+permissions: {}
+
+env:
+  ORG_GRADLE_PROJECT_conventionsChannel: ${{ inputs.channel }}
+
+jobs:
+  smoke:
+    name: Walk the ${{ inputs.channel }} smoke build on API ${{ inputs.api-level }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    permissions:
+      contents: read
+    env:
+      CHANNEL: ${{ inputs.channel }}
+      APPLICATION_ID: ${{ inputs.application-id }}
+      SMOKE_TASK: ${{ inputs.smoke-task }}
+      MONKEY_EVENTS: ${{ inputs.monkey-events }}
+      MONKEY_SEED: ${{ inputs.monkey-seed }}
+      ARTIFACT: smoke-${{ inputs.channel }}-api-${{ inputs.api-level }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ $CHANNEL =~ ^(canary|nightly)$ ]] || { echo "::error::channel must be canary or nightly, not $CHANNEL"; exit 1; }
+          [[ $MONKEY_EVENTS =~ ^[0-9]+$ ]] || { echo "::error::monkey-events must be a whole number, not $MONKEY_EVENTS"; exit 1; }
+          [[ $MONKEY_SEED =~ ^[0-9]+$ ]] || { echo "::error::monkey-seed must be a whole number, not $MONKEY_SEED"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .smoke
+          sparse-checkout: |
+            .github/release-gating
+            .github/smoke
+          persist-credentials: false
+      - name: Create the results directory
+        id: results
+        run: |
+          mkdir "$RUNNER_TEMP/smoke"
+          echo "SMOKE_DIR=$RUNNER_TEMP/smoke" >>"$GITHUB_ENV"
+      - name: Walk the app
+        uses: ./.smoke/.github/release-gating/emulator
+        with:
+          script: '"$GITHUB_WORKSPACE/.smoke/.github/smoke/run.sh"'
+          api-level: ${{ inputs.api-level }}
+          java-version: ${{ inputs.java-version }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: Judge the walk
+        id: judge
+        if: ${{ !cancelled() && steps.results.outcome == 'success' }}
+        working-directory: ${{ inputs.working-directory }}
+        run: '"$GITHUB_WORKSPACE/.smoke/.github/smoke/judge.sh"'
+      - name: Upload the logs and the R8 mapping
+        if: ${{ !cancelled() && steps.judge.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ env.SMOKE_DIR }}
+          overwrite: true

@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: "github-actions"
     directories:
       - "/"
-      - "/.github/release-gating/device-tests"
+      - "/.github/release-gating/emulator"
       - "/.github/release-gating/tests"
     schedule:
       interval: "weekly"
