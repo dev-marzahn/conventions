@@ -19,6 +19,7 @@ class ConventionsRuleSetProvider : RuleSetProvider {
             ::FreshRememberKey,
             ::MigrationCallsLiveCode,
             ::MeasuredTimeAssertion,
+            ::RealTimeWait,
         ),
     )
 }

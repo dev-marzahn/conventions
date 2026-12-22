@@ -23,14 +23,14 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
 private const val MINUS = "minus"
 private const val CONTAINS = "contains"
 private val arithmetic = setOf("plus", MINUS, "times", "div", "rem")
-private val operators = arithmetic + setOf("compareTo", "equals", CONTAINS,"rangeTo", "rangeUntil")
+private val operators = arithmetic + setOf("compareTo", "equals", CONTAINS, "rangeTo", "rangeUntil")
 
 private val timeTypes = setOf(
     "kotlin.time.Duration",
     "java.time.Duration",
     "kotlin.time.TimeMark",
     "kotlin.time.ComparableTimeMark",
-    "$MONOTONIC_CLOCK.ValueTimeMark",
+    MONOTONIC_MARK,
     "kotlin.ranges.ClosedRange",
     "kotlin.ranges.ClosedFloatingPointRange",
     "kotlin.ranges.OpenEndRange",
@@ -97,7 +97,7 @@ private fun KtQualifiedExpression.selectorId(): CallableId? = with(session) {
     }
 }
 
-private fun CallableId.isLibrary() = packageName.pathSegments().firstOrNull()?.asString() in setOf("kotlin", "java")
+internal fun CallableId.isLibrary() = packageName.pathSegments().firstOrNull()?.asString() in setOf("kotlin", "java")
 
 private fun CallableId.mayCombineTimes() =
     if (callableName.asString() == CONTAINS) packageName.asString() == "kotlin.ranges" else isLibrary()

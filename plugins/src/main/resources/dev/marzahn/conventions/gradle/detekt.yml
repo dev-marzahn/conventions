@@ -69,3 +69,5 @@ conventions:
     active: true
   MeasuredTimeAssertion:
     active: true
+  RealTimeWait:
+    active: true

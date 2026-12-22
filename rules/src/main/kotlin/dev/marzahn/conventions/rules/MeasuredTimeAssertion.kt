@@ -31,7 +31,6 @@ class MeasuredTimeAssertion(config: Config) :
     }
 }
 
-private val preconditions = setOf("assert", "check", "require")
 private val fluentMessages = setOf(
     "as", "describedAs", "withFailMessage", "overridingErrorMessage", "withMessage", "assertWithMessage", "check",
     "fact", "simpleFact", "fail", "failWithActual", "failWithoutActual", "failWithMessage", "failure",
@@ -42,7 +41,7 @@ private fun CallableId.isAssertion(): Boolean {
     val name = callableName.asString()
     return when (packageName.asString()) {
         "kotlin" -> name in preconditions
-        "kotlin.test", "org.junit", "org.junit.jupiter.api" -> name.startsWith("assert")
+        in assertionPackages -> name.startsWith("assert")
         in fluentLibraries -> name !in fluentMessages
         else -> false
     }

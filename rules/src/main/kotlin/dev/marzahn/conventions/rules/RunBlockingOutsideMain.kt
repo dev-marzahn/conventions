@@ -37,7 +37,7 @@ private val runBlocking = setOf("runBlocking")
 private val jvmStatic = ClassId.topLevel(FqName("kotlin.jvm.JvmStatic"))
 
 context(_: KaSession)
-private fun KtCallExpression.blocks() = callableName() == "kotlinx.coroutines.runBlocking"
+private fun KtCallExpression.blocks() = callableName() == RUN_BLOCKING
 
 context(_: KaSession)
 private fun KtCallExpression.isInMain(): Boolean {

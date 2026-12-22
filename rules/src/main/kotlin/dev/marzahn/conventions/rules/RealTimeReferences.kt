@@ -16,15 +16,15 @@ import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.psiUtil.getQualifiedExpressionForSelector
 
 context(session: KaSession)
 internal fun KtNameReferenceExpression.localRealTime(): RealTime? =
     when (val declaration = with(session) { resolveSymbol() }?.psi) {
         is KtProperty -> if (declaration.isLocal && !declaration.isVar) declaration.assignedRealTime() else null
         is KtDestructuringDeclarationEntry -> declaration.componentRealTime()
-        is KtParameter -> declaration.scopedRealTime()
-        is KtFunctionLiteral -> declaration.scopedRealTime()
+        is KtParameter -> declaration.scopeReceiver()?.realTime()
+        is KtFunctionLiteral -> declaration.scopeReceiver()?.realTime()
         else -> null
     }
 
@@ -52,18 +52,18 @@ private fun KtExpression.refersTo(property: KtProperty): Boolean = with(session)
 context(session: KaSession)
 private fun KtDestructuringDeclarationEntry.componentRealTime(): RealTime? {
     val declaration = (parent as? KtDestructuringDeclaration)?.takeUnless { it.isVar }
-    return declaration?.sourceRealTime()?.durationReadBy(with(session) { resolveSymbol() }?.callableId)
+    return declaration?.source()?.realTime()?.durationReadBy(with(session) { resolveSymbol() }?.callableId)
 }
 
 context(_: KaSession)
-private fun KtDestructuringDeclaration.sourceRealTime(): RealTime? =
-    initializer?.realTime() ?: (parent as? KtParameter)?.scopedRealTime()
+internal fun KtDestructuringDeclaration.source(): KtExpression? =
+    initializer ?: (parent as? KtParameter)?.scopeReceiver()
 
 context(_: KaSession)
-private fun KtParameter.scopedRealTime(): RealTime? = (ownerDeclaration as? KtFunctionLiteral)?.scopedRealTime()
+internal fun KtParameter.scopeReceiver(): KtExpression? = (ownerDeclaration as? KtFunctionLiteral)?.scopeReceiver()
 
 context(_: KaSession)
-private fun KtFunctionLiteral.scopedRealTime(): RealTime? {
+internal fun KtFunctionLiteral.scopeReceiver(): KtExpression? {
     val call = (parent as? KtLambdaExpression)?.enclosingCall()?.takeIf { it.callableName() in scopeCalls }
-    return (call?.parent as? KtQualifiedExpression)?.receiverExpression?.realTime()
+    return call?.getQualifiedExpressionForSelector()?.receiverExpression
 }
