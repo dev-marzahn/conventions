@@ -56,7 +56,6 @@ private val keyedCallFqNames = setOf(
     "androidx.compose.runtime.LaunchedEffect",
 )
 private val keyParameterNames = setOf("key1", "key2", "key3", "keys")
-private val passThroughScopeCalls = setOf("kotlin.apply", "kotlin.also", "kotlin.takeIf", "kotlin.takeUnless")
 private val builderScopeCalls = setOf("kotlin.apply", "kotlin.also")
 private val equalsName = Name.identifier("equals")
 
