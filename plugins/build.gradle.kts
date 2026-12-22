@@ -23,6 +23,7 @@ dependencies {
     implementation("net.sourceforge.pmd:pmd-kotlin:7.30.0") {
         exclude(group = "nl.stokpop.typemapper")
     }
+    implementation("org.tomlj:tomlj:2.2.0")
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.bcpg)
     testImplementation(libs.snakeyaml.engine)
