@@ -77,6 +77,81 @@ class CopyPasteTest {
     }
 
     @Test
+    fun `files the Kotlin source set leaves out are not compared`() {
+        val script = """
+            kotlin.sourceSets.main {
+                kotlin.exclude("excluded/**")
+                kotlin.exclude { it.path.startsWith("excludedInCode/") }
+                kotlin.filter.exclude("filtered/**")
+                kotlin.filter.exclude { it.path.startsWith("filteredInCode/") }
+            }
+        """
+        val sample = SampleBuild(dir.root, "conventions.kotlin-jvm", script)
+        sample.write("src/main/kotlin/A.kt", "fun first(values: List<Int>) = $expression")
+        for (directory in listOf("excluded", "excludedInCode", "filtered", "filteredInCode")) {
+            sample.write("src/main/kotlin/$directory/Copy.kt", "fun copy(values: List<Int>) = $expression")
+        }
+        sample.run("cpdCheck")
+        sample.write("src/main/kotlin/compared/Copy.kt", "fun copy(values: List<Int>) = $expression")
+        assertContains(sample.runAndFail("cpdCheck").output, "compared/Copy.kt:1")
+    }
+
+    @Test
+    fun `only files the Kotlin source set includes are compared`() {
+        val script = """kotlin.sourceSets.main { kotlin.include("kept/**") }"""
+        val sample = SampleBuild(dir.root, "conventions.kotlin-jvm", script)
+        sample.write("src/main/kotlin/kept/A.kt", "fun first(values: List<Int>) = $expression")
+        sample.write("src/main/kotlin/B.kt", "fun second(values: List<Int>) = $expression")
+        sample.run("cpdCheck")
+        sample.write("src/main/kotlin/kept/C.kt", "fun third(values: List<Int>) = $expression")
+        assertContains(sample.runAndFail("cpdCheck").output, "kept/C.kt:1")
+    }
+
+    @Test
+    fun `generated and edited sources keep the configuration cache`() {
+        val script = """
+            val generate = tasks.register("generate") {
+                val output = layout.buildDirectory.dir("generated/sample")
+                outputs.dir(output)
+                doLast { output.get().file("Generated.kt").asFile.writeText("class Generated") }
+            }
+            kotlin.sourceSets.main { kotlin.srcDir(generate) }
+        """
+        val sample = SampleBuild(dir.root, "conventions.kotlin-jvm", script)
+        sample.write("src/main/kotlin/A.kt", "class A")
+        sample.run("compileKotlin", "cpdCheck")
+        assertContains(sample.run("compileKotlin", "cpdCheck").output, "Reusing configuration cache")
+        sample.write("src/main/kotlin/A.kt", "class Edited")
+        val edited = sample.run("compileKotlin", "cpdCheck")
+        assertContains(edited.output, "Reusing configuration cache")
+        assertEquals(TaskOutcome.SUCCESS, edited.task(":cpdReport")?.outcome, edited.output)
+    }
+
+    @Test
+    fun `generated files are not compared when a source root contains the build directory`() {
+        val script = """
+            val generate = tasks.register("generate") {
+                val output = layout.buildDirectory.dir("generated/sample")
+                outputs.dir(output)
+                doLast {
+                    output.get().file("Copy.kt").asFile.writeText("fun copy(values: List<Int>) = $expression")
+                }
+            }
+            kotlin.sourceSets.main {
+                kotlin.setSrcDirs(listOf("."))
+                kotlin.exclude("*.kts")
+            }
+            tasks.compileKotlin { dependsOn(generate) }
+        """
+        val sample = SampleBuild(dir.root, "conventions.kotlin-jvm", script)
+        sample.write("A.kt", "fun first(values: List<Int>) = $expression")
+        sample.run("compileKotlin", "cpdCheck")
+        assertContains(sample.run("compileKotlin", "cpdCheck").output, "Reusing configuration cache")
+        sample.write("B.kt", "fun second(values: List<Int>) = $expression")
+        assertContains(sample.runAndFail("compileKotlin", "cpdCheck").output, "B.kt:1")
+    }
+
+    @Test
     fun `Android app checks Kotlin in both static roots including testing packages`() {
         val script = """android { namespace = "sample.app" }"""
         val sample = SampleBuild(dir.root, "conventions.android-app", script)
