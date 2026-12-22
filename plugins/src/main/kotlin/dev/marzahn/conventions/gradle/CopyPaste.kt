@@ -17,8 +17,13 @@ import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileTree
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.file.SourceDirectorySet
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
@@ -29,6 +34,8 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.TaskProvider
+import org.gradle.api.tasks.util.PatternFilterable
+import org.gradle.kotlin.dsl.listProperty
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.the
 import org.gradle.language.base.plugins.LifecycleBasePlugin
@@ -39,38 +46,53 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
 
 private const val MINIMUM_TOKENS = 17
 
-private fun Project.mainKotlinSources(): ConfigurableFileCollection {
-    val roots = objects.fileCollection()
+private fun Project.handWrittenRoot(directory: File, vararg filters: PatternFilterable): KotlinSourceRoot? {
+    val buildDirectory = layout.buildDirectory.get().asFile
+    if (directory.startsWith(buildDirectory)) return null
+    val kotlinFiles: FileTree = fileTree(directory) {
+        include("**/*.kt")
+        exclude { it.file.startsWith(buildDirectory) }
+    }
+    return KotlinSourceRoot(
+        path = directory.relativeTo(projectDir).invariantSeparatorsPath,
+        files = filters.fold(kotlinFiles, FileTree::matching),
+    )
+}
+
+private fun Project.handWrittenRoots(sources: SourceDirectorySet): List<KotlinSourceRoot> =
+    sources.srcDirTrees.mapNotNull { handWrittenRoot(it.dir, it.patterns, sources.filter) }
+
+private fun Project.mainKotlinRoots(): Provider<List<KotlinSourceRoot>> {
+    val roots = objects.listProperty<KotlinSourceRoot>()
     pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
-        roots.from(the<KotlinJvmProjectExtension>().sourceSets.named("main").map { it.kotlin })
+        val main = the<KotlinJvmProjectExtension>().sourceSets.named("main")
+        roots.addAll(main.map { handWrittenRoots(it.kotlin) })
     }
     pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
         val kotlin = the<KotlinMultiplatformExtension>()
-        roots.from(provider {
+        roots.addAll(provider {
             kotlin.targets.flatMap { target ->
                 target.compilations.findByName(KotlinCompilation.MAIN_COMPILATION_NAME)
                     ?.allKotlinSourceSets.orEmpty()
-            }.distinct().map { it.kotlin }
+            }.distinct().flatMap { handWrittenRoots(it.kotlin) }
         })
     }
     pluginManager.withPlugin("com.android.application") {
         the<ApplicationAndroidComponentsExtension>().onVariants { variant ->
-            roots.from(variant.sources.kotlin?.static, variant.sources.java?.static)
+            listOfNotNull(variant.sources.kotlin?.static, variant.sources.java?.static).forEach { static ->
+                roots.addAll(static.map { directories -> directories.mapNotNull { handWrittenRoot(it.asFile) } })
+            }
         }
     }
-    val build = layout.buildDirectory
-    return files(provider {
-        val output = build.get().asFile.toPath()
-        roots.asFileTree.matching { include("**/*.kt") }.files.filterNot { it.toPath().startsWith(output) }
-    })
+    return roots
 }
 
 internal fun Project.registerCopyPasteCheck(): TaskProvider<CopyPasteCheck> {
     val baseline = layout.projectDirectory.file("config/cpd/baseline.txt")
-    val mainSources = mainKotlinSources()
+    val mainRoots = mainKotlinRoots()
     val scan = tasks.register<CopyPasteScan>("cpdReport") {
         sourceRoot.set(layout.projectDirectory)
-        sources.from(mainSources)
+        sourceRoots.set(mainRoots)
         report.set(layout.buildDirectory.file("reports/cpd/duplicates.txt"))
     }
     val writeBaseline = tasks.register("cpdBaseline") {
@@ -93,9 +115,9 @@ internal fun Project.registerCopyPasteCheck(): TaskProvider<CopyPasteCheck> {
     }
 }
 
-data class KotlinSource(
-    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) val file: File,
+class KotlinSourceRoot(
     @get:Input val path: String,
+    @get:InputFiles @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE) val files: FileTree,
 )
 
 private class RecordingKotlinLanguage : KotlinLanguageModule() {
@@ -131,12 +153,8 @@ abstract class CopyPasteScan : DefaultTask() {
     @get:Internal
     abstract val sourceRoot: DirectoryProperty
 
-    @get:Internal
-    abstract val sources: ConfigurableFileCollection
-
     @get:Nested
-    val inputsByPath: List<KotlinSource>
-        get() = sources.files.sorted().map { KotlinSource(it, relativePath(it)) }
+    abstract val sourceRoots: ListProperty<KotlinSourceRoot>
 
     private fun relativePath(file: File) = file.relativeTo(sourceRoot.get().asFile).invariantSeparatorsPath
 
@@ -145,7 +163,7 @@ abstract class CopyPasteScan : DefaultTask() {
 
     @TaskAction
     fun scan() {
-        val files = inputsByPath
+        val files = sourceRoots.get().flatMap { it.files.files }.distinct().sorted()
         if (files.isEmpty()) {
             report.get().asFile.writeText("")
             return
@@ -153,7 +171,7 @@ abstract class CopyPasteScan : DefaultTask() {
         val language = RecordingKotlinLanguage()
         val config = CPDConfiguration(LanguageRegistry.singleton(language)).apply { minimumTileSize = MINIMUM_TOKENS }
         CpdAnalysis.create(config).use { analysis ->
-            files.forEach { check(analysis.files().addFile(it.file.toPath())) { "CPD could not read ${it.path}" } }
+            files.forEach { check(analysis.files().addFile(it.toPath())) { "CPD could not read ${relativePath(it)}" } }
             analysis.performAnalysis { result ->
                 check(result.processingErrors.isEmpty()) { result.processingErrors.joinToString("\n") }
                 report.get().asFile.bufferedWriter().use { writer ->
