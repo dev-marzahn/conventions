@@ -98,6 +98,9 @@ In a checkout of the repository, this prints `false` when the setting is off:
 gh api 'repos/{owner}/{repo}/immutable-releases' --jq .enabled
 ```
 
+The `env` at the top of each example passes the channel to the app's own [build job](#the-build-job), which turns on
+that channel's [feature flags](flags.md).
+
 ```yaml
 name: Canary
 on:
@@ -106,6 +109,8 @@ on:
 concurrency:
   group: canary
   cancel-in-progress: false
+env:
+  ORG_GRADLE_PROJECT_conventionsChannel: canary
 jobs:
   version:
     permissions:
@@ -131,6 +136,10 @@ The example skips publication when the gate skips the suite (`tested: 'false'`).
 (`workflow_dispatch`) always runs the suite (`tested: 'true'`) and publishes again on success, even on the
 same commit. Keep the normal job success check so a failed test stops publication.
 
+`nightly.yml` runs the suite on the `nightly` channel and needs no input for it. Which feature flags that turns on
+[depends on the module that owns them](flags.md#which-flags-tests-see). The example's `env` is for your own jobs, not
+for [the reusable workflows you call](flags.md#if-a-reusable-workflow-builds-your-app).
+
 ```yaml
 name: Nightly
 on:
@@ -140,6 +149,8 @@ on:
 concurrency:
   group: nightly
   cancel-in-progress: false
+env:
+  ORG_GRADLE_PROJECT_conventionsChannel: nightly
 jobs:
   tests:
     permissions:
@@ -242,6 +253,11 @@ A successful nightly on the tagged commit lets you skip the suite. Without one, 
 is missing (HTTP 404), `release.yml` runs the tasks you configured through the [shared test inputs](#shared-test-inputs).
 Other lookup errors and a failed test on any API level block publication. To ship binaries, sign and upload
 them in a build job, add it to `release.needs` and pass the artifact name as `assets-artifact`.
+
+For [feature flags](flags.md) that a JVM module or KMP library owns, a release that skips the suite relies on tests
+that ran with the nightly's flags, not release's. When `release.yml` runs the tasks itself, they run with release's.
+Flags that an Android app owns are [all on](flags.md#which-flags-tests-see) in its `heavyTest` and debug device tests
+in both cases.
 
 ```yaml
 name: Release
@@ -418,9 +434,12 @@ the canary and nightly examples:
 ```
 
 In the canary and nightly examples, set `needs: [version, build]` on `publish` so it still reads the version output.
+Gradle takes the channel for the [feature flags](flags.md#passing-the-channel-in-ci) from the `env` at the top of
+those examples; without it, the build ships with release's flags.
 
 For the [release example](#release), add `build` under `jobs:`, remove `needs: version` from `build` (there is no
-`version` job) and set `environment: release` on it. Set `needs: build` on the `release` job.
+`version` job) and set `environment: release` on it. Set `needs: build` on the `release` job. Pass no channel: the
+default is release's flags.
 
 To attach the APK, upload it as an artifact at the end of `build` and pass its artifact name as `assets-artifact`
 to `publish-prerelease.yml` or `release.yml`.
@@ -483,9 +502,10 @@ It builds the fixture app in `.github/android-signing/fixture` unsigned, signs i
 throwaway keystore and step-level secrets, checks the APK's certificate with `apksigner`, and checks that a later
 step sees `ANDROID_KEYSTORE_FILE` and none of the four signing secrets. It names no environment and reads no secret.
 
-When you change `prerelease-version.yml`, `publish-prerelease.yml` or a script they run from `.github/prerelease/`,
-push the commit and publish two real canaries with it in the sandbox repository
-[`dev-marzahn/conventions-sandbox`](https://github.com/dev-marzahn/conventions-sandbox). CI does not run this test:
+When you change `prerelease-version.yml`, `publish-prerelease.yml`, a script they run from `.github/prerelease/` or
+how `conventions.feature-flags` reads the channel, push the commit and publish two real canaries with it in the
+sandbox repository [`dev-marzahn/conventions-sandbox`](https://github.com/dev-marzahn/conventions-sandbox). CI does
+not run this test:
 
 ```sh
 .github/prerelease/sandbox-test.sh <commit>
@@ -497,13 +517,15 @@ able to push there with the protocol `gh` uses. Set git's `user.name` and `user.
 script commits in a fresh clone, which does not see an identity set only in this checkout.
 
 The script waits for unfinished sandbox runs, deletes every release in the sandbox and its `canary` tag, then pushes
-two commits to the sandbox's `main`. Each runs a canary through the workflows at `<commit>`. Run one test at a time:
-they share the sandbox's `canary` channel.
+two commits to the sandbox's `main`. Each runs a canary through the workflows at `<commit>`. Its build job runs the
+app in `.github/prerelease/flags-fixture` with the conventions built from `<commit>` and the channel `canary`, and
+fails unless the app's canary-only flag is on. Run one test at a time: they share the sandbox's `canary` channel.
 
 A pass exits 0 and prints a link to each run, then `Passed: the second canary replaced the first:` and the release
-link. It shows that both runs succeeded and that each left the `canary` tag on its own commit, with one published
-prerelease there and no other release or draft. The last canary stays in the sandbox until the next test. The canaries
-carry no assets: `.github/prerelease/test-publish.sh` covers uploads against a simulated GitHub.
+link. It shows that both runs succeeded, that the channel reached both builds and that each run left the `canary` tag
+on its own commit, with one published prerelease there and no other release or draft. The last canary stays in the
+sandbox until the next test. The canaries carry no assets: `.github/prerelease/test-publish.sh` covers uploads
+against a simulated GitHub.
 
 To reproduce a Lint failure from the `tests` job, run `./gradlew lint --continue` in the consumer's Gradle
 build directory. Substitute the caller's `lint-task` if it differs from the default.
