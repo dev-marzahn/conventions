@@ -138,7 +138,7 @@ same commit. Keep the normal job success check so a failed test stops publicatio
 
 `nightly.yml` runs the suite on the `nightly` channel and needs no input for it. Which feature flags that turns on
 [depends on the module that owns them](flags.md#which-flags-tests-see). The example's `env` is for your own jobs, not
-for [the reusable workflows you call](flags.md#if-a-reusable-workflow-builds-your-app).
+for [the reusable workflows you call](flags.md#reusable-workflows-that-run-gradle).
 
 ```yaml
 name: Nightly

@@ -102,8 +102,8 @@ in the app's `debug` variant too, so they need the property.
 
 ## Passing the channel in CI
 
-Name the channel in your canary and nightly workflows, so that their build jobs turn its flags on. Add this to the top
-level of your canary workflow, beside `on:` and `jobs:`, or to the `env:` already there:
+Name the channel in your canary and nightly workflows, so that every job in them that runs Gradle turns its flags on.
+Add this to the top level of your canary workflow, beside `on:` and `jobs:`, or to the `env:` already there:
 
 ```yaml
 env:
@@ -114,11 +114,12 @@ Do the same in your nightly workflow with `nightly`. Gradle reads the variable a
 Leave it out of your check and release workflows. The shared `nightly.yml` sets `nightly` for the tests it runs
 ([which flags the release's tests ran with](workflows.md#with-gradle)).
 
-### If a reusable workflow builds your app
+### Reusable workflows that run Gradle
 
-GitHub does not pass a workflow's `env` to a reusable workflow it calls. If your canary and nightly build in a
-reusable workflow of your own, declare a `channel` input under its `workflow_call` and set the variable at its top
-level:
+GitHub does not pass a workflow's `env` to a reusable workflow it calls. Change every reusable workflow of your own
+that runs Gradle and that your canary or nightly calls: the one that builds the app, and any that runs Android Lint or
+tests. In each, declare a `channel` input under its `workflow_call`, unless it has one, and set the variable at its top
+level, beside any `env` entries already there:
 
 ```yaml
 on:
@@ -128,19 +129,29 @@ on:
         type: string
         required: true
 env:
-  ORG_GRADLE_PROJECT_conventionsChannel: ${{ inputs.channel }}
+  ORG_GRADLE_PROJECT_conventionsChannel: ${{ inputs.channel || 'release' }}
 ```
 
-Then pass the channel on the job that calls it, `canary` in your canary workflow and `nightly` in your nightly.
-Substitute your workflow's file name for `build-app.yml`:
+Keep the `release` fallback if the workflow also has a trigger of its own, such as `pull_request`. Such a run has no
+`channel` input, and Gradle fails on an empty channel.
+
+Then pass the channel on every job that calls one of them, `canary` in your canary workflow and `nightly` in your
+nightly. For example, in a nightly, with your workflows' file names in place of `build-app.yml` and
+`android-lint.yml`:
 
 ```yaml
+jobs:
+  build:
     uses: ./.github/workflows/build-app.yml
     with:
-      channel: canary
+      channel: nightly
+  lint:
+    uses: ./.github/workflows/android-lint.yml
+    with:
+      channel: nightly
 ```
 
-If your release workflow calls it too, pass `release` there.
+If any other workflow calls one of them, such as your release or your check, pass `release` there.
 
 ## Turning a flag on in release
 
