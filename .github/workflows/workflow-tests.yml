@@ -55,3 +55,4 @@ jobs:
       - run: .github/android-signing/test.sh
       - run: .github/desktop-installers/test.sh
       - run: .github/desktop-installers/test-appimage.sh
+      - run: .github/npm/test.sh

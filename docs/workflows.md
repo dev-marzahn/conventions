@@ -1,6 +1,6 @@
 # Reusable workflows
 
-The check, pull request size, release build, canary, nightly, smoke, desktop installer, retry, promotion and release
+The check, pull request size, release build, canary, nightly, smoke, desktop installer, retry, promotion, npm and release
 workflows: their files and the inputs a consumer passes, and two actions, for
 [flaky tests in a Vitest repo](#in-a-vitest-repo) and for [Android signing](#signing). Call each one at the release tag
 the consumer pins ([pinning a release](../README.md#pinning-a-release)).
@@ -23,7 +23,9 @@ in the table. `gradle-check.yml` and `command-check.yml` run with whatever the c
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `promote-nightly.yml` | Checks that a [nightly may become a release](#promoting-a-nightly) | `actions: read`, `contents: read` |
-| `publish-promotion.yml` | Tags the promoted nightly's commit and publishes the GitHub release | `contents: write` |
+| `publish-promotion.yml` | [Attests](#checking-a-releases-files) the release's files, tags the promoted nightly's commit and publishes the GitHub release | `contents: write`, `id-token: write`, `attestations: write` |
+| `npm-package.yml` | Builds and packs [an npm package](#releasing-an-npm-package) | `contents: read` |
+| `npm-publish.yml` | Publishes a nightly's packed npm package and stages a release's | `contents: read`, `id-token: write` |
 | `release.yml` | Checks a [tag pushed by hand](#pushing-a-tag-by-hand) and publishes the GitHub release | `actions: read`, `contents: write` |
 
 ## Check
@@ -1119,8 +1121,8 @@ The promotion then does this, while the default branch keeps merging:
 
 1. `promote-nightly.yml` checks the version and that a nightly passed on the commit. It publishes nothing.
 2. Your own job makes the release's image or files.
-3. `publish-promotion.yml` tags the nightly's commit `v1.2.3` and publishes the GitHub release, titled `1.2.3`. The notes
-   list the commits between the last stable tag and the nightly.
+3. `publish-promotion.yml` [attests the files](#checking-a-releases-files), tags the nightly's commit `v1.2.3` and
+   publishes the GitHub release, titled `1.2.3`. The notes list the commits between the last stable tag and the nightly.
 4. For an image, your own job moves the image's version tags.
 
 The version comes from the tag, so no bump commit goes in before a release, and the promotion commits nothing. If the
@@ -1149,8 +1151,15 @@ repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordi
 | --- | --- | --- |
 | `commit` | required | The `commit` output of `promote-nightly.yml` |
 | `version` | required | The `version` output of `promote-nightly.yml` |
-| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them, with [their checksums](#checksums-and-file-names). No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty attaches nothing. |
-| `dry-run` | `false` | Set to `true` to write the notes and check the files without creating a tag or a release |
+| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them and [their checksums](#checksums-and-file-names), each with an [attestation](#checking-a-releases-files). No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty attaches nothing. |
+| `dry-run` | `false` | Set to `true` to write the notes and check the files without creating an attestation, a tag or a release |
+
+Grant the job that calls `publish-promotion.yml` all three permissions, even if it attaches no files:
+
+- `contents: write` creates the tag and the release.
+- `id-token: write` and `attestations: write` sign and store the attestations.
+
+If any of the three is missing, GitHub doesn't start the run.
 
 GitHub marks the release as the latest only if no published stable release has a higher version.
 
@@ -1236,6 +1245,8 @@ jobs:
     needs: [check, image]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
@@ -1359,6 +1370,8 @@ jobs:
     needs: [check, files]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
@@ -1369,6 +1382,30 @@ jobs:
 `appVersion` stands for the Gradle property your build takes its version from, and `path` for the file it builds. Pass no
 feature flag channel: the default is release's flags. The environment `release` must
 [allow the default branch](#setting-them-up), because the run starts there.
+
+#### Checking a release's files
+
+`publish-promotion.yml` signs a GitHub attestation for each file it attaches, including
+[`SHA256SUMS`](#checksums-and-file-names). Put this command in your app's README, with your repo filled in, so that users
+can check a download with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify <file> --repo <owner>/<repo> --signer-repo dev-marzahn/conventions
+```
+
+Tell users to run `gh auth login` first. Without a login, `gh` refuses the command, even for a public repo.
+
+`--signer-repo` is needed because the workflow that signs is in `dev-marzahn/conventions`, not in your repo. With `--repo`
+alone, `gh` expects a signer from your repo and refuses the file.
+
+The attestation shows which repository, workflow and run released the file. With `--format json`, `gh` prints them. The
+commit in it is the one the promotion was started from, the tip of the default branch at that moment, and not the
+nightly's. The release's tag points to the nightly's commit.
+
+Only files that a promotion attaches have an attestation. Canaries, nightlies, images and the files of a release from
+[a tag pushed by hand](#pushing-a-tag-by-hand) (`release.yml`) have none. An
+[npm package](#releasing-an-npm-package) has npm's provenance instead. A private repo can attest files only on GitHub
+Enterprise Cloud. On another plan, a promotion with files fails before it creates the tag.
 
 #### Moving an app to promotion
 
@@ -1384,12 +1421,16 @@ Do steps 2 to 5 in one pull request.
 5. Remove the workflow that releases on a tag push, in the same change as the check. Sometimes you have to
    [create the tag yourself](#when-github-refuses-the-tag), and that starts the tag-push workflow of the tagged commit.
    It can't tell your tag from one that asks for a release, so without the check it would publish the version a second
-   time.
+   time. Your own step that attests the files, such as `actions/attest-build-provenance`, goes with the workflow. Don't
+   copy it to the promotion workflow: `publish-promotion.yml` attests them.
 6. For a signed app, change the rules of the environment `release` after the merge and before the first promotion:
    [add the default branch, then delete the tag rules](#setting-them-up). Until the merge, the tag-push release needs the
    tag rules to sign.
 7. Wait for the first nightly after the merge and promote that one or a later one. The promotion takes `cliff.toml` and
    the app from the nightly's commit, and an earlier nightly has none of these changes.
+8. If your README tells users to run `gh attestation verify`, add
+   [`--signer-repo dev-marzahn/conventions`](#checking-a-releases-files) to the command after the first promotion. Files
+   that your own workflow attested pass only without it.
 
 #### When a promotion is refused
 
@@ -1417,7 +1458,7 @@ The `release` job can stop too:
 | Message | What to do |
 | --- | --- |
 | `GitHub does not let this run create the tag` | [Run the printed command](#when-github-refuses-the-tag), then rerun the failed job. |
-| `The tag ... could not be created on` | GitHub refused for another reason, such as a missing `contents: write`, a tag ruleset or an outage. Its error is in the log. Fix the cause, then run the promotion again. |
+| `The tag ... could not be created on` | GitHub refused for another reason, such as a tag ruleset or an outage. Its error is in the log. Fix the cause, then run the promotion again. |
 | `A tag is never moved` | Someone put the tag on another commit after the check. Choose a higher version. |
 | `but its release could not be published` | The tag exists and the release doesn't. Rerun the failed job. To promote another version instead, delete the tag first. Otherwise no release lists the commits before it. |
 | `is already released, and that release stays as it is` | Someone released the version after the check. Choose a higher one. |
@@ -1447,6 +1488,253 @@ scopes `repo` and `workflow`. It is untested without `workflow`. `gh auth status
 
 If the nightly's commit still has a workflow that runs on a tag push, your tag starts it. It may end red in its version
 check, which is expected. If it gets further, cancel it.
+
+### Releasing an npm package
+
+A library goes to npm from its nightly and from its [promotion](#promoting-a-nightly), with provenance and without an
+npm token. Two workflows do it: `npm-package.yml` builds and packs the package before the GitHub release, so a package
+that doesn't build stops the run before anything is public. `npm-publish.yml` sends the packed file to npm once the
+GitHub release is out.
+
+| Channel | Version on npm | Dist-tag | Goes live |
+| --- | --- | --- | --- |
+| Nightly | `100.2.2-nightly.5` | `next` | at once |
+| Release | `100.2.2` | `latest`, or `release-100.2` if npm has a higher stable version | when a maintainer approves it on npmjs.com |
+
+A canary publishes nothing to npm, where nobody can replace a version once it is out.
+
+npm ignores what follows a `+` in a version, so the nightly `100.2.1+5.abc1234` can't keep its name there. It becomes
+`100.2.2-nightly.5`: the next patch after the last release, and the number of commits since. In a repo without a stable
+tag it is `100.0.0-nightly.N`, where `N` counts every commit. `npm install <package>@next` installs the newest nightly.
+
+#### What the repository needs
+
+- The repository is public. npm takes no provenance from a private one.
+- The package's `package.json` isn't `private` and has the `repository.url` `git+https://github.com/OWNER/REPO.git`.
+- The root has a `bun.lock`, and its `package.json` names Bun's version in `packageManager` or
+  `devEngines.packageManager`. You can pass `bun-version` instead.
+- `cliff.toml` sets [`tag_pattern`](#release).
+- The environment `release` [allows the default branch](#setting-them-up) and has no required reviewers, or every
+  nightly would wait for one too. It needs no secrets.
+
+The version in `package.json` stays as it is in the repository. `npm-package.yml` writes the new one before it runs the
+build, so a build that compiles its version in gets the right one.
+
+#### The nightly of a package
+
+This is `.github/workflows/nightly.yml`. The example runs no tests. Take `on`, the `tests` job and the `version`
+job from [a nightly without Gradle](#a-nightly-without-gradle), so that nothing reaches npm when a test fails.
+
+```yaml
+name: Nightly
+run-name: Nightly of ${{ github.sha }}
+on:
+  workflow_dispatch:
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  version:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  package:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/npm-package.yml@X.Y.Z
+    with:
+      package: packages/library
+      version: ${{ needs.version.outputs.version }}
+  publish:
+    needs: [version, package]
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
+    with:
+      channel: nightly
+      built-version: ${{ needs.version.outputs.version }}
+  npm:
+    needs: [package, publish]
+    permissions:
+      contents: read
+      id-token: write
+    uses: dev-marzahn/conventions/.github/workflows/npm-publish.yml@X.Y.Z
+    with:
+      channel: nightly
+      version: ${{ needs.package.outputs.version }}
+```
+
+If [a workflow change overtakes the nightly](#when-a-workflow-change-overtakes-a-run), the `npm` job publishes nothing
+either and ends green with a notice.
+
+#### The release of a package
+
+This is `.github/workflows/release.yml`. You start it like [any promotion](#promoting-a-nightly). It packs the nightly's
+commit again, because the nightly's own file carries the nightly's version.
+
+```yaml
+name: Release
+run-name: Release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z
+        type: string
+        required: true
+      nightly:
+        description: The commit of the nightly; empty takes the current nightly
+        type: string
+        default: ''
+concurrency:
+  group: promote
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/promote-nightly.yml@X.Y.Z
+    with:
+      version: ${{ inputs.version }}
+      nightly: ${{ inputs.nightly }}
+  package:
+    needs: check
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/npm-package.yml@X.Y.Z
+    with:
+      package: packages/library
+      version: ${{ needs.check.outputs.version }}
+      commit: ${{ needs.check.outputs.commit }}
+  release:
+    needs: [check, package]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
+  npm:
+    needs: [check, package, release]
+    permissions:
+      contents: read
+      id-token: write
+    uses: dev-marzahn/conventions/.github/workflows/npm-publish.yml@X.Y.Z
+    with:
+      channel: release
+      version: ${{ needs.package.outputs.version }}
+      commit: ${{ needs.check.outputs.commit }}
+```
+
+#### Inputs of the npm workflows
+
+`npm-package.yml` packs one package per run, into the artifact `npm-package`:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `package` | required | The package's directory, from the repository root |
+| `version` | required | The `version` output of `prerelease-version.yml` or `promote-nightly.yml` |
+| `commit` | the run's commit | The full SHA of the commit to build |
+| `build-command` | `bun run build` | The command that builds the package. Bash runs it from the repository root after `bun install --frozen-lockfile`. |
+| `bun-version` | the version the root `package.json` names | The version of Bun |
+| `node-version` | `24` | The version of Node.js |
+
+Its output `version` is the version on npm.
+
+`npm-publish.yml` has no outputs:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `channel` | required | `nightly` or `release` |
+| `version` | required | The `version` output of `npm-package.yml` |
+| `commit` | the run's commit | The full SHA the nightly prerelease or the GitHub release must be on. If it is on another commit, nothing goes to npm. |
+| `environment` | `release` | The GitHub environment the job runs in, the one [npm's settings](#the-packages-settings-on-npm) name |
+| `dry-run` | `false` | Set to `true` to make every check and write to the job summary what would go to npm and as which identity, without publishing |
+
+#### The package's settings on npm
+
+npm accepts a workflow only if the package names it as a trusted publisher. On npmjs.com, open the package's
+**Settings**, then **Trusted publishing**, and add one publisher for each workflow. These rules are npm's, and
+[its page on trusted publishers](https://docs.npmjs.com/trusted-publishers) has the details.
+
+| Field | For the nightly | For the release |
+| --- | --- | --- |
+| Organization or user, and repository | yours | yours |
+| Workflow filename | `nightly.yml` | `release.yml` |
+| Environment name | `release` | `release` |
+| Allowed actions | `npm publish` | only `npm stage publish`: leave `npm publish` off |
+
+- **The filename is your workflow's**, the one with the `npm` job. npm checks the calling workflow, so
+  `npm-publish.yml` never goes there.
+- **A new publisher expires** unless it completes a first publish within 2 days. Add each one right before its first
+  run. Approve the first release within the 2 days too: npm's page doesn't say whether a staged version counts. If one
+  has expired, delete it and add it again.
+- **A new package needs one publish by hand first**, since only a package on npm has settings. In its `package.json`,
+  set a version lower than the first release's, such as `0.0.0`. Build the package, then run this in its directory:
+
+  ```sh
+  packed=$(mktemp -d)
+  bun pm pack --destination "$packed"
+  cd "$packed"
+  npm login
+  npm publish ./*.tgz --access public
+  ```
+
+If npm refuses the `npm` job, its log names the repository, the filename, the environment and the action that the
+settings must have. You can't change a publisher once it exists: delete the wrong or expired one and add a correct one.
+Then choose **Re-run failed jobs**; the GitHub release stays. Do this for a nightly too: you can't promote it while its
+run is red.
+
+#### Approving a release on npm
+
+The release workflow stages the version and ends. No run waits for the approval. Open **Staged Packages** on npmjs.com,
+check the version and approve it with your second factor. Until then npm doesn't offer the version to anyone, although
+the GitHub release is out ([npm's page on staged publishing](https://docs.npmjs.com/staged-publishing)).
+
+Approve releases in the order of their versions. Each one got its dist-tag when it was staged, so approving an older one
+last moves `latest` back to it. This sets `latest` again:
+
+```sh
+npm dist-tag add <package>@<version> latest
+```
+
+#### Moving a library from its own release
+
+Follow [moving an app to promotion](#moving-an-app-to-promotion), with these differences for a library whose own
+workflow publishes to npm when you push a tag:
+
+1. Pin a release of this repo that has `npm-publish.yml`.
+2. If the repo has no nightly workflow, create `.github/workflows/nightly.yml` from
+   [the nightly example](#the-nightly-of-a-package), with the `tests` job. If it has one, add the example's `package` and
+   `npm` jobs to it.
+3. Move every suite that the release workflow runs into the nightly's `tests` job, unless the nightly already runs it.
+   The release runs no tests itself and relies on the nightly's.
+4. Keep the file of your release workflow under its name and replace its content with
+   [the release example](#the-release-of-a-package). That deletes:
+   - the tag trigger, and an input that releases a tag again
+   - the check that the tag matches `package.json`
+   - the job that runs the tests
+   - the steps that install, build, pack and publish the package
+5. If the old workflow also pushes images, keep that job and change it:
+   - Replace its `needs` with `needs: [check, package, release]`. The images then go out only after the package has built
+     and the GitHub release exists.
+   - Check out `needs.check.outputs.commit` and use `needs.check.outputs.version` as the version. Remove every use of the
+     deleted jobs and of the deleted tag input.
+   - Add the job to the `needs` of `npm`, so that the package goes to npm after its images.
+6. If your nightly workflow isn't `nightly.yml`, pass its filename as `nightly-workflow` to `promote-nightly.yml`.
+7. After the merge and before the first nightly, change the rules of the environment as for a signed app and
+   [add the nightly's publisher on npm](#the-packages-settings-on-npm).
+
+The trusted publisher you have stays valid as long as the filename and the environment stay the same. If your
+environment isn't called `release`, pass its name as `environment` to `npm-publish.yml` in both workflows. Check that
+the publisher allows `npm stage publish`: npm set those created before May 20, 2026 to `npm publish` only. If it doesn't,
+delete it and add one that does.
 
 ### Pushing a tag by hand
 
@@ -1551,6 +1839,9 @@ shasum -a 256 --check --ignore-missing SHA256SUMS
 ```
 
 If your artifacts already hold a file named `SHA256SUMS`, the release carries yours and the workflow writes none.
+
+In a [promoted release](#promoting-a-nightly), every file and `SHA256SUMS` itself also have
+[an attestation](#checking-a-releases-files), which shows where a file comes from. The checksums alone don't.
 
 The files are attached under the names GitHub keeps, and `SHA256SUMS` lists those: `My App.dmg` becomes `My.App.dmg`.
 Two files that end up with the same name stop publication, even from different directories or artifacts.
@@ -1879,6 +2170,8 @@ Add the job `installers` between the job that calls `promote-nightly.yml`, here 
     needs: [check, installers]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
@@ -1914,8 +2207,9 @@ the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workfl
 `test-*.sh` scripts in `.github/prerelease/` and the `test.sh` in each of `.github/pr-size/`,
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/smoke/`, `.github/android-signing/` and `.github/desktop-installers/`. `.github/smoke/test.sh` judges recorded
-device logs.
+`.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/` and `.github/npm/`. `.github/smoke/test.sh`
+judges recorded device logs. `.github/npm/test.sh` packs a small package and publishes it to a registry in a local
+container. It needs Docker, Node.js, `npm` and `jq`.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
 `.github/desktop-installers/test.sh` checks the inputs, file names and size limit against a simulated Gradle build.
