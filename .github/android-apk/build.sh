@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-is_blank() {
-  [[ -z ${1//[[:space:]]/} ]]
-}
+. "$(dirname "$0")/../android-signing/is-blank.sh"
 
 read -r first_name second_name <<<"$BUILD_SECRET_NAMES"
 first_secret=$BUILD_SECRET_1

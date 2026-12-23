@@ -24,8 +24,8 @@ def places(workflow):
     yield "outside the jobs", {key: value for key, value in workflow.items() if key != "jobs"}
     for job_name, job in workflow["jobs"].items():
         yield f"{job_name}, outside its steps", {key: value for key, value in job.items() if key != "steps"}
-        for step in job["steps"]:
-            yield f"{job_name}, {step.get('name') or step.get('uses') or step['id']}", step
+        for number, step in enumerate(job["steps"], start=1):
+            yield f"{job_name}, {step.get('name') or step.get('uses') or f'step {number}'}", step
 
 
 with open(sys.argv[1]) as file:

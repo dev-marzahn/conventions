@@ -171,8 +171,8 @@ build, Run the Gradle task: secrets.ANDROID_KEY_PASSWORD
 build, Run the Gradle task: secrets.BUILD_SECRET_1
 build, Run the Gradle task: secrets.BUILD_SECRET_2'
 
-finds_in_first_checkout() {
-  [ "$status" -eq 0 ] && [[ $said == "build, actions/checkout@"*": $1"$'\n'* ]]
+finds_first() {
+  [ "$status" -eq 0 ] && [[ $said == "$1"*": $2"$'\n'* ]]
 }
 first_checkout_ref="ref: \${{ inputs.commit || github.sha }}"
 workflow_text=$(<"$workflow")
@@ -180,7 +180,12 @@ for expression in secrets.BUILD_SECRET_1 "secrets['BUILD_SECRET_1']" 'toJSON(sec
   leaky_ref="ref: \${{ $expression }}"
   printf '%s\n' "${workflow_text/"$first_checkout_ref"/$leaky_ref}" >"$work/leaky.yml"
   run python3 -I "$here/secret-reads.py" "$work/leaky.yml"
-  check "$expression in the first of two checkouts is found" finds_in_first_checkout "$expression"
+  check "$expression in the first of two checkouts is found" finds_first 'build, actions/checkout@' "$expression"
 done
+third_step='- name: Check that the secrets are there'
+nameless_step="- run: echo \${{ secrets.BUILD_SECRET_1 }}"
+printf '%s\n' "${workflow_text/"$third_step"/$nameless_step$'\n      '$third_step}" >"$work/leaky.yml"
+run python3 -I "$here/secret-reads.py" "$work/leaky.yml"
+check 'a secret in a step without a name or an id is found' finds_first 'build, step 3' secrets.BUILD_SECRET_1
 
 exit "$failed"
