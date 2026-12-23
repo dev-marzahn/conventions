@@ -60,8 +60,8 @@ internal fun Project.registerTestSelection(changedFiles: TaskProvider<WriteTextF
     val testDurations = layout.projectDirectory.file("test-durations.txt")
     val recordTestDurations = tasks.register<RecordTestDurationsTask>(RECORD_TEST_DURATIONS) {
         group = LifecycleBasePlugin.VERIFICATION_GROUP
-        description = "Runs every fast test and records in ${testDurations.asFile.name} how long each class takes, " +
-            "for affectedCheck's test budget. Commit the file."
+        description = "Records in ${testDurations.asFile.name} how long each fast test class took, for affectedCheck's " +
+            "test budget. Runs fastTest only where it isn't up to date or cached. Commit the file."
         durationsFile.set(testDurations)
     }
     val changeReachInputs = objects.newInstance<ChangeReachInputs>().apply {
