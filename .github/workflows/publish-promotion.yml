@@ -12,11 +12,11 @@ on:
         type: string
         required: true
       assets-artifact:
-        description: A pattern of names of artifacts from this run; every file is attached and filenames must be unique; empty attaches nothing
+        description: A pattern of names of artifacts from this run; every file is attested and attached, and filenames must be unique; empty attaches nothing
         type: string
         default: ''
       dry-run:
-        description: Write the notes and check the assets, but create no tag and no release
+        description: Write the notes and check the assets, but create no attestation, no tag and no release
         type: boolean
         default: false
 
@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       COMMIT: ${{ inputs.commit }}
       VERSION: ${{ inputs.version }}
@@ -66,6 +68,13 @@ jobs:
           cat "$NOTES_FILE" >>"$GITHUB_STEP_SUMMARY"
       - name: Check the assets
         run: '"$SCRIPTS/check-assets.sh"'
+      - name: List the checksums to attest
+        run: '"$SCRIPTS/checksums.sh" "$RUNNER_TEMP/assets.list" >"$RUNNER_TEMP/attested-files.sha256"'
+      - name: Attest the assets
+        if: ${{ !inputs.dry-run && inputs.assets-artifact != '' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: ${{ runner.temp }}/attested-files.sha256
       - name: Tag the commit and publish the GitHub release
         if: ${{ !inputs.dry-run }}
         env:

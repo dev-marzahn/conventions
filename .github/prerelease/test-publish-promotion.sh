@@ -72,6 +72,8 @@ if [[ ${0##*/} == gh ]]; then
       shift
       for asset in "$@"; do
         [ -f "$asset" ] || { echo "no such file: $asset" >&2; exit 1; }
+        digest=$(sha256sum <"$asset")
+        printf '%s  %s\n' "${digest%% *}" "${asset##*/}" >>"$work/released"
       done
       add_release "$tag" ;;
     *)
@@ -89,20 +91,49 @@ ln -s "$here/test-publish-promotion.sh" "$work/bin/gh"
 export work PATH="$work/bin:$PATH" GITHUB_REPOSITORY=o/r RUNNER_TEMP="$work/runner" SCRIPTS="$here"
 export GITHUB_ENV="$work/env" GITHUB_STEP_SUMMARY="$work/summary"
 
-python3 -I -c '
+python3 -I - "$here/../workflows/publish-promotion.yml" "$work/steps" <<'PYTHON'
 import sys, yaml
 from pathlib import Path
 
 _, workflow, directory = sys.argv
+has_files = '[ -n "$ASSETS_ARTIFACT" ]'
+is_real_run = '[ "${dry_run:-false}" = false ]'
+guards = {
+    None: "true",
+    "inputs.assets-artifact != ''": has_files,
+    "${{ !inputs.dry-run }}": is_real_run,
+    "${{ !inputs.dry-run && inputs.assets-artifact != '' }}": f"{is_real_run} && {has_files}",
+}
+fake_actions = {
+    "actions/checkout": "true",
+    "actions/download-artifact": 'cp -R "$work/artifacts/." "$ASSETS_DIR/"',
+    "actions/attest": '''
+        [ "${down:-}" != attest ] || { echo 'simulated attest failure' >&2; exit 1; }
+        [ -s "$SUBJECT_CHECKSUMS" ] || { echo 'nothing to attest' >&2; exit 1; }
+        cp "$SUBJECT_CHECKSUMS" "$work/attested"
+    ''',
+}
+
+
+def script_of(step):
+    if "run" in step:
+        return step["run"]
+    inputs = "".join(
+        f'{name.upper().replace("-", "_")}="{value.replace("${{ runner.temp }}", "$RUNNER_TEMP")}"\n'
+        for name, value in step["with"].items()
+        if name.startswith("subject-")
+    )
+    return inputs + fake_actions[step["uses"].split("@")[0]]
+
+
 steps = yaml.safe_load(Path(workflow).read_text())["jobs"]["publish"]["steps"]
 for index, step in enumerate(steps):
-    writes = "GH_TOKEN" in step.get("env", {})
-    if writes != (step.get("if") == "${{ !inputs.dry-run }}"):
-        sys.exit(f"FAIL: a step holds the token exactly when a dry run skips it: {step}")
-    if "run" in step:
-        name = f"{index:02}" + ("-writes.sh" if writes else ".sh")
-        (Path(directory) / name).write_text(step["run"])
-' "$here/../workflows/publish-promotion.yml" "$work/steps"
+    guard = guards[step.get("if")]
+    writes = "GH_TOKEN" in step.get("env", {}) or step.get("uses", "").startswith("actions/attest@")
+    if writes != (is_real_run in guard):
+        sys.exit(f"FAIL: a step writes to GitHub exactly when a dry run skips it: {step}")
+    (Path(directory) / f"{index:02}.sh").write_text(f"{guard} || exit 0\n{script_of(step)}")
+PYTHON
 
 cd "$work/origin"
 git init --quiet --initial-branch=main
@@ -154,6 +185,8 @@ start() {
   mkdir "$work/artifacts"
   : >"$work/release-calls"
   : >"$work/tag-calls"
+  : >"$work/released"
+  : >"$work/attested"
 }
 
 run_step() { bash --noprofile --norc -eo pipefail "$1" >>"$work/log" 2>&1; }
@@ -170,10 +203,8 @@ promote() {
   git checkout --quiet --detach "$1"
   export COMMIT=$1 VERSION=$2 ASSETS_ARTIFACT=${3:-}
   for step in "$work"/steps/*.sh; do
-    if [ "${dry_run:-false}" = true ] && [[ $step == *-writes.sh ]]; then continue; fi
     run_step "$step" || { status=$?; break; }
     while IFS= read -r setting; do export "${setting?}"; done <"$GITHUB_ENV"
-    if [ -s "$GITHUB_ENV" ]; then cp -R "$work/artifacts/." "$ASSETS_DIR/"; fi
     : >"$GITHUB_ENV"
   done
   cd "$work"
@@ -189,6 +220,9 @@ notes_lack() { ! notes_have "$1"; }
 created() { grep -qF -- "$1" "$work/release-calls"; }
 not_created() { [ ! -s "$work/release-calls" ]; }
 no_tag_call() { [ ! -s "$work/tag-calls" ]; }
+released_file() { grep -qF -- "$(sha256sum <"$1" | cut -d ' ' -f 1)" "$work/released"; }
+attested_all_released() { [ -s "$work/released" ] && cmp "$work/attested" "$work/released"; }
+attested_nothing() { [ ! -s "$work/attested" ]; }
 passed() { [ "$status" -eq 0 ]; }
 stopped() { [ "$status" -ne 0 ]; }
 publishes() {
@@ -210,6 +244,7 @@ expect 'has the promoted commit' notes_have 'Fix: In the nightly'
 expect 'leaves out later commits' notes_lack 'After the nightly'
 expect 'leaves out released commits' notes_lack 'released'
 expect 'attaches nothing' created 'notes.md --'
+expect 'attests nothing' attested_nothing
 
 start 'a version below the highest stable release is not the latest'
 add_release v1.20.0
@@ -222,14 +257,31 @@ add_release v3.0.0 '{"draft": true}'
 promote "$nightly" 1.10.0
 publishes "$nightly" 1.10.0 true
 
-start 'every file is attached'
-mkdir -p "$work/artifacts/apk" "$work/artifacts/desktop"
-echo apk >"$work/artifacts/apk/app.apk"
-echo zip >"$work/artifacts/desktop/the app.zip"
+build_two_files() {
+  mkdir -p "$work/artifacts/apk" "$work/artifacts/desktop"
+  echo apk >"$work/artifacts/apk/app.apk"
+  echo zip >"$work/artifacts/desktop/the app, [arm64].zip"
+}
+publishes_two_attested_files() {
+  publishes "$nightly" 1.10.0
+  expect 'the first file' released_file "$work/artifacts/apk/app.apk"
+  expect 'the second file' released_file "$work/artifacts/desktop/the app, [arm64].zip"
+  expect 'the attestation has each attached file under its name' attested_all_released
+}
+
+start 'every file is attached and attested'
+build_two_files
 promote "$nightly" 1.10.0 'build-*'
-publishes "$nightly" 1.10.0
-expect 'the first file' created apk/app.apk
-expect 'the second file' created 'desktop/the app.zip'
+publishes_two_attested_files
+
+start 'a failed attestation publishes nothing, and a second run finishes the promotion'
+build_two_files
+down=attest promote "$nightly" 1.10.0 'build-*'
+publishes_nothing
+expect 'no tag' no_tag_call
+expect 'shows the error' says 'simulated attest failure'
+promote "$nightly" 1.10.0 'build-*'
+publishes_two_attested_files
 
 start 'an artifact pattern without files is refused before the tag'
 promote "$nightly" 1.10.0 'build-*'
@@ -319,8 +371,10 @@ expect 'says why' says 'v1.10.0 is already released, and that release stays as i
 expect 'the release stays' cmp -s "$work/releases.json" "$work/releases.before"
 
 start 'a dry run writes the notes and creates nothing'
-dry_run=true promote "$nightly" 1.10.0
+build_two_files
+dry_run=true promote "$nightly" 1.10.0 'build-*'
 expect 'passes' passed
+expect 'attests nothing' attested_nothing
 expect 'writes the notes' notes_have 'Fix: In the nightly'
 expect 'shows the notes in the summary' cmp -s "$NOTES_FILE" "$GITHUB_STEP_SUMMARY"
 expect 'no tag' no_tag_call
