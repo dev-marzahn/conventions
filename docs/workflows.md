@@ -1580,8 +1580,11 @@ either and ends green with a notice.
 
 If [the nightly channel is on a newer commit](#when-the-channel-is-on-a-newer-commit), for example because you rerun an
 old nightly, the `npm` job publishes nothing. It fails with `Nothing published to npm: the nightly prerelease is on` and
-the newer commit, unless npm already has this version with the same content or the default branch now has other workflow
-files. You don't need to rerun it: the newer nightly publishes its own version.
+the newer commit, unless the default branch now has other workflow files. You don't need to rerun it: the newer nightly
+publishes its own version.
+
+If npm already has this version, neither case applies, because the `npm` job checks that first. It publishes nothing. It
+ends green if npm has the same content, and fails with `is already on npm with other content` if not.
 
 #### The release of a package
 
