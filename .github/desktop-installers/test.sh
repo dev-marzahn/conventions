@@ -61,11 +61,25 @@ check 'a prerelease version installs as X.Y.Z' planned 'package-version=102.11.0
 check 'a nightly is labelled with its channel' planned 'label=nightly'
 plan DEB_TASK=deb VERSION=102.11.0
 check 'a release is labelled with its version' planned 'label=102.11.0'
+plan DEB_TASK=deb VERSION=v1.2.3
+check 'a release is built without the leading v' planned 'version=1.2.3'
+check 'a release installs without the leading v' planned 'package-version=1.2.3'
+check 'a release is labelled without the leading v' planned 'label=1.2.3'
+plan DEB_TASK=deb VERSION=v1.2.3+5.abcdef0 CHANNEL=nightly
+check 'a nightly is built without the leading v' planned 'version=1.2.3+5.abcdef0'
+check 'a nightly installs without the leading v' planned 'package-version=1.2.3'
 
-for version in '' 1.2 v1.2.3 1.2.3-rc.1 1.2.3+5 1.2.3+5.xyz '1.2.3 '; do
-  plan DEB_TASK=deb VERSION="$version"
-  check "the version '$version' is refused" failed_with "not '$version'"
+sha=0123456789abcdef0123456789abcdef01234567
+for version in "1.2.3+5.${sha:0:7}" "1.2.3+5.$sha"; do
+  plan DEB_TASK=deb VERSION="$version" CHANNEL=nightly
+  check "the prerelease version '$version' is accepted" planned "version=$version"
 done
+for version in '' 1.2 vv1.2.3 1.2.3-rc.1 1.2.3+5 1.2.3+5.xyz "1.2.3+5.${sha:0:6}" "1.2.3+5.${sha}0" '1.2.3 '; do
+  plan DEB_TASK=deb VERSION="$version" CHANNEL=nightly
+  check "the version '$version' is refused" failed_with "version must be X.Y.Z or X.Y.Z+<commits>.<sha>, not '$version'"
+done
+plan DEB_TASK=deb VERSION=1.2.3+5.abcdef0 CHANNEL=release
+check 'a prerelease version on a release is refused' failed_with "a release needs a version X.Y.Z, not '1.2.3+5.abcdef0'"
 for channel in '' beta Canary; do
   plan DEB_TASK=deb CHANNEL="$channel"
   check "the channel '$channel' is refused" failed_with "not '$channel'"

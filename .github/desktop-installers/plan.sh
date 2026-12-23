@@ -8,12 +8,15 @@ refuse() {
 
 [[ $APP_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
   refuse "app-name may hold only letters, digits, dots, dashes and underscores, since it starts every file name, not '$APP_NAME'"
-[[ $VERSION =~ ^([0-9]+\.[0-9]+\.[0-9]+)(\+[0-9]+\.[0-9a-f]+)?$ ]] ||
+[[ $VERSION =~ ^v?([0-9]+\.[0-9]+\.[0-9]+(\+[0-9]+\.[0-9a-f]{7,40})?)$ ]] ||
   refuse "version must be X.Y.Z or X.Y.Z+<commits>.<sha>, not '$VERSION'"
-package_version=${BASH_REMATCH[1]}
+version=${BASH_REMATCH[1]}
 case $CHANNEL in
   canary | nightly) label=$CHANNEL ;;
-  release) label=$package_version ;;
+  release)
+    [[ $version != *+* ]] || refuse "a release needs a version X.Y.Z, not '$VERSION'"
+    label=$version
+    ;;
   *) refuse "channel must be canary, nightly or release, not '$CHANNEL'" ;;
 esac
 [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || refuse "commit must be a full commit SHA, not '$COMMIT'"
@@ -36,7 +39,8 @@ if [ -n "$DEB_TASK$LINUX_APP_TASK" ]; then add_platform linux-x64 ubuntu-latest;
   refuse 'Nothing to build: set macos-app-task, msi-task, deb-task or linux-app-task'
 
 {
-  echo "package-version=$package_version"
+  echo "version=$version"
+  echo "package-version=${version%%+*}"
   echo "label=$label"
   (IFS=, && echo "platforms=[${platforms[*]}]")
 } >>"$GITHUB_OUTPUT"

@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       version:
-        description: The version the app is built with, X.Y.Z or a prerelease version as prerelease-version.yml gives it
+        description: The version the app is built with, X.Y.Z or, on canary and nightly, a prerelease version as prerelease-version.yml gives it; a leading v is dropped
         type: string
         required: true
       channel:
@@ -84,6 +84,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      version: ${{ steps.plan.outputs.version }}
       package-version: ${{ steps.plan.outputs.package-version }}
       label: ${{ steps.plan.outputs.label }}
       platforms: ${{ steps.plan.outputs.platforms }}
@@ -112,7 +113,7 @@ jobs:
     permissions:
       contents: read
     env:
-      ORG_GRADLE_PROJECT_conventionsVersion: ${{ inputs.version }}
+      ORG_GRADLE_PROJECT_conventionsVersion: ${{ needs.plan.outputs.version }}
       ORG_GRADLE_PROJECT_conventionsPackageVersion: ${{ needs.plan.outputs.package-version }}
       ORG_GRADLE_PROJECT_conventionsChannel: ${{ inputs.channel }}
       LABEL: ${{ needs.plan.outputs.label }}

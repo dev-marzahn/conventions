@@ -1720,7 +1720,7 @@ the job that publishes the channel or the release attaches them.
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `app-name` | required | The first part of every file name: letters, digits, dots, dashes and underscores, starting with a letter or digit |
-| `version` | required | `X.Y.Z` without a `v`, or the `version` output of [`prerelease-version.yml`](#prerelease-version-and-publication) |
+| `version` | required | `X.Y.Z`, or on `canary` and `nightly` also `X.Y.Z+<commit count>.<sha>` with a sha of 7 to 40 characters, as [`prerelease-version.yml`](#prerelease-version-and-publication) outputs it. A leading `v` is dropped. |
 | `channel` | required | `canary`, `nightly` or `release`: whose [feature flags](flags.md) the build gets. The `env` at the top of the [canary and nightly examples](#canary-and-nightly) does not reach this workflow. |
 | `commit` | the run's commit | The commit to build, as a full SHA |
 | `macos-app-task` | empty | The Gradle task that leaves the macOS `.app`. It runs on an arm64 and an x64 Mac, and the workflow makes a dmg of each `.app`. |
@@ -1760,7 +1760,7 @@ The workflow passes the version and the channel to Gradle as properties:
 
 | Gradle property | Holds | In a nightly, for example |
 | --- | --- | --- |
-| `conventionsVersion` | The `version` input as given, to show in the app | `102.11.0+5.abc1234` |
+| `conventionsVersion` | The `version` input without a leading `v`, to show in the app | `102.11.0+5.abc1234` |
 | `conventionsPackageVersion` | Only its `X.Y.Z`, for `packageVersion`: a dmg and an msi don't accept the longer form | `102.11.0` |
 | `conventionsChannel` | The `channel` input, which [`conventions.feature-flags`](flags.md) reads | `nightly` |
 
