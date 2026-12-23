@@ -1,11 +1,12 @@
 # Reusable workflows
 
-The check, pull request size, release build, canary, nightly, smoke, retry, promotion and release workflows: their files
-and the inputs a consumer passes, and two actions, for [flaky tests in a Vitest repo](#in-a-vitest-repo) and for
-[Android signing](#signing). Call each one at the release tag the consumer pins ([pinning a
+The check, pull request size, release build, canary, nightly, smoke, retry, Android APK, promotion and release workflows:
+their files and the inputs a consumer passes, and two actions, for [flaky tests in a Vitest repo](#in-a-vitest-repo) and
+for [Android signing](#signing). Call each one at the release tag the consumer pins ([pinning a
 release](../README.md#pinning-a-release)).
 
-No workflow takes a secret; the signing action reads the ones its job passes it. Grant the calling job the permissions
+`android-apk.yml` is the only workflow that takes secrets: [the signing key and up to two of your
+own](#the-apks-secrets). The signing action reads the ones its job passes it. Grant the calling job the permissions
 in the table. `gradle-check.yml` and `command-check.yml` run with whatever the caller grants
 ([their permissions](#the-checks-permissions)); the jobs of the other workflows ask for the least they need.
 
@@ -15,6 +16,7 @@ in the table. `gradle-check.yml` and `command-check.yml` run with whatever the c
 | `command-check.yml` | The check command of [a repo without Gradle](#a-check-without-gradle), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `release-build.yml` | Builds an Android app's release variant on a pull request, signed with a throwaway key | `contents: read` |
+| `android-apk.yml` | Builds an Android app's [signed release APK](#signed-apk) for a canary, a nightly or a release | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
@@ -22,7 +24,7 @@ in the table. `gradle-check.yml` and `command-check.yml` run with whatever the c
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `promote-nightly.yml` | Checks that a [nightly may become a release](#promoting-a-nightly) | `actions: read`, `contents: read` |
-| `publish-promotion.yml` | Tags the promoted nightly's commit and publishes the GitHub release | `contents: write` |
+| `publish-promotion.yml` | Tags the promoted nightly's commit and publishes the GitHub release | `attestations: write`, `contents: write`, `id-token: write` |
 | `release.yml` | Checks a [tag pushed by hand](#pushing-a-tag-by-hand) and publishes the GitHub release | `actions: read`, `contents: write` |
 
 ## Check
@@ -550,8 +552,11 @@ the running one, so the next canary builds the newest commit. Don't set `queue: 
 and a busy `main` then gets ever further ahead of its canary.
 Keep a `cliff.toml` at the root of the calling repository. You can publish before your first stable release.
 
-A canary or nightly publishes nothing, leaves the channel as it is and still ends green when
-[a workflow change overtakes it](#when-a-workflow-change-overtakes-a-run).
+A canary or nightly publishes nothing, leaves the channel as it is and still ends green when:
+
+- [a workflow change overtakes it](#when-a-workflow-change-overtakes-a-run)
+- [the channel is on a newer commit](#when-the-channel-is-on-a-newer-commit)
+- [a signing secret of its APK is missing](#the-apks-secrets)
 
 Keep GitHub's immutable releases off in a repository that publishes `canary` or `nightly`. Each publish replaces the
 release under one tag and moves that tag. GitHub locks the tag of an immutable release, so the next publish fails.
@@ -564,8 +569,12 @@ In a checkout of the repository, this prints `false` when the setting is off:
 gh api 'repos/{owner}/{repo}/immutable-releases' --jq .enabled
 ```
 
-The `env` at the top of each example passes the channel to the app's own [build job](#the-build-job), which turns on
-that channel's [feature flags](flags.md). Without [a smoke build](plugins.md#the-smoke-build), leave out
+The job `apk` builds the app's [signed APK](#signed-apk), here for an app named `example` in the module `androidApp`. It
+needs the environment [`canary`](#the-environments). In a repo without an Android app, leave out `apk`, its name in
+`needs`, and the `if`, `assets-artifact` and `required-assets` of `publish`.
+
+The `env` at the top of each example passes the channel to jobs of your own that run Gradle, which turns on that
+channel's [feature flags](flags.md). Without [a smoke build](plugins.md#the-smoke-build), leave out
 [the `smoke` job](#the-smoke-job) and its name in `needs`.
 
 ```yaml
@@ -583,6 +592,20 @@ jobs:
     permissions:
       contents: read
     uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  apk:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/android-apk.yml@X.Y.Z
+    with:
+      app-name: example
+      version: ${{ needs.version.outputs.version }}
+      channel: canary
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
   smoke:
     permissions:
       contents: read
@@ -592,13 +615,16 @@ jobs:
       application-id: com.example.app
       smoke-task: ':smoke-test:connectedSmokeAndroidTest'
   publish:
-    needs: [version, smoke]
+    needs: [version, apk, smoke]
+    if: needs.apk.outputs.built == 'true'
     permissions:
       contents: write
     uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
     with:
       channel: canary
       built-version: ${{ needs.version.outputs.version }}
+      assets-artifact: android-apk
+      required-assets: example-canary.apk
 ```
 
 ### Nightly tests
@@ -641,6 +667,20 @@ jobs:
     permissions:
       contents: read
     uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  apk:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/android-apk.yml@X.Y.Z
+    with:
+      app-name: example
+      version: ${{ needs.version.outputs.version }}
+      channel: nightly
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
   smoke:
     needs: tests
     if: needs.tests.outputs.tested == 'true'
@@ -653,13 +693,16 @@ jobs:
       smoke-task: ':smoke-test:connectedSmokeAndroidTest'
       monkey-events: 500
   publish:
-    needs: [version, smoke]
+    needs: [version, apk, smoke]
+    if: needs.apk.outputs.built == 'true'
     permissions:
       contents: write
     uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
     with:
       channel: nightly
       built-version: ${{ needs.version.outputs.version }}
+      assets-artifact: android-apk
+      required-assets: example-nightly.apk
 ```
 
 ### A nightly without Gradle
@@ -854,7 +897,7 @@ Gradle build:
 | --- | --- | --- | --- | --- |
 | [`fastCheck`](#check) | yes | no | no | no |
 | [Changed lines](#pull-request-size) | yes | no | no | no |
-| The release variant builds: R8, Lint on the app module, signing | [yes, with a throwaway key](#release-build) | [yes](#the-build-job) | [yes](#the-build-job) | [yes](#the-build-job) |
+| The release variant builds: R8, Lint on the app module, signing | [yes, with a throwaway key](#release-build) | [yes](#signed-apk) | [yes](#signed-apk) | [yes](#signed-apk) |
 | `detektNonDebug` | [yes](#release-build) | no | yes | yes, unless a nightly passed on the commit |
 | `lint` in every module | no | no | yes | yes, unless a nightly passed on the commit |
 | Heavy tests, device tests | no | no | yes | yes, unless a nightly passed on the commit |
@@ -959,8 +1002,8 @@ Each API level runs in a separate job with a 30-minute limit. The emulator cold-
 - Without a reachable stable tag, the base is `100.0.0` and the count includes every commit from the start
   through the build commit. For a history of three commits, you get `100.0.0+3.abc1234`.
 
-To ship binaries, add a build job that embeds this output and uploads artifacts, then add it to the `needs` of
-`publish`.
+`android-apk.yml` builds [the APK](#signed-apk) with this output. To ship other files, add a build job that embeds it and
+uploads artifacts, then add the job to the `needs` of `publish`.
 
 `publish-prerelease.yml` has no outputs. It moves the channel tag to `github.sha` and replaces that channel's GitHub
 prerelease. The title is only the channel and the version without the commit: `Canary 102.11.0+5`,
@@ -968,23 +1011,38 @@ prerelease. The title is only the channel and the version without the commit: `C
 and since the last stable tag. Without a reachable stable tag, git-cliff reads the entire history through the build
 commit for the second section. The caller's git-cliff configuration controls which commits appear in each section.
 
-The workflow leaves the channel as it is when
-[a workflow change overtakes the run](#when-a-workflow-change-overtakes-a-run).
+The workflow leaves the channel as it is when [a workflow change overtakes the
+run](#when-a-workflow-change-overtakes-a-run), when [the channel is on a newer
+commit](#when-the-channel-is-on-a-newer-commit), and when a file in `required-assets` is missing. Of the three, only a
+missing file fails the run, with `Required file missing:` and the name, once for each file.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `channel` | required | `canary` or `nightly` |
 | `built-version` | empty | Refuse to publish if the computed version does not match the build |
 | `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached. Duplicate filenames across directories or artifacts, `#` in a path or control characters in a filename stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
+| `required-assets` | empty | The file names the prerelease must have, one per line. Files that aren't listed are attached too. Give these files names of letters, digits, dots, dashes and underscores only, since GitHub changes others: `My App.dmg` is shown as `My.App.dmg`. |
 | `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`. |
 | `app-name` | empty | Ignored. It is accepted so that a call written for `release-workflows` runs. |
+
+### When the channel is on a newer commit
+
+While the default branch has the channel's commit, the channel doesn't move back to an older one. If you rerun an old canary after a newer one was published, the run
+publishes nothing and ends green. Its `publish` job says so in a notice and in the run's summary:
+
+```
+No canary published from <commit>: the canary channel stays on the newer commit <commit>.
+```
+
+Publishing the channel's own commit again works. So does an older commit if the default branch doesn't have the
+channel's commit, for example after a force push.
 
 ### When a workflow change overtakes a run
 
 If the files under `.github/workflows` on the default branch change while a canary or nightly runs, that run publishes
 nothing and leaves the channel as it is, except possibly after
 [a change in the last seconds](#a-workflow-change-in-the-last-seconds). Other commits on the default branch don't stop
-a run.
+a run, unless [the channel is already on one of them](#when-the-channel-is-on-a-newer-commit).
 
 The run still ends green, its `publish` job included, so green alone doesn't mean published. A run that was overtaken
 says so in a notice that starts with `No canary published from` or `No nightly published from` and names its own commit
@@ -1063,8 +1121,7 @@ alone when:
 - a person or a newer push cancelled a job
 - two reruns are used up, counting any you started by hand
 - someone has already started the failed jobs again
-- a newer run of the same workflow exists on the same branch, whatever its state: rerunning the older one could
-  publish an older build over a newer one
+- a newer run of the same workflow exists on the same branch, whatever its state
 
 The retry job's log and summary say whether it reran the run, or why not. If a GitHub API call fails, the retry job
 fails without rerunning anything, and its log names the call.
@@ -1116,7 +1173,7 @@ gh run list --workflow nightly.yml --branch main --status success --json created
 The promotion then does this, while the default branch keeps merging:
 
 1. `promote-nightly.yml` checks the version and that a nightly passed on the commit. It publishes nothing.
-2. Your own job makes the release's image or files.
+2. Your own job makes the release's image, or `android-apk.yml` builds [its APK](#promoting-a-signed-app).
 3. `publish-promotion.yml` tags the nightly's commit `v1.2.3` and publishes the GitHub release, titled `1.2.3`. The notes
    list the commits between the last stable tag and the nightly.
 4. For an image, your own job moves the image's version tags.
@@ -1233,7 +1290,9 @@ jobs:
   release:
     needs: [check, image]
     permissions:
+      attestations: write
       contents: write
+      id-token: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
@@ -1320,53 +1379,36 @@ jobs:
     with:
       version: ${{ inputs.version }}
       nightly: ${{ inputs.nightly }}
-  files:
+  apk:
     needs: check
-    environment: release
-    runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ needs.check.outputs.commit }}
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: dev-marzahn/conventions/.github/android-signing@X.Y.Z
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      - env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease "-PappVersion=$VERSION"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: release-files
-          path: app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
+    uses: dev-marzahn/conventions/.github/workflows/android-apk.yml@X.Y.Z
+    with:
+      app-name: example
+      version: ${{ needs.check.outputs.version }}
+      channel: release
+      commit: ${{ needs.check.outputs.commit }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
   release:
-    needs: [check, files]
+    needs: [check, apk]
     permissions:
+      attestations: write
       contents: write
+      id-token: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
       version: ${{ needs.check.outputs.version }}
-      assets-artifact: release-files
+      assets-artifact: android-apk
 ```
 
-`appVersion` stands for the Gradle property your build takes its version from, and `path` for the file it builds. Pass no
-feature flag channel: the default is release's flags. The environment `release` must
-[allow the default branch](#setting-them-up), because the run starts there.
+Pass the same [inputs](#signed-apk) and secrets to `android-apk.yml` as in your nightly, apart from `version`, `channel`
+and `commit`. The environment `release` must [allow the default branch](#the-environments).
 
 #### Moving an app to promotion
 
@@ -1375,7 +1417,7 @@ Do steps 2 to 5 in one pull request.
 1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `promote-nightly.yml`.
 2. Set [`tag_pattern`](#release) in `cliff.toml`.
 3. Let the version come from outside the code. An image reads it [when it runs](#promoting-an-image), and the nightly
-   tags the image with its run id. A signed app's build takes it as a property.
+   tags the image with its run id. An Android app gets it from [`conventions.android-app`](plugins.md#the-apps-version).
 4. Add the promotion workflow, and remove the check that compares the release tag with the version in the repo, such as
    the one in `package.json`, `gradle.properties` or the version catalog. Without a bump commit, that version is still an
    earlier release's.
@@ -1384,7 +1426,7 @@ Do steps 2 to 5 in one pull request.
    It can't tell your tag from one that asks for a release, so without the check it would publish the version a second
    time.
 6. For a signed app, change the rules of the environment `release` after the merge and before the first promotion:
-   [add the default branch, then delete the tag rules](#setting-them-up). Until the merge, the tag-push release needs the
+   [add the default branch, then delete the tag rules](#opening-release). Until the merge, the tag-push release needs the
    tag rules to sign.
 7. Wait for the first nightly after the merge and promote that one or a later one. The promotion takes `cliff.toml` and
    the app from the nightly's commit, and an earlier nightly has none of these changes.
@@ -1421,7 +1463,8 @@ The `release` job can stop too:
 | `is already released, and that release stays as it is` | Someone released the version after the check. Choose a higher one. |
 | `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads or the `assets-artifact` pattern, then start a new run. |
 
-If a run fails with none of these messages, one of your own jobs or a call to GitHub failed. The log names it.
+If the job `apk` fails, see [what fails](#what-fails) in signing. If a run fails with none of these messages, one of your
+own jobs or a call to GitHub failed. The log names it.
 
 #### When GitHub refuses the tag
 
@@ -1466,8 +1509,11 @@ assets you supply. Its title is the version without the `v`.
 
 A successful nightly on the tagged commit lets you skip the suite. Without one, even if the nightly workflow
 is missing (HTTP 404), `release.yml` runs the tasks you configured through the [shared test inputs](#shared-test-inputs).
-Other lookup errors and a failed test on any API level block publication. To ship binaries, sign and upload
-them in a build job, add it to `release.needs` and pass the artifact name as `assets-artifact`.
+Other lookup errors and a failed test on any API level block publication.
+
+The job `apk` builds the [signed APK](#signed-apk) in the environment `release`. In a repo without an Android app, leave
+out `apk`, `needs` and `assets-artifact`. To ship other files, upload them in a build job, add it to the `needs` of
+`release` and pass the artifact name as `assets-artifact`.
 
 For [feature flags](flags.md) that a JVM module or KMP library owns, a release that skips the suite relies on tests
 that ran with the nightly's flags, not release's. When `release.yml` runs the tasks itself, they run with release's.
@@ -1481,7 +1527,21 @@ on:
   push:
     tags: ['[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+']
 jobs:
+  apk:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/android-apk.yml@X.Y.Z
+    with:
+      app-name: example
+      version: ${{ github.ref_name }}
+      channel: release
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
   release:
+    needs: apk
     permissions:
       actions: read
       contents: write
@@ -1489,6 +1549,7 @@ jobs:
     with:
       device-test-task: connectedDebugAndroidTest
       device-api-levels: '[26, "37.0"]'
+      assets-artifact: android-apk
 ```
 
 #### Without Gradle
@@ -1539,26 +1600,154 @@ jobs:
       assets-artifact: theme
 ```
 
+## Signed APK
+
+`android-apk.yml` builds an Android app's release APK, signs and checks it, gives it the same name in every app, and
+uploads it as the artifact `android-apk`. It publishes nothing: the job that publishes the channel or the release
+attaches the artifact, as in the examples for [a canary](#canary-and-nightly), [a nightly](#nightly-tests),
+[a promotion](#promoting-a-signed-app) and [a tag pushed by hand](#with-gradle).
+
+The app applies [`conventions.android-app`](plugins.md), which takes its version and its signing key from this workflow,
+and the repo has [the two environments](#the-environments) that hold the key.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `app-name` | required | The first part of every file name: letters, digits, dots, dashes and underscores, starting with a letter or digit |
+| `version` | required | `X.Y.Z`, or on a canary or nightly also the `version` output of [`prerelease-version.yml`](#prerelease-version-and-publication). A leading `v` is dropped. |
+| `channel` | required | `canary`, `nightly` or `release`: whose [feature flags](flags.md) the build gets. The `env` at the top of the examples does not reach this workflow. |
+| `commit` | the run's commit | The commit to build, as a full SHA |
+| `environment` | `release` for a release, otherwise `canary` | The GitHub environment that holds [the secrets](#the-apks-secrets) |
+| `apk-task` | `:androidApp:assembleRelease` | The Gradle task that builds the signed release APK |
+| `app-directory` | `androidApp` | The app module's directory, relative to `working-directory` |
+| `abis` | empty | The ABIs [the build splits into](#file-names), separated by spaces or line breaks. Empty expects one APK. |
+| `attach-mapping` | `false` | Set to `true` to upload the R8 mapping file too |
+| `build-secret-names` | empty | The environment variables your build reads [its own secrets](#secrets-your-build-reads) from, one per line, two at most |
+| `java-version` | `25` | The JDK the build runs on |
+| `java-distribution` | `temurin` | The JDK's distribution, as [`actions/setup-java`](https://github.com/actions/setup-java#supported-distributions) names it |
+| `working-directory` | `.` | The directory holding the Gradle build, relative to the repository root |
+
+The one output, `built`, is `true` when the run left the signed files in the artifact. Publish a canary or nightly only
+then, with `if: needs.apk.outputs.built == 'true'`.
+
+If your app module isn't `androidApp`, set `apk-task` and `app-directory`: `:app:assembleRelease` and `app` for a module
+`app`.
+
+The workflow runs `./gradlew <apk-task>` with no options, so set the options your build needs in `gradle.properties`. It
+passes the version as the Gradle property `conventionsVersion` and the channel as `conventionsChannel`.
+
+The run fails if the build leaves other APKs than expected, if `apksigner` can't verify an APK's signature, or if an
+APK's `versionName` isn't `version`.
+
+It runs on `push`, `schedule` and `workflow_dispatch`, and refuses every other event. A pull request builds the release
+variant with [`release-build.yml`](#release-build), which needs no secret.
+
+### File names
+
+| File | Name | On a nightly, for example | On a release |
+| --- | --- | --- | --- |
+| The APK | `<app-name>-<label>.apk` | `example-nightly.apk` | `example-1.2.3.apk` |
+| The APK of an ABI, with splits | `<app-name>-<label>-<abi>.apk` | `example-nightly-arm64-v8a.apk` | `example-1.2.3-arm64-v8a.apk` |
+| The R8 mapping file, with `attach-mapping` | `<app-name>-<label>-mapping.txt` | `example-nightly-mapping.txt` | `example-1.2.3-mapping.txt` |
+
+The label is `canary` or `nightly` on those channels, so a download link stays the same from build to build. On a release
+it is the version.
+
+If your build splits by ABI, name in `abis` exactly the ABIs under `splits { abi { include(...) } }`, and leave
+`isUniversalApk` off: a universal APK beside the splits fails the run. List each file in `required-assets`. In the canary
+example, this adds `abis` to the job `apk` and replaces the `required-assets` of `publish`:
+
+```yaml
+      abis: arm64-v8a x86_64
+```
+
+```yaml
+      required-assets: |
+        example-canary-arm64-v8a.apk
+        example-canary-x86_64.apk
+```
+
+If other jobs of the run upload desktop installers as artifacts named `desktop-installers-*`, publish them together with
+the APK: add those jobs to the `needs` of `publish`, or of `release`, and replace its `assets-artifact` with one pattern
+that takes both. The quotes are needed:
+
+```yaml
+      assets-artifact: '{android-apk,desktop-installers-*}'
+```
+
+### The APK's secrets
+
+The calling job passes each secret by name, as in the examples. It names no environment, since GitHub allows none on a
+job that calls a workflow: `android-apk.yml` runs its build in the one from its `environment` input and reads the
+secrets there. A secret that the caller doesn't pass is empty in the build, even if the environment has it.
+
+Don't use `secrets: inherit`. It lets the workflow access every secret of the repository and the environment, although it
+reads only the four signing secrets, `BUILD_SECRET_1` and `BUILD_SECRET_2`. A secret stored under another name, such as
+`MAPS_API_KEY`, doesn't reach the build that way.
+
+A missing or blank secret stops a release, and never fails a canary or nightly:
+
+| Missing | Canary or nightly | Release |
+| --- | --- | --- |
+| One of the four signing secrets | Ends green with a warning and builds nothing: `built` is `false`, so nothing is published | Fails before the build |
+| A secret named in `build-secret-names` | Builds the APK without it, with a warning | Fails before the build |
+
+A nightly that built nothing still counts as passed, so [the next scheduled one](#nightly-tests) on the same commit skips
+its tests and publishes nothing either. After you set the secrets, start the nightly by hand.
+
+#### Secrets your build reads
+
+If the Gradle build needs a secret of your own, such as an API key it compiles into the app, name the environment
+variable it reads in `build-secret-names` and pass the secret as `BUILD_SECRET_1`. This adds to the job `apk` in each
+workflow:
+
+```yaml
+    with:
+      build-secret-names: MAPS_API_KEY
+    secrets:
+      BUILD_SECRET_1: ${{ secrets.MAPS_API_KEY }}
+```
+
+For two, write both names under `build-secret-names: |`, one per line, and pass the second secret as `BUILD_SECRET_2`. A
+name starts with a capital letter, has only letters, digits and underscores, and is not one the build already uses, such
+as `PATH` or `ANDROID_KEY_ALIAS`.
+
+Set the secret in both environments:
+
+```sh
+gh secret set MAPS_API_KEY --env canary
+gh secret set MAPS_API_KEY --env release
+```
+
+The variable is unset in local builds, in `release-build.yml` and in a canary or nightly without the secret. The build
+has to pass there too.
+
 ## Signing
 
-An Android app signs its canary, nightly and release builds in its own build jobs, from four secrets kept in two
-GitHub environments, `canary` and `release`. The action `dev-marzahn/conventions/.github/android-signing` checks and
-masks all four secrets, decodes the keystore into the runner's temporary directory and exports only
+An Android app's canary, nightly and release builds are signed from four secrets, kept in two GitHub environments,
+`canary` and `release`. [`android-apk.yml`](#signed-apk) reads them there and signs with the action
+`dev-marzahn/conventions/.github/android-signing`.
+
+The action checks and masks all four secrets, decodes the keystore into the runner's temporary directory and exports only
 `ANDROID_KEYSTORE_FILE` to the job. The Gradle step that signs takes `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` on its own `env`, so later steps do not see them, and
 [`conventions.android-app`](plugins.md#signing-the-release-build) reads all four to sign the `release` build type.
 
 ### The environments
 
-| Environment | Deploys from | Named by | Required reviewers |
+| Environment | Deploys from | Used by | Required reviewers |
 | --- | --- | --- | --- |
-| `canary` | the default branch | the canary and nightly build jobs | never: canary and nightly publish without an approval |
-| `release` | the default branch if the app [promotes nightlies](#promoting-a-signed-app), otherwise release tags, `X.Y.Z` and `vX.Y.Z` | the release build job | optional, the only place one may go |
+| `canary` | the default branch | the canary's and nightly's APK build | never: canary and nightly publish without an approval |
+| `release` | the default branch if the app [promotes nightlies](#promoting-a-signed-app), otherwise release tags, `X.Y.Z` and `vX.Y.Z` | the release's APK build | optional, the only place one may go |
 
 Both hold secrets with the same four names. Two environments let `release` take its own key or reviewers without
 touching the prereleases.
 A pull request's jobs name neither environment, so they see no signing secret, even from a branch in the same
 repository. A repository-level secret would reach any branch that edits a workflow.
+
+**An app that promotes nightlies lets its default branch into `release`**, because the promotion runs on that branch and
+creates the tag only after the APK is built. With tag rules alone, GitHub stops the APK build before its first step with
+`Branch "main" is not allowed to deploy to release due to environment protection rules.` The command is in
+[opening `release`](#opening-release).
 
 | Secret | Holds |
 | --- | --- |
@@ -1567,7 +1756,7 @@ repository. A repository-level secret would reach any branch that edits a workfl
 | `ANDROID_KEY_ALIAS` | The signing key's alias in the keystore |
 | `ANDROID_KEY_PASSWORD` | The signing key's password |
 
-### Setting them up
+#### Setting them up
 
 Run these in a checkout of the app's repository, where `gh` fills in `{owner}/{repo}`. Create `canary`, open only
 to the default branch (replace `main` if yours has another name), with no reviewers:
@@ -1588,8 +1777,11 @@ gh api -X PUT 'repos/{owner}/{repo}/environments/release' \
   -F 'deployment_branch_policy[custom_branch_policies]=true'
 ```
 
-If the app [promotes nightlies](#promoting-a-signed-app), open `release` to the default branch, where the promotion
-runs:
+Then [open `release`](#opening-release) and [store the key](#storing-the-key) in both.
+
+#### Opening `release`
+
+If the app [promotes nightlies](#promoting-a-signed-app), open `release` to the default branch:
 
 ```sh
 gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
@@ -1617,6 +1809,8 @@ gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-poli
   -f name='v[0-9]*.[0-9]*.[0-9]*' -f type=tag
 ```
 
+#### Storing the key
+
 Keep the keystore outside the checkout. Set `keystore` to its path and run this in an interactive terminal.
 Both environments get the same file. `gh` prompts for the other values so passwords stay out of shell history.
 
@@ -1638,59 +1832,28 @@ Both environments get the same file. `gh` prompts for the other values so passwo
 )
 ```
 
-### The build job
-
-The job that builds the APK names its environment and, after its checkout and JDK setup, runs the action pinned to
-the release tag, then the Gradle build. For an app with `gradlew` at the repository root, add this under `jobs:` in
-the canary and nightly examples:
-
-```yaml
-  build:
-    needs: version
-    environment: canary
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: dev-marzahn/conventions/.github/android-signing@X.Y.Z
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      - env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease
-```
-
-In the canary and nightly examples, set `needs: [version, build, smoke]` on `publish`.
-Gradle takes the channel for the [feature flags](flags.md#passing-the-channel-in-ci) from the `env` at the top of
-those examples; without it, the build ships with release's flags.
-
-The caller that [promotes a signed app](#promoting-a-signed-app) has its build job, `files`, already.
-
-For the [release example](#with-gradle) of a tag pushed by hand, add `build` under `jobs:`, remove `needs: version` from
-`build` (there is no `version` job) and set `environment: release` on it. Set `needs: build` on the `release` job. Pass
-no channel: the default is release's flags.
-
-To attach the APK, upload it as an artifact at the end of `build` and pass its artifact name as `assets-artifact`
-to `publish-prerelease.yml` or `release.yml`.
-
 ### What fails
+
+In `android-apk.yml`:
 
 | Failure | Message |
 | --- | --- |
-| A required signing secret is missing or blank | The action: `Missing Android signing secrets:` and each missing name |
-| `ANDROID_KEYSTORE_BASE64` is not base64 or decodes to nothing | The action: `Failed to decode ANDROID_KEYSTORE_BASE64` |
+| A release misses a signing or build secret, or has a blank one | `A release needs these missing secrets:` and each name |
+| `BUILD_SECRET_1` or `BUILD_SECRET_2` is passed without a name for it | `has no name in build-secret-names` |
+| `ANDROID_KEYSTORE_BASE64` is not base64 or decodes to nothing | `Failed to decode ANDROID_KEYSTORE_BASE64` |
+| `app-directory` isn't the module that `apk-task` builds | `Expected one release build in`, then the directory and `found: none`: set [`app-directory`](#signed-apk) |
+| `apk-task` builds more than one product flavor | `Expected one release build in`, then the directory and the builds found: name one flavor's task in `apk-task`, such as `:androidApp:assembleFreeRelease` |
+| The build split into other ABIs than `abis` names, or made a universal APK too | `Expected these APKs in`, then the expected and the found ones |
+| The app sets its own `versionName` or a `versionNameSuffix` | `has versionName '...', expected '...'`: [remove it](plugins.md#moving-an-app-to-it) |
+| The build doesn't sign the APK | `is unsigned or its signature does not verify` |
+| `attach-mapping` is `true`, but the app turns R8 off for its release build | `The build left no mapping file at` and the path: turn R8 on or leave `attach-mapping` out |
+| The workflow runs on another event, such as `pull_request` | `android-apk.yml signs only on push, schedule or workflow_dispatch` |
+
+In a job of your own that runs the action and then Gradle:
+
+| Failure | Message |
+| --- | --- |
+| A signing secret is missing or blank | The action: `Missing Android signing secrets:` and each missing name |
 | The Gradle step omits `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` or `ANDROID_KEY_PASSWORD` | `conventions.android-app`: `Incomplete Android release signing configuration; missing environment variables:` and each missing name |
 
 For failures during the Gradle build, see [the plugin's signing cases](plugins.md#signing-the-release-build).
@@ -1716,8 +1879,10 @@ the version with or without a stable tag.
 ## Testing a change
 
 On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint` on the workflows and on
-the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workflows/`. It also runs the
-`test-*.sh` scripts in `.github/prerelease/` and the `test.sh` in each of `.github/pr-size/`,
+the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workflows/` and
+`.github/android-apk/tests/sandbox/.github/workflows/`. It also runs the
+`test-*.sh` scripts in `.github/prerelease/` and `.github/android-apk/`, and the `test.sh` in each of
+`.github/android-apk/`, `.github/pr-size/`,
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
 `.github/smoke/` and `.github/android-signing/`. `.github/smoke/test.sh` judges recorded device logs.
@@ -1725,6 +1890,8 @@ the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workfl
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
 `.github/release-gating/test-report/test.sh` checks [the list of failed and skipped tests](#failed-and-skipped-tests)
 against recorded reports of Gradle, Vitest, `bun test` and Playwright, and a handwritten one for device tests.
+`.github/android-apk/test.sh` checks the inputs and secrets of `android-apk.yml` and needs Python with PyYAML.
+`.github/android-apk/test-collect.sh` checks and names small APKs that it makes with the Android SDK in `ANDROID_HOME`.
 
 `.github/command-setup/test.sh` runs the steps of `command-check.yml` in a scratch repository, and
 `.github/command-nightly/test.sh` those of `command-nightly.yml`. Checkouts, the setup of Bun and Node.js, `apt-get`,
@@ -1773,6 +1940,12 @@ Add the `android-signing-self-test` label to a pull request to run `android-sign
 It builds the fixture app in `.github/android-signing/fixture` unsigned, signs it through the action with a
 throwaway keystore and step-level secrets, checks the APK's certificate with `apksigner`, and checks that a later
 step sees `ANDROID_KEYSTORE_FILE` and none of the four signing secrets. It names no environment and reads no secret.
+
+Add the `android-apk-self-test` label to a pull request to run `android-apk.yml` on the apps in
+`.github/android-apk/sample` with a throwaway key, then remove it. It builds a canary with a build secret and a mapping
+file, and a release split by ABI, and checks the files' names, versions and signer. A nightly with a blank signing secret
+must build nothing. A release without its build secret, `broken`, must fail. The run always ends red: it is right when
+its last job, `Only the broken caller failed, for its own cause`, passes.
 
 Add the `release-build-self-test` label to a pull request to run `release-build.yml` on the apps in
 `.github/release-build/samples`, then remove it. The `healthy` and `own-inputs` jobs must pass. Each `broken` job must
@@ -1834,8 +2007,30 @@ workflows pinned to `<commit>`. It then publishes nightlies and promotes them un
   failed job.
 
 A pass exits 0 and prints a line that starts with `Passed: an image and files were promoted`. The releases stay in the
-sandbox until the next canary test deletes them. When you change the sample callers `promote-image.yml` or
-`promote-files.yml`, change the examples under [Promoting a nightly](#promoting-a-nightly) too.
+sandbox until the next canary test deletes them. When you change the sample caller `promote-image.yml`, change the
+example under [Promoting an image](#promoting-an-image) too.
+
+When you change `android-apk.yml` or a script it runs, push the commit and publish a canary, a nightly and a release with
+a signed APK in the same sandbox. CI doesn't run this test:
+
+```sh
+.github/android-apk/tests/sandbox-test.sh <commit>
+```
+
+It takes the same `<commit>` and needs the same logins and git identity as the canary test. Your `gh` login must also be
+able to change the sandbox's environments and their secrets. It needs `keytool`, `openssl` and the Android SDK's build
+tools in `ANDROID_HOME`. Don't run it at the same time as another sandbox test. It takes about 10 minutes.
+
+The script puts a throwaway key into the sandbox's environments `canary` and `release`, pushes the app in
+`.github/android-apk/tests/sandbox/` to its `main` and checks:
+
+- **A canary without signing secrets** ends green and publishes nothing.
+- **A canary, a nightly and a promoted release** each carry an APK with the right version, commit and signer. The release
+  has a higher `versionCode` than the nightly.
+- **An older canary started again** ends green and leaves the channel on the newer commit.
+
+A pass exits 0 and prints a line that starts with `Passed: a canary, a nightly and the release`. When you change the
+sample caller `android-release.yml`, change the example under [Promoting a signed app](#promoting-a-signed-app) too.
 
 To reproduce a Lint or detekt failure from the `tests` job, run `./gradlew lint --continue` or
 `./gradlew detektNonDebug --continue` in the consumer's Gradle build directory. Substitute the caller's `lint-task`
