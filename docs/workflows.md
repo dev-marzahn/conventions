@@ -272,6 +272,9 @@ the running one, so the next canary builds the newest commit. Don't set `queue: 
 and a busy `main` then gets ever further ahead of its canary.
 Keep a `cliff.toml` at the root of the calling repository. You can publish before your first stable release.
 
+A canary or nightly publishes nothing, leaves the channel as it is and still ends green when
+[a workflow change overtakes it](#when-a-workflow-change-overtakes-a-run).
+
 Keep GitHub's immutable releases off in a repository that publishes `canary` or `nightly`. Each publish replaces the
 release under one tag and moves that tag. GitHub locks the tag of an immutable release, so the next publish fails.
 Turning the setting off afterwards does not free the channel: a tag name that an immutable release used can't be used
@@ -490,6 +493,9 @@ prerelease. The title is only the channel and the version without the commit: `C
 and since the last stable tag. Without a reachable stable tag, git-cliff reads the entire history through the build
 commit for the second section. The caller's git-cliff configuration controls which commits appear in each section.
 
+The workflow leaves the channel as it is when
+[a workflow change overtakes the run](#when-a-workflow-change-overtakes-a-run).
+
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `channel` | required | `canary` or `nightly` |
@@ -497,6 +503,38 @@ commit for the second section. The caller's git-cliff configuration controls whi
 | `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached. Duplicate filenames across directories or artifacts, `#` in a path or control characters in a filename stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
 | `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`. |
 | `app-name` | empty | Ignored. It is accepted so that a call written for `release-workflows` runs. |
+
+### When a workflow change overtakes a run
+
+If the files under `.github/workflows` on the default branch change while a canary or nightly runs, that run publishes
+nothing. The channel keeps its release, tag and files, except possibly after
+[a change in the last seconds](#a-workflow-change-in-the-last-seconds). Other commits on the default branch don't stop
+a run.
+
+The run still ends green, its `publish` job included, so green alone doesn't mean published. A run that was overtaken
+says so in a notice that starts with `No canary published from` or `No nightly published from` and names its own commit
+and the newer one. You find the notice in:
+
+- the annotations on the run's page
+- the run's summary, below the release notes
+- the log of the `publish` job, in the step `Move the canary tag and replace its prerelease` (`nightly` for a nightly)
+
+The reason is a limit of GitHub's: the run's `GITHUB_TOKEN` can't create a release of a commit that adds or modifies a
+file under `.github/workflows` relative to the default branch
+([GitHub's docs](https://docs.github.com/en/rest/releases/releases#create-a-release)). The `publish` job is stricter: it
+stops on any difference in that directory, even if the default branch only gained a file.
+
+Rerunning the run doesn't help: it compares the same commit again and publishes nothing. The newer commit's run
+publishes instead. For a canary, the push that changed the workflows starts it. For a nightly, it is the next scheduled
+run, or one you start by hand.
+
+#### A workflow change in the last seconds
+
+The `publish` job compares the workflow files before it creates the release and again after it uploads the files. Then
+it takes down the channel's old release and tag and publishes the new release. If the workflows change in those seconds,
+GitHub can refuse the new release, and the run fails. The job then tries to restore the old release and tag, which
+GitHub may refuse too. In that case the channel has no release and no tag. A later run of the channel tries to restore
+them before it publishes, and fails if GitHub refuses again.
 
 ### When GitHub has no runner
 
