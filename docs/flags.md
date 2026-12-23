@@ -115,8 +115,9 @@ env:
 
 Do the same in your nightly workflow with `nightly`. Gradle reads the variable as the property `conventionsChannel`.
 Leave it out of your check and release workflows. The shared `nightly.yml` sets `nightly` for the tests it runs
-([which flags the release's tests ran with](workflows.md#with-gradle)), and the shared `smoke.yml` takes the channel as
-[its `channel` input](workflows.md#the-smoke-job).
+([which flags the release's tests ran with](workflows.md#with-gradle)). Two shared workflows take the channel as their
+`channel` input: [`smoke.yml`](workflows.md#the-smoke-job) and
+[`desktop-installers.yml`](workflows.md#desktop-installers), to which a release passes `release`.
 
 ### Reusable workflows that run Gradle
 
