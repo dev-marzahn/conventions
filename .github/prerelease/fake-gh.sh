@@ -93,6 +93,7 @@ case "$*" in
     exit 0 ;;
   'release upload '*)
     [ "$failure" != upload ] || fail_gh upload
+    [ "$failure" != overtaken-at-upload ] || push_to_default_branch "$FAKE_GH_NEWEST" changed-workflows
     exit 0 ;;
   'api repos/o/r/releases/2')
     [ "$failure" != inventory ] || fail_gh inventory

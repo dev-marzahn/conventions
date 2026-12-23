@@ -34,14 +34,18 @@ snapshot=${CHANNEL_SNAPSHOT:?missing reconciled channel state}
 old_id=${snapshot%:*}
 previous=${snapshot#*:}
 
-end_if_overtaken() {
-  local newest notice
-  newest=$("$script_dir/overtaken-by.sh" "$repository" "$commit")
-  [ -n "$newest" ] || return 0
+end_as_overtaken() {
+  local newest=$1 notice
   notice="No $channel published from $commit: the default branch is now at $newest, which has other workflow files, and GitHub refuses a release of the older commit. The $channel release is unchanged. The next $channel run on the default branch publishes the newer commit."
   echo "::notice::$notice"
   printf '\n%s\n' "$notice" >>"$GITHUB_STEP_SUMMARY"
   exit 0
+}
+
+end_if_overtaken() {
+  local newest
+  newest=$("$script_dir/overtaken-by.sh" "$repository" "$commit")
+  if [ -n "$newest" ]; then end_as_overtaken "$newest"; fi
 }
 
 create_draft() {
@@ -57,8 +61,8 @@ create_status=0
 draft=$(create_draft 2>"$create_log") || create_status=$?
 create_errors=$(<"$create_log")
 rm "$create_log"
+if [ -n "$create_errors" ]; then echo "$create_errors" >&2; fi
 if [ "$create_status" -ne 0 ]; then
-  echo "$create_errors" >&2
   if [[ $create_errors == *'(HTTP 403)'* ]]; then end_if_overtaken; fi
   exit "$create_status"
 fi
@@ -82,6 +86,11 @@ jq -e --argjson expected "$expected" --arg sha "$commit" '
 
 current=$("$script_dir/snapshot.sh" "$repository" "$channel")
 [ "$current" = "$snapshot" ] || die 'channel changed since notes were generated'
+newest=$("$script_dir/overtaken-by.sh" "$repository" "$commit")
+if [ -n "$newest" ]; then
+  "$script_dir/gh-call.sh" publish "DELETE $releases/$draft (own draft)" api --method DELETE "$releases/$draft" >/dev/null
+  end_as_overtaken "$newest"
+fi
 reconcile() {
   local actual
   actual=$("$script_dir/recover.sh" "$repository" "$channel" "$snapshot" "$draft:$commit") || die 'recovery incomplete; retry publication'

@@ -264,8 +264,15 @@ expect_ended_as_overtaken 'a run overtaken as it creates the draft'
 [[ $(changing_calls) == 'api --method POST repos/o/r/releases '* && $(changing_calls | wc -l) -eq 1 ]] ||
   fail "a run overtaken as it creates the draft called: $(changing_calls)"
 
+FAKE_GH_FAIL=overtaken-at-upload publish_with_default_branch_at "$commit built-workflows"
+expect_ended_as_overtaken 'a run overtaken during the upload'
+if changing_calls | grep -Eq 'releases/1( |$)|git/refs'; then
+  fail "a run overtaken during the upload touched the channel: $(changing_calls)"
+fi
+grep -Fqx 'api --method DELETE repos/o/r/releases/2' "$work/calls" || fail 'a run overtaken during the upload kept its draft'
+
 FAKE_GH_FAIL=none publish_with_default_branch_at "$newest built-workflows"
-[[ $result == 0 &&$(<"$work/live") == 2 && $(<"$work/tag") == "$commit" && ! -s $GITHUB_STEP_SUMMARY ]] ||
+[[ $result == 0 && $(<"$work/live") == 2 && $(<"$work/tag") == "$commit" && ! -s $GITHUB_STEP_SUMMARY ]] ||
   fail "a run overtaken without a workflow change did not publish: $(<"$work/err")"
 
 FAKE_GH_FAIL=refused publish_with_default_branch_at "$newest built-workflows"
