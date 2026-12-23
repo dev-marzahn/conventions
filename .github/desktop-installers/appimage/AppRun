@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+contents=$(dirname "$(readlink -f "$0")")
+exec "$(readlink -f "$contents/launcher")" "$@"
