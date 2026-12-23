@@ -3,6 +3,7 @@ name: Size
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  merge_group:
 
 concurrency:
   group: size-${{ github.ref }}

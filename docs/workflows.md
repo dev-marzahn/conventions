@@ -1,7 +1,7 @@
 # Reusable workflows
 
-The check, pull request size, canary, nightly, smoke, retry and release workflows: their files and the inputs a consumer
-passes, and the Android signing action. Call each one at the release tag the consumer pins
+The check, pull request size, release build, canary, nightly, smoke, retry and release workflows: their files and the
+inputs a consumer passes, and the Android signing action. Call each one at the release tag the consumer pins
 ([pinning a release](../README.md#pinning-a-release)).
 
 No workflow takes a secret; the signing action reads the ones its job passes it ([signing](#signing)). Each job
@@ -11,6 +11,7 @@ asks for the least permission it needs, so the caller grants that much to the ca
 | --- | --- | --- |
 | `gradle-check.yml` | `./gradlew fastCheck` | `contents: read` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
+| `release-build.yml` | Builds an Android app's release variant on a pull request, signed with a throwaway key | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
@@ -27,10 +28,13 @@ asks for the least permission it needs, so the caller grants that much to the ca
 | `java-version` | `25` | The JDK the build runs on |
 | `working-directory` | `.` | The directory holding the Gradle build, for a repo whose build is not at its root |
 
+The `merge_group` trigger is for [a merge queue](#merge-queue).
+
 ```yaml
 name: Check
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 concurrency:
@@ -54,13 +58,15 @@ jobs:
 | `exclude` | empty | More globs to leave out, one per line, from the repository root; a glob without a `/` matches in every directory |
 
 Call it from a workflow of its own, not from the check: adding or removing the label then reruns only the count.
-It needs the `labeled` and `unlabeled` events, since rerunning a job reuses the event it first ran for.
+It needs the `labeled` and `unlabeled` events, since rerunning a job reuses the event it first ran for, and
+`merge_group` for [a merge queue](#merge-queue).
 
 ```yaml
 name: Size
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  merge_group:
 concurrency:
   group: size-${{ github.ref }}
   cancel-in-progress: true
@@ -82,6 +88,132 @@ only the lines its rename changed, and a binary file counts none. These are left
 
 The `oversize` label is for a mechanical change only, such as a rename, a move or a generated migration, with a line
 in the pull request's description saying why. Anything else is split into pull requests under the limit.
+
+## Release build
+
+`release-build.yml` builds an Android app's release variant, so a change that breaks only that build fails on its pull
+request instead of its canary. The job signs with a throwaway key, reads no secret and uploads nothing. It fails on:
+
+- **An R8 error**, such as a missing class.
+- **A Lint warning or error in the app module's release variant.** `assembleRelease` runs
+  [full Lint before packaging](quality.md#android-lint). A finding in a library module shows only when the nightly or
+  the release runs `lint`.
+- **A signing mistake.** A release APK is unsigned or has another key, or the build needs a variable other than
+  [the four it signs from](plugins.md#signing-the-release-build).
+- **A typed detekt finding in code [the check leaves out](quality.md#which-tasks-run-where)**, such as `src/release`.
+  Detekt runs even if the build failed, so one run shows both.
+
+It does not run the app: a crash in the shrunk app shows in [the smoke job](#the-smoke-job). It builds with release's
+[feature flags](flags.md), so a break in code that only a canary or nightly turns on shows there.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `gradle-task` | `assembleRelease` | The Gradle task that builds the signed APK. It must leave the APK in a module's `build/outputs/apk/`, in a `release/` directory: a task that builds only a bundle, or moves the APK, fails. |
+| `detekt-task` | `detektNonDebug` | The Gradle task for typed detekt on [the variants `check` leaves out](quality.md#which-tasks-run-where). An empty string skips detekt. |
+| `java-version` | `25` | The Temurin JDK the build runs on |
+| `working-directory` | `.` | The directory holding the Gradle build, relative to the repository root |
+
+```yaml
+name: Release build
+on:
+  pull_request:
+  merge_group:
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  release:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/release-build.yml@X.Y.Z
+```
+
+### Adding it to an app
+
+These steps start from an app that applies `conventions.android-app` and has a check workflow.
+
+1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `release-build.yml`. The job
+   runs `detektNonDebug`, which comes from the plugins. If that moves your pins, merge it first, as a pull request of
+   its own: Renovate's from `renovate/conventions`, or your own. The release's catalog can need changes in your code.
+   Do the other steps, up to the merge, in one pull request after it.
+2. Move the Gradle options your build needs from your workflows to `gradle.properties`. The job runs only
+   `./gradlew <task> --continue`, so it misses any option you pass on the command line or in an environment variable.
+   Without `org.gradle.jvmargs`, Gradle gets a heap of 512 MB. Find the options with:
+
+   ```sh
+   grep -rnE -- 'jvmargs|JVMARGS|GRADLE_OPTS|ORG_GRADLE_PROJECT_|(^|[[:space:]"'\''(])-[DP][a-zA-Z]' .github
+   ```
+
+   Write each one in the form `gradle.properties` takes:
+
+   | In the workflow | In `gradle.properties` |
+   | --- | --- |
+   | `-Dorg.gradle.jvmargs="-Xmx4096m"` | `org.gradle.jvmargs=-Xmx4096m` |
+   | Any other `-Dname=value`, also in `GRADLE_OPTS` | `systemProp.name=value` |
+   | `-Pname=value` | `name=value` |
+   | `ORG_GRADLE_PROJECT_name: value` | `name=value` |
+
+   Leave out options that differ per build, such as its version or
+   its [feature flag channel](flags.md#passing-the-channel-in-ci). For example:
+
+   ```properties
+   org.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8
+   kotlin.compiler.execution.strategy=in-process
+   ```
+
+3. Create `.github/workflows/release-build.yml` from the example above. Keep the job out of your check workflow if that
+   one also runs on pushes to `main`, where the canary already builds the release.
+4. Set the job's inputs in a `with:` block below its `uses:` line:
+
+   - If the job that builds your canary's APK runs `assembleRelease`, for all modules or as `:app:assembleRelease`,
+     leave `gradle-task` out. If it runs a release task of your own, name that task without its options.
+   - If that job builds on a JDK other than 25, or your Gradle build is not at the repository's root, set `java-version`
+     or `working-directory`.
+
+   For an app whose own task `releaseApk` builds on JDK 27:
+
+   ```yaml
+       uses: dev-marzahn/conventions/.github/workflows/release-build.yml@X.Y.Z
+       with:
+         gradle-task: releaseApk
+         java-version: '27'
+   ```
+
+5. If your build reads its signing key from variables other than
+   [these four](plugins.md#signing-the-release-build), rename them in the build and in the jobs that set them. The job
+   sets only these, so any other name is empty there.
+6. Add the `merge_group` trigger to the workflows you already have ([merge queue](#merge-queue)).
+7. Correct any doc in your repo that says pull requests don't build the release or run Lint.
+8. Open the pull request. The job runs on it as `release / Build the release variant`. Fix what it reports, or record
+   existing detekt findings in [a baseline](quality.md#existing-findings).
+9. After the merge, add `release / Build the release variant` to the required status checks of your `main` ruleset, so
+   that a failure blocks the merge. A pull request opened earlier reports the check after its next push.
+
+## Merge queue
+
+GitHub tests a queued pull request on a commit the queue makes, and starts only workflows with the `merge_group`
+trigger for it. A required check whose workflow lacks the trigger never reports there, so the queue can't merge
+the pull request. Add the trigger before you turn the queue on; without a queue it does nothing.
+
+1. List the required checks of `main`, in a checkout of the app's repository:
+
+   ```sh
+   gh api 'repos/{owner}/{repo}/rules/branches/main' \
+     --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
+   ```
+
+2. In each workflow that reports one of them, and in your check and size workflows, add `merge_group:` under `on:`,
+   beside `pull_request:`. Leave the other triggers as they are:
+
+   ```yaml
+   on:
+     pull_request:
+       branches: [main]
+     merge_group:
+   ```
+
+`gradle-check.yml` and `release-build.yml` run on the queue's commit. `pr-size.yml` skips its count there, since each
+pull request was counted before it was queued, and GitHub counts a skipped job as passed.
 
 ## Canary and nightly
 
@@ -202,14 +334,19 @@ jobs:
 
 ### What each channel checks
 
-With the examples on this page, a channel publishes only after these passed:
+With the examples on this page, these run on a pull request, and a channel publishes only after its own passed:
 
-| Check | Canary | Nightly | Release |
-| --- | --- | --- | --- |
-| [The walk](#the-smoke-job) on the shrunk app | yes | yes, then random events | only as part of a nightly that passed on the commit |
-| Heavy tests, Lint, `detektNonDebug`, device tests | no | yes | yes, unless a nightly passed on the commit |
+| Check | Pull request | Canary | Nightly | Release |
+| --- | --- | --- | --- | --- |
+| [`fastCheck`](#check) | yes | no | no | no |
+| [Changed lines](#pull-request-size) | yes | no | no | no |
+| The release variant builds: R8, Lint on the app module, signing | [yes, with a throwaway key](#release-build) | [yes](#the-build-job) | [yes](#the-build-job) | [yes](#the-build-job) |
+| `detektNonDebug` | [yes](#release-build) | no | yes | yes, unless a nightly passed on the commit |
+| `lint` in every module | no | no | yes | yes, unless a nightly passed on the commit |
+| Heavy tests, device tests | no | no | yes | yes, unless a nightly passed on the commit |
+| [The walk](#the-smoke-job) on the shrunk app | no | yes | yes, then random events | only as part of a nightly that passed on the commit |
 
-None of them waits for `fastCheck`, which [the check](#check) runs on pull requests and on `main`.
+`fastCheck` also runs on pushes to `main`, but no channel waits for it.
 
 ### The smoke job
 
@@ -626,6 +763,12 @@ Add the `android-signing-self-test` label to a pull request to run `android-sign
 It builds the fixture app in `.github/android-signing/fixture` unsigned, signs it through the action with a
 throwaway keystore and step-level secrets, checks the APK's certificate with `apksigner`, and checks that a later
 step sees `ANDROID_KEYSTORE_FILE` and none of the four signing secrets. It names no environment and reads no secret.
+
+Add the `release-build-self-test` label to a pull request to run `release-build.yml` on the apps in
+`.github/release-build/samples`, then remove it. The `healthy` and `own-inputs` jobs must pass. Each `broken` job must
+fail for its sample's cause, such as R8, Lint, detekt or signing, and `no-apk` because its task builds no APK. The run
+always ends red: it is right when its last job, `Only the broken samples failed, each for its own cause`, passes. That
+job looks for each cause in the logs.
 
 Add the `smoke-self-test` label to a pull request to run `smoke.yml` on API 26 and 37.0, then remove it. It walks the
 app in `.github/smoke/fixture` once healthy and once with a planted crash at start. The run always ends red: it is

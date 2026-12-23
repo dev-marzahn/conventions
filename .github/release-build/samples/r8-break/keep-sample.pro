@@ -1,0 +1,1 @@
+-keep class dev.marzahn.conventions.releasebuild.Sample { *; }
