@@ -1,0 +1,69 @@
+name: Promote a nightly
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z; a leading v is accepted
+        type: string
+        required: true
+      nightly:
+        description: The commit of the nightly, 7 to 40 hex digits; empty takes the commit of the current nightly prerelease
+        type: string
+        default: ''
+      nightly-workflow:
+        description: The file name of the caller's nightly workflow, which must have passed on the commit
+        type: string
+        default: nightly.yml
+    outputs:
+      commit:
+        description: The full SHA of the commit to release
+        value: ${{ jobs.check.outputs.commit }}
+      version:
+        description: The version of the release, without a v
+        value: ${{ jobs.check.outputs.version }}
+      tag:
+        description: The tag of the release, vX.Y.Z
+        value: ${{ jobs.check.outputs.tag }}
+      nightly-run-id:
+        description: The nightly run that passed on the commit, whose artifacts the caller can download
+        value: ${{ jobs.check.outputs.nightly-run-id }}
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check that the nightly may become the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      commit: ${{ steps.promote.outputs.commit }}
+      version: ${{ steps.promote.outputs.version }}
+      tag: ${{ steps.promote.outputs.tag }}
+      nightly-run-id: ${{ steps.promote.outputs.nightly-run-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: |
+            .github/prerelease
+            .github/release-gating
+          persist-credentials: false
+      - name: Check the nightly and the version
+        id: promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          NIGHTLY: ${{ inputs.nightly }}
+          NIGHTLY_WORKFLOW: ${{ inputs.nightly-workflow }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: .release-gating/.github/release-gating/promote.sh "$VERSION" "$NIGHTLY" "$NIGHTLY_WORKFLOW" "$DEFAULT_BRANCH"

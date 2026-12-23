@@ -202,6 +202,6 @@ jobs:
         run: |
           assets=()
           while IFS= read -r -d '' file; do assets+=("$file"); done <"$RUNNER_TEMP/assets.list"
-          "$SCRIPTS/tag-unmoved.sh" "$TAG" "$GITHUB_SHA" 'the release checks'
+          "$SCRIPTS/tag-unmoved.sh" "$TAG" "$GITHUB_SHA" 'Release tag moved since the release checks.'
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "${TAG#v}" --notes-file "$NOTES_FILE" -- ${assets[@]+"${assets[@]}"}

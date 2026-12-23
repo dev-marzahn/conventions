@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 
 import { reachOfChange } from "./reach.mjs";
 
-const VERDICT = "build/flaky-tests/verdict.json";
 const LONGEST_MESSAGE = 2_000;
 
+const verdictFile = process.env.FLAKY_TESTS_VERDICT;
 const results = process.env.FLAKY_TESTS_RESULTS;
 const packages = linesOf(process.env.FLAKY_TESTS_PACKAGES);
 const unreadFiles = linesOf(process.env.FLAKY_TESTS_UNREAD_FILES);
@@ -15,8 +15,7 @@ try {
   const runs = readRuns();
   failUnlessTestsAloneFailed(runs);
   const failures = await judge(runs);
-  mkdirSync(dirname(VERDICT), { recursive: true });
-  writeFileSync(VERDICT, JSON.stringify({ failures }));
+  writeFileSync(verdictFile, JSON.stringify({ failures }));
 } catch (error) {
   console.error(`No failed test can be forgiven. ${error.message}`);
   process.exitCode = 1;
