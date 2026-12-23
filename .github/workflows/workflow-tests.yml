@@ -47,3 +47,4 @@ jobs:
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/release-gating/test.sh
       - run: .github/android-signing/test.sh
       - run: .github/desktop-installers/test.sh
+      - run: .github/desktop-installers/test-appimage.sh
