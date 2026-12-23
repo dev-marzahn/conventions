@@ -7,9 +7,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
-import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
-import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
@@ -41,24 +39,8 @@ abstract class SelectTestsTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val changedFiles: RegularFileProperty
 
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val sourceIndexFile: RegularFileProperty
-
-    @get:Input
-    abstract val directoryByModule: MapProperty<String, String>
-
-    @get:Input
-    abstract val includedBuildDirectories: SetProperty<String>
-
-    @get:Input
-    abstract val deviceTestDirectories: SetProperty<String>
-
-    @get:Input
-    abstract val otherSourceDirectories: SetProperty<String>
-
-    @get:Input
-    abstract val copyPasteBaselines: SetProperty<String>
+    @get:Nested
+    abstract val changeReach: Property<ChangeReachInputs>
 
     @get:Input
     abstract val testBudgetMilliseconds: Property<Long>
@@ -76,19 +58,8 @@ abstract class SelectTestsTask : DefaultTask() {
     @TaskAction
     fun select() {
         val changedPaths = ChangedFiles.read(changedFiles.get().asFile).map { it.path }
-        val build = BuildLayout(
-            directoryByModule = directoryByModule.get(),
-            includedBuildDirectories = includedBuildDirectories.get(),
-            deviceTestDirectories = deviceTestDirectories.get(),
-            otherSourceDirectories = otherSourceDirectories.get(),
-            copyPasteBaselines = copyPasteBaselines.get(),
-        )
         val impactByModule = modules.get().associateWith { TestImpact.read(it.impactFile.get().asFile) }
-        val reaches = ChangeReach(
-            build = build,
-            sources = SourceIndex.read(sourceIndexFile.get().asFile),
-            compiledSources = impactByModule.values.flatMapTo(mutableSetOf()) { it.sourceFiles },
-        ).of(changedPaths)
+        val reaches = changeReach.get().reachesOf(changedPaths, impactByModule.values)
         val budget = if (Reach.EveryTest in reaches) Duration.INFINITE else testBudgetMilliseconds.get().milliseconds
         val coveredByModule = impactByModule.mapValues { (module, impact) ->
             impact.testsCoveredBy(reaches).associateBy { ModuleTest(module.modulePath.get(), it.testClass) }
@@ -103,7 +74,7 @@ abstract class SelectTestsTask : DefaultTask() {
             module.selectionFile.writeLines(selected.map { it.testClass })
             module.leftOutFile.writeLines(leftOutHere.map { it.testClass })
         }
-        changedBuildFilesFile.writeLines(changedPaths.filter(build::configuresTheBuild))
+        changedBuildFilesFile.writeLines(changedPaths.filter(changeReach.get().buildLayout()::configuresTheBuild))
     }
 }
 

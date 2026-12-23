@@ -64,17 +64,20 @@ internal fun Project.registerTestSelection(changedFiles: TaskProvider<WriteTextF
             "for affectedCheck's test budget. Commit the file."
         durationsFile.set(testDurations)
     }
-    val selectTests = tasks.register<SelectTestsTask>(SELECT_AFFECTED_TESTS) {
-        description = "Selects the fast tests the changed files can reach, nearest first, within the test budget."
-        testBudgetMilliseconds.set(testBudget.map { it.inWholeMilliseconds })
-        testDurationsFile.set(testDurations)
-        this.changedFiles.set(changedFiles.flatMap { it.file })
+    val changeReachInputs = objects.newInstance<ChangeReachInputs>().apply {
         sourceIndexFile.set(indexSources.flatMap { it.sourceIndexFile })
         directoryByModule.set(allprojects.associate { it.path to pathFromRoot(it.projectDir) })
         includedBuildDirectories.set(gradle.includedBuilds.map { pathFromRoot(it.projectDir) })
         deviceTestDirectories.set(provider { sourceDirectoriesOfAllModules { it.holdsDeviceTests } })
         otherSourceDirectories.set(provider { sourceDirectoriesOfAllModules { !it.holdsDeviceTests } })
         copyPasteBaselines.set(provider { copyPasteBaselinesOfAllModules() })
+    }
+    val selectTests = tasks.register<SelectTestsTask>(SELECT_AFFECTED_TESTS) {
+        description = "Selects the fast tests the changed files can reach, nearest first, within the test budget."
+        testBudgetMilliseconds.set(testBudget.map { it.inWholeMilliseconds })
+        testDurationsFile.set(testDurations)
+        this.changedFiles.set(changedFiles.flatMap { it.file })
+        changeReach.set(changeReachInputs)
         changedBuildFilesFile.set(changedBuildFiles)
         mustRunAfter(recordTestDurations)
     }
