@@ -17,6 +17,7 @@ permissions: {}
 jobs:
   size:
     name: Count changed lines
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

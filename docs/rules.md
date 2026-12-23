@@ -314,5 +314,4 @@ also be:
 A `var`, a parameter that shadows `SDK_INT`, or a predicate called with a
 non-constant level proves nothing.
 
-For Android Lint's own `NewApi` check, see the [nightly inputs](workflows.md#canary-and-nightly)
-and [release conditions](workflows.md#release).
+For Android Lint's own `NewApi` check, see [where Lint runs](quality.md#android-lint).
