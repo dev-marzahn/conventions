@@ -1,0 +1,156 @@
+name: Desktop installers
+
+on:
+  workflow_call:
+    inputs:
+      app-name:
+        description: The first part of every installer's file name
+        type: string
+        required: true
+      version:
+        description: The version the app is built with, X.Y.Z or a prerelease version as prerelease-version.yml gives it
+        type: string
+        required: true
+      channel:
+        description: canary, nightly or release; canary and nightly stand in the file names in place of the version
+        type: string
+        required: true
+      commit:
+        description: The full SHA of the commit to build; the run's own commit when empty
+        type: string
+        default: ''
+      macos-app-task:
+        description: The Gradle task that leaves the macOS .app, built into a dmg for arm64 and one for x64; empty builds neither
+        type: string
+        default: ''
+      msi-task:
+        description: The Gradle task that leaves one .msi; empty builds none
+        type: string
+        default: ''
+      deb-task:
+        description: The Gradle task that leaves one .deb; empty builds none
+        type: string
+        default: ''
+      linux-app-task:
+        description: The Gradle task that leaves the Linux app directory, built into an AppImage; empty builds none
+        type: string
+        default: ''
+      appimage-desktop-entry:
+        description: The AppImage's desktop entry, relative to the repository root; required with linux-app-task
+        type: string
+        default: ''
+      appimage-icon:
+        description: The AppImage's icon, relative to the repository root; required with linux-app-task
+        type: string
+        default: ''
+      max-installer-mb:
+        description: The most megabytes (1,000,000 bytes) an installer may have; empty sets no limit
+        type: string
+        default: ''
+      java-version:
+        description: The JDK the build runs on
+        type: string
+        default: '25'
+      java-distribution:
+        description: The JDK's distribution, as actions/setup-java names it
+        type: string
+        default: temurin
+      working-directory:
+        description: The directory holding the Gradle build, relative to the repository root
+        type: string
+        default: .
+
+permissions: {}
+
+env:
+  APP_NAME: ${{ inputs.app-name }}
+  APPIMAGE_DESKTOP_ENTRY: ${{ inputs.appimage-desktop-entry }}
+  APPIMAGE_ICON: ${{ inputs.appimage-icon }}
+  MAX_INSTALLER_MB: ${{ inputs.max-installer-mb }}
+  MACOS_APP_TASK: ${{ inputs.macos-app-task }}
+  MSI_TASK: ${{ inputs.msi-task }}
+  DEB_TASK: ${{ inputs.deb-task }}
+  LINUX_APP_TASK: ${{ inputs.linux-app-task }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Check the inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      package-version: ${{ steps.plan.outputs.package-version }}
+      label: ${{ steps.plan.outputs.label }}
+      platforms: ${{ steps.plan.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          sparse-checkout: .github/desktop-installers
+          persist-credentials: false
+      - id: plan
+        env:
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+        run: .github/desktop-installers/plan.sh
+  build:
+    name: Build the ${{ matrix.platform.name }} installers
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      ORG_GRADLE_PROJECT_conventionsVersion: ${{ inputs.version }}
+      ORG_GRADLE_PROJECT_conventionsPackageVersion: ${{ needs.plan.outputs.package-version }}
+      ORG_GRADLE_PROJECT_conventionsChannel: ${{ inputs.channel }}
+      LABEL: ${{ needs.plan.outputs.label }}
+      PLATFORM: ${{ matrix.platform.name }}
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      BUILD_INSTALLER: .desktop-installers/.github/desktop-installers/build-installer.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .desktop-installers
+          sparse-checkout: .github/desktop-installers
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: ${{ inputs.java-distribution }}
+          java-version: ${{ inputs.java-version }}
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Build the dmg
+        if: runner.os == 'macOS'
+        run: '"$BUILD_INSTALLER" dmg "$MACOS_APP_TASK"'
+      - name: Build the msi
+        if: runner.os == 'Windows'
+        run: '"$BUILD_INSTALLER" msi "$MSI_TASK"'
+      - name: Build the AppImage
+        if: runner.os == 'Linux' && inputs.linux-app-task != ''
+        run: '"$BUILD_INSTALLER" AppImage "$LINUX_APP_TASK"'
+      - name: Build the deb
+        if: runner.os == 'Linux' && inputs.deb-task != ''
+        run: '"$BUILD_INSTALLER" deb "$DEB_TASK"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-installers-${{ matrix.platform.name }}
+          path: ${{ runner.temp }}/desktop-installers
+          if-no-files-found: error
+          overwrite: true
