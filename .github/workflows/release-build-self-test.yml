@@ -49,7 +49,7 @@ jobs:
             job=$(jq -r --arg name "broken ($sample) / Build the release variant" \
               '.jobs[] | select(.name == $name and .conclusion == "failure") | .id' jobs.json)
             [ -n "$job" ] || { echo "::error::The sample $sample did not fail"; exit 1; }
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >"$sample.log"
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >"$sample.log"
             grep -F -- "$cause" "$sample.log" || { echo "::error::The log of $sample does not say: $cause"; exit 1; }
           }
           failed_with r8-break 'R8: Missing class java.awt.event.ActionListener'
