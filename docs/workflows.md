@@ -1,12 +1,13 @@
 # Reusable workflows
 
 The check, pull request size, release build, canary, nightly, smoke, retry and release workflows: their files and the
-inputs a consumer passes, and the Android signing action. Call each one at the release tag the consumer pins
-([pinning a release](../README.md#pinning-a-release)).
+inputs a consumer passes, and two actions, for [flaky tests in a Vitest repo](#in-a-vitest-repo) and for
+[Android signing](#signing). Call each one at the release tag the consumer pins ([pinning a
+release](../README.md#pinning-a-release)).
 
-No workflow takes a secret; the signing action reads the ones its job passes it ([signing](#signing)). Grant the
-calling job the permissions in the table. `gradle-check.yml` runs with whatever the caller grants
-([its permissions](#the-checks-permissions)); the jobs of the other workflows ask for the least they need.
+No workflow takes a secret; the signing action reads the ones its job passes it. Grant the calling job the permissions
+in the table. `gradle-check.yml` runs with whatever the caller grants ([its permissions](#the-checks-permissions)); the
+jobs of the other workflows ask for the least they need.
 
 | File | Runs | Caller grants |
 | --- | --- | --- |
@@ -56,15 +57,14 @@ token itself: a caller that names no permissions passes on its repository's defa
 the code, to a job that runs the pull request's code.
 
 - `contents: read` checks out the code.
-- `issues: write` opens the issues for [flaky tests](#flaky-tests) and comments on them. Without it the check still
-  runs, but forgives nothing: any failed test fails it. That is also the case for a pull request from a fork whose token
-  GitHub limits to reading, and in a repository with issues turned off.
+- `issues: write` opens the issues for [flaky tests](#flaky-tests) and comments on them. Without it, any failed test
+  fails the check.
 
-### Flaky tests
+## Flaky tests
 
-In a build with [`conventions.affected-check`](quality.md#adding-affectedcheck), a failed fast test doesn't always fail
-the check. It depends on whether the test has an open issue and whether
-[the change can reach it](quality.md#which-tests-it-runs):
+A failed test doesn't always fail the check [in a Gradle build](#in-a-gradle-build) with `conventions.affected-check`,
+or [in a Vitest repo](#in-a-vitest-repo) that runs its tests through the `flaky-tests` action. It depends on whether the
+test has an open issue and whether the change can reach it:
 
 | The failed test | The check |
 | --- | --- |
@@ -72,29 +72,185 @@ the check. It depends on whether the test has an open issue and whether
 | Has none, and the change can reach it | Fails |
 | Has none, and the change can't reach it | Takes the test for flaky: passes, and opens an issue for it |
 
-The job summary lists the failed tests under the same three outcomes. Anything else that fails `fastCheck` fails the
-check: a compile error, a detekt finding, a copied block, or a test process that crashed or timed out. Without the
-plugin, so does every failed test. With it, each run of the check runs every fast test and takes no result from Gradle's
-cache.
+The job summary lists the failed tests under the same three outcomes.
 
-The issue has the label `flaky-test` and the title `Flaky test: <test class>`. While it is open, the test class is
+The issue has the label `flaky-test` and the title `Flaky test: <test>`. The test is a test class in a Gradle build, and
+a test file's path from the repository root in a Vitest repo. While the issue is open, that class or file is
 quarantined: it still runs, but no failure in it fails the check, on any pull request or on `main`, even if the change
-can reach it. On your machine, `fastCheck` reads no issues and still fails. The check finds the issue by its label and
+can reach it. On your machine it still fails, since only CI reads the issues. The check finds the issue by its label and
 exact title, so leave both as they are.
 
 **To bring the test back, close the issue** once the test is fixed. From the next run on, its failures count again:
 one the change can reach fails the check, and one it can't reach opens a new issue. If two runs reported the test at the
 same moment, it can have two issues: close both.
 
-Read the failure in the issue before you call the test flaky. The change may have broken it in a way
-[the plugin can't see](quality.md#what-it-cant-see), such as through reflection.
+Read the failure in the issue before you call the test flaky. The change may have broken it in a way the check can't
+see, in [a Gradle build](quality.md#what-it-cant-see) or [a Vitest repo](#limits-in-a-vitest-repo).
 
-A push to `main` changes nothing compared with the base branch, so there every failed test without an open issue fails
-the check.
+A push to `main` changes nothing compared with the default branch, so there every failed test without an open issue
+fails the check.
 
 **If CI can't tell what the change reaches, any failed test fails the check**, a quarantined one included, and no issue
-is opened. This happens when git finds no merge base with the base branch, or when the failed test's module has no
-result on what its tests use. If all tests pass, the check doesn't need to know and passes.
+is opened. This happens when git finds no merge base with the default branch, when the failed test's Gradle module has
+no result on what its tests use, or when Vitest can't list the tests. If all tests pass, the check doesn't need to know
+and passes.
+
+**Without `issues: write`, any failed test fails the check** too. That is also the case for a pull request from a fork
+whose token GitHub limits to reading, and in a repository with issues turned off.
+
+### In a Gradle build
+
+`gradle-check.yml` sets flaky tests aside in a build with
+[`conventions.affected-check`](quality.md#adding-affectedcheck), which works out
+[the tests a change can reach](quality.md#which-tests-it-runs). Without the plugin, every failed test fails the check.
+With it, each run of the check runs every fast test and takes no result from Gradle's cache.
+
+Anything else that fails `fastCheck` fails the check: a compile error, a detekt finding, a copied block, or a test
+process that crashed or timed out.
+
+### In a Vitest repo
+
+The action `dev-marzahn/conventions/.github/flaky-tests` runs the tests and decides whether the job passes. Vitest
+itself says which tests a changed file reaches. The action needs Node.js 22 or later on the `PATH`.
+
+1. If the repo already pins this repo, bring [every pin](../README.md#pinning-a-release) to one release that has the
+   action.
+2. In the job that tests pull requests, replace the line that runs Vitest. In this example it was
+   `- run: bun run test`:
+
+   ```yaml
+         - uses: dev-marzahn/conventions/.github/flaky-tests@X.Y.Z
+           with:
+             run: bun run test --reporter=default --reporter="$FLAKY_TESTS_REPORTER"
+   ```
+
+   Keep your command's own options and add the two reporters. The action sets `FLAKY_TESTS_REPORTER`; the `default`
+   reporter keeps Vitest's output in the log.
+
+   - Drop a `|| true` or `continue-on-error` from the old step, and delete a later step that fails the job on Vitest's
+     report: the action does that.
+   - With npm, put `--` before the reporters: `npm run test -- --reporter=default ...`.
+   - The reporters reach only the last command of a script that chains several with `&&`, so Vitest has to be that one.
+     If it isn't, or the script passes no arguments on, write the script's commands
+     [on separate lines](#other-commands-in-the-step) of `run`. Put `bunx` or `npx` in front of each tool that is
+     installed in `node_modules`, as in `bunx vitest run`: only a package script finds those tools by name.
+3. If Vitest's root is not the repository's, or [Vitest runs once per package](#one-run-per-package), set `packages`.
+4. Give the job's checkout the whole history:
+
+   ```yaml
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+           with:
+             fetch-depth: 0
+             persist-credentials: false
+   ```
+
+   Without `fetch-depth: 0`, a pull request's job fails before it runs a test, because the checkout lacks the default
+   branch. Without `persist-credentials: false`, the tests can read the job's token, which the checkout stores on disk.
+5. Add these to the job's own `permissions`, not to the workflow's, which would give every job the write access:
+
+   ```yaml
+       permissions:
+         contents: read
+         issues: write
+   ```
+
+   A job's `permissions` replace the workflow's, so also list any other permission the job's steps need. Without
+   `contents: read`, the checkout fails in a private repository. Without `issues: write`,
+   [any failed test fails the check](#flaky-tests).
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `run` | required | The test command. Bash runs it from the repository root and stops at the first line that fails. |
+| `packages` | `.` | The root folder of each Vitest run, one per line, from the repository root |
+| `unread-files` | `**/*.md` | Globs of [files no test reads](#files-no-test-reads), one per line |
+
+#### One run per package
+
+If the command starts Vitest once in each package, list every package that has tests:
+
+```yaml
+      - uses: dev-marzahn/conventions/.github/flaky-tests@X.Y.Z
+        with:
+          run: bunx vp run -r test --reporter=default --reporter="$FLAKY_TESTS_REPORTER"
+          packages: |
+            apps/web
+            packages/parser
+```
+
+Each package's `test` script has to pass the reporters on to Vitest. A listed package that leaves no result fails the
+check. One that isn't listed is judged when it runs, but nothing tells you when it doesn't, so add each new package.
+
+#### Other commands in the step
+
+Only a failed Vitest test can be forgiven. A failure of any other command in `run`, or of another runner such as
+`bun test`, fails the check, and no failed Vitest test is forgiven in that run. Put Vitest first: a failed test doesn't
+stop the lines after it, while another command that fails stops Vitest from running. For a repo whose Vitest tests are
+in `reference/` and whose Bun tests are in `test/`:
+
+```yaml
+      - uses: dev-marzahn/conventions/.github/flaky-tests@X.Y.Z
+        with:
+          run: |
+            bunx vp test run --root reference --reporter=default --reporter="$FLAKY_TESTS_REPORTER"
+            bun test ./test
+          packages: reference
+```
+
+Without a folder, `bun test` also runs the Vitest test files, and a flaky one that fails there fails the check. Name the
+folder with its `./`, or set it as `root` under `[test]` in `bunfig.toml`.
+
+What `run` writes to `GITHUB_ENV` or `GITHUB_PATH` doesn't reach later steps. Set variables and paths they need in a
+step of its own.
+
+#### When failures count
+
+**Every failed test without an open issue fails the check** when the change:
+
+- has a file that selects no test, such as a lockfile or a file that tests read without importing it
+- removes or renames a file
+- is empty
+
+**Nothing is forgiven, not even a quarantined test,** when:
+
+- Vitest fails for more than its failed tests: an unhandled error, a killed worker, a missed coverage limit or a run
+  that `--bail` cut short, but not [slow imports](#limits-in-a-vitest-repo)
+- a package in `packages` leaves no result
+- another command in `run` fails
+- a test failed and [CI can't tell what the change reaches, or can't write issues](#flaky-tests)
+
+In the first three cases the job fails even if every test passed. Except when it can't write issues, the action logs the
+cause after `No failed test can be forgiven.`
+
+#### Files no test reads
+
+A changed, removed or renamed file that matches `unread-files` doesn't make every failure count. Your list replaces
+the default, so keep `**/*.md` in it:
+
+```yaml
+          unread-files: |
+            **/*.md
+            docs/**
+```
+
+A glob matches the path from the repository root, and `*` stops at a `/`: `*.txt` matches only at the root, `**/*.txt`
+in every folder. Leave out a file that any test reads, even without importing it. Otherwise a test broken by a change to
+that file can pass as flaky.
+
+#### Limits in a Vitest repo
+
+- **A test can count as unreachable although the change broke it.** This happens when it gets a changed file only
+  through a plugin's virtual module, or reads the file without importing it, while another test imports that file.
+- **A test with an import that leads nowhere always counts as reachable,** whatever the change, also when the import is
+  in a file it loads. An optional `import()` of a file that doesn't exist is enough.
+- **A coverage limit belongs in a step of its own,** after the action. With a failed test, Vitest skips its coverage
+  limits unless `coverage.reportOnFailure` is on, so a forgiven test hides a missed limit. With the option on, a missed
+  limit fails the check and nothing is forgiven. Turn it on without limits in Vitest, and let the later step check the
+  report.
+- **A limit on import times belongs in a step of its own,** too. With `experimental.importDurations.failOnDanger` on,
+  slow imports fail the check only if every test passes: a forgiven test hides them. In the later step, run
+  `bunx vitest run -t '^$'`, which loads the test files and runs no test, so a flaky one can't fail it.
+- **Use the reporter only through the action.** It makes a Vitest run exit 0 when only tests failed, and leaves it to
+  the action to fail the job. Anywhere else, failed tests would pass.
 
 ## Pull request size
 
@@ -827,6 +983,14 @@ On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` ru
 `.github/smoke/` and `.github/android-signing/`. `.github/smoke/test.sh` judges recorded device logs.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
+
+`Workflow tests` also runs two scripts for the [Vitest action](#in-a-vitest-repo). Both install Vite+ from npm and need
+Node.js, `npm` and `jq`:
+
+- `.github/flaky-tests/test-action.sh` runs the whole action on a small repo against the simulated GitHub. It also needs
+  Python with PyYAML.
+- `.github/flaky-tests/vitest/test.sh` checks which failed tests a change can reach, and when nothing is forgiven, on
+  each version in `.github/flaky-tests/vitest/vitest-of-vite-plus.json`.
 
 To check the nightly and release on a pull request, add one of these labels, then remove it. Every release they
 run uses `dry-run: true`.
