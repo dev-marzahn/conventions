@@ -23,7 +23,7 @@ dependencies {
     implementation("net.sourceforge.pmd:pmd-kotlin:7.30.0") {
         exclude(group = "nl.stokpop.typemapper")
     }
-    implementation("org.ow2.asm:asm-commons:9.11")
+    implementation("org.ow2.asm:asm-commons:9.11.1")
     implementation("org.tomlj:tomlj:2.2.0")
     testImplementation(kotlin("test-junit"))
     testImplementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:${conventions.versions.kotlin.get()}")
