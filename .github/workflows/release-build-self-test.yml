@@ -1,0 +1,59 @@
+name: Release build self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: release-build-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  healthy:
+    if: github.event.label.name == 'release-build-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-build.yml
+    with:
+      working-directory: .github/release-build/samples/healthy
+  broken:
+    if: github.event.label.name == 'release-build-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [r8-break, new-api, lint-warning, missing-variable, unsigned]
+    uses: ./.github/workflows/release-build.yml
+    with:
+      working-directory: .github/release-build/samples/${{ matrix.sample }}
+  expected:
+    name: Only the broken samples failed, each for its own cause
+    needs: [healthy, broken]
+    if: ${{ !cancelled() && github.event.label.name == 'release-build-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEALTHY: ${{ needs.healthy.result }}
+    steps:
+      - run: |
+          [ "$HEALTHY" = success ] || { echo "::error::The healthy sample ended in $HEALTHY"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          failed_with() {
+            local sample=$1 cause=$2 job
+            job=$(jq -r --arg name "broken ($sample) / Build the release variant" \
+              '.jobs[] | select(.name == $name and .conclusion == "failure") | .id' jobs.json)
+            [ -n "$job" ] || { echo "::error::The sample $sample did not fail"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >"$sample.log"
+            grep -F -- "$cause" "$sample.log" || { echo "::error::The log of $sample does not say: $cause"; exit 1; }
+          }
+          failed_with r8-break 'R8: Missing class java.awt.event.ActionListener'
+          failed_with new-api 'Call requires API level 28 (current min is 26): android.content.Context#getMainExecutor [NewApi]'
+          failed_with lint-warning '[SdCardPath]'
+          failed_with missing-variable "environment variable 'RELEASE_STORE_PASSWORD'"
+          failed_with unsigned 'unsigned-release-unsigned.apk is not signed with the key in ANDROID_KEYSTORE_FILE'
