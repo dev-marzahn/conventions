@@ -56,7 +56,17 @@ reject_403() {
   exit 1
 }
 
+push_to_default_branch() { printf '%s %s\n' "$1" "$2" >default_branch; }
+
 case "$*" in
+  'api graphql '*'owner=o -f name=r -f commit='*)
+    [ "$failure" != lookup ] || fail_gh lookup
+    built=$(field commit "$@")
+    newest="$built built-workflows"
+    if [ -s default_branch ]; then newest=$(<default_branch); fi
+    printf '{"data":{"repository":{"built":{"oid":"%s","file":{"oid":"built-workflows"}},"defaultBranchRef":{"target":{"oid":"%s","file":{"oid":"%s"}}}}}}\n' \
+      "$built" "${newest% *}" "${newest#* }"
+    exit 0 ;;
   "api --include repos/o/r/git/ref/tags/$channel")
     if sha=$(read_tag); then
       printf 'HTTP/2 200 OK\n\n{"object":{"sha":"%s"}}\n' "$sha"
@@ -83,6 +93,7 @@ case "$*" in
     exit 0 ;;
   'release upload '*)
     [ "$failure" != upload ] || fail_gh upload
+    [ "$failure" != overtaken-at-upload ] || push_to_default_branch "$FAKE_GH_NEWEST" changed-workflows
     exit 0 ;;
   'api repos/o/r/releases/2')
     [ "$failure" != inventory ] || fail_gh inventory
@@ -94,6 +105,11 @@ case "$*" in
     exit 0 ;;
   'api --method POST repos/o/r/releases '*)
     [ "$failure" != first ] || fail_gh first
+    [ "$failure" != refused ] || reject_403
+    if [ "$failure" = overtaken-at-create ]; then
+      push_to_default_branch "$FAKE_GH_NEWEST" changed-workflows
+      reject_403
+    fi
     field tag_name "$@" >draft2_tag
     field target_commitish "$@" >draft2_sha
     if body=$(field body "$@") && [[ $body == @* ]]; then
