@@ -19,6 +19,10 @@ on:
         description: A pattern of artifact names; every file is attached and filenames must be unique
         type: string
         default: ''
+      required-assets:
+        description: File names the release must have, one per line, as GitHub shows them; without one of them nothing is published
+        type: string
+        default: ''
       extra-notes:
         description: Path of a Markdown file inside the assets download, appended to the notes and attached
         type: string
@@ -36,6 +40,7 @@ jobs:
     env:
       CHANNEL: ${{ inputs.channel }}
       ASSETS_ARTIFACT: ${{ inputs.assets-artifact }}
+      REQUIRED_ASSETS: ${{ inputs.required-assets }}
       EXTRA_NOTES: ${{ inputs.extra-notes }}
       SCRIPTS: .prerelease/workflows/.github/prerelease
       BUILT_VERSION: ${{ inputs.built-version }}
@@ -56,21 +61,6 @@ jobs:
           [[ $CHANNEL =~ ^(canary|nightly)$ ]] || { echo "::error::channel must be canary or nightly, not $CHANNEL"; exit 1; }
           [ -z "$EXTRA_NOTES" ] || [ -n "$ASSETS_ARTIFACT" ] ||
             { echo "::error::extra-notes names a file in the assets download, so it needs assets-artifact"; exit 1; }
-      - name: Resolve and verify the build version
-        run: |
-          version=$("$SCRIPTS/version.sh" "$GITHUB_SHA")
-          test -n "$version"
-          [ -z "$BUILT_VERSION" ] || [ "$BUILT_VERSION" = "$version" ] ||
-            { echo '::error::Stable version changed since the build; rebuild before publishing'; exit 1; }
-          echo "VERSION=$version" >>"$GITHUB_ENV"
-      - name: Create the download directory
-        run: '"$SCRIPTS/prepare.sh"'
-      - if: inputs.assets-artifact != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          pattern: ${{ inputs.assets-artifact }}
-          path: ${{ env.ASSETS_DIR }}
-          merge-multiple: false
       - name: Recover and read the previous ${{ inputs.channel }} release
         id: previous
         env:
@@ -95,16 +85,49 @@ jobs:
           fi
           echo "commit=$previous" >>"$GITHUB_OUTPUT"
           echo "CHANNEL_SNAPSHOT=$state" >>"$GITHUB_ENV"
+      - name: Look for a newer commit on the ${{ inputs.channel }} channel
+        id: newer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newer=$("$SCRIPTS/newer-on-channel.sh" "$GITHUB_REPOSITORY" "$CHANNEL" "$GITHUB_SHA")
+          [ -n "$newer" ] || exit 0
+          notice="No $CHANNEL published from $GITHUB_SHA: the $CHANNEL channel stays on the newer commit $newer."
+          echo "::notice::$notice"
+          echo "$notice" >>"$GITHUB_STEP_SUMMARY"
+          echo "commit=$newer" >>"$GITHUB_OUTPUT"
+      - name: Resolve and verify the build version
+        if: steps.newer.outputs.commit == ''
+        run: |
+          version=$("$SCRIPTS/version.sh" "$GITHUB_SHA")
+          test -n "$version"
+          [ -z "$BUILT_VERSION" ] || [ "$BUILT_VERSION" = "$version" ] ||
+            { echo '::error::Stable version changed since the build; rebuild before publishing'; exit 1; }
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+      - name: Create the download directory
+        if: steps.newer.outputs.commit == ''
+        run: '"$SCRIPTS/prepare.sh"'
+      - if: steps.newer.outputs.commit == '' && inputs.assets-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: ${{ inputs.assets-artifact }}
+          path: ${{ env.ASSETS_DIR }}
+          merge-multiple: false
       - name: Write the notes
+        if: steps.newer.outputs.commit == ''
         env:
           PREVIOUS: ${{ steps.previous.outputs.commit }}
         run: |
           "$SCRIPTS/notes.sh" "$CHANNEL" "$GITHUB_SHA" "$PREVIOUS" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >"$NOTES_FILE"
-          "$SCRIPTS/check-assets.sh"
+          download_accepted=true
+          "$SCRIPTS/check-assets.sh" || download_accepted=false
+          "$SCRIPTS/check-required-assets.sh" "$RUNNER_TEMP/assets.list" "$REQUIRED_ASSETS"
+          "$download_accepted"
           cat "$NOTES_FILE" >>"$GITHUB_STEP_SUMMARY"
       - name: Move the ${{ inputs.channel }} tag and replace its prerelease
+        if: steps.newer.outputs.commit == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
