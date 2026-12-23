@@ -44,6 +44,8 @@ jobs:
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/flaky-tests/test-action.sh
       - run: .github/flaky-tests/vitest/test.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/command-setup/test.sh
+      - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/command-nightly/test.sh
       - run: .github/smoke/test.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/release-gating/test.sh
+      - run: .github/release-gating/test-report/test.sh
       - run: .github/android-signing/test.sh

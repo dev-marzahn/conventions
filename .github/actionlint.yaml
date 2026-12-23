@@ -1,4 +1,4 @@
 paths:
-  .github/workflows/{command-check,gradle-check,publish-prerelease,prerelease-version,release,nightly,pr-size,retry-unacquired-jobs,smoke}.yml:
+  .github/workflows/{command-check,command-nightly,gradle-check,publish-prerelease,prerelease-version,release,nightly,pr-size,retry-unacquired-jobs,smoke}.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'

@@ -2,18 +2,8 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-work=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$work"' EXIT
+source "$here/workflow-test.sh"
 
-failed=0
-start_case() { case=$1; echo "case: $case"; }
-complain() { echo "FAIL: $case: $*" >&2; failed=1; }
-
-commit() {
-  git add .
-  git -c user.name=t -c user.email=t@example.com -c commit.gpgSign=false commit -q --allow-empty -m "$1"
-  git rev-parse HEAD
-}
 merge_into_head() {
   git -c user.name=t -c user.email=t@example.com -c commit.gpgSign=false merge -q --no-ff -m merge "$1"
   git rev-parse HEAD
@@ -62,32 +52,11 @@ compares_with 'a run by hand' "$main" "$topic" workflow_dispatch
 compares_with 'a pull request whose event names no default branch' "$main_moved" "$merged" pull_request DEFAULT_BRANCH=''
 compares_with 'a scheduled run whose event names no default branch' "$main" "$main_moved" schedule DEFAULT_BRANCH=''
 
-mkdir "$work/bin" "$work/temp"
-for tool in sudo apt-get apt-cache bun; do ln -s "$here/fake-tool.sh" "$work/bin/$tool"; done
-
-export PATH="$work/bin:$PATH" CALLS="$work/calls" RUNNER_TEMP="$work/temp" GITHUB_WORKSPACE="$work/runner/repo" \
-  GITHUB_STEP_SUMMARY="$work/summary" GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=7 \
-  GITHUB_RUN_ATTEMPT=1 GITHUB_EVENT_NAME=push GITHUB_SHA="$topic"
+export GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=7 GITHUB_RUN_ATTEMPT=1 GITHUB_EVENT_NAME=push GITHUB_SHA="$topic"
 event=$(jq -n --arg before "$topic_start" --arg clone_url "file://$work/remote" \
   '{$before, repository: {default_branch: "main", $clone_url}}')
 
-job_failed=10
-check() {
-  local expected=$1 status=0
-  start_case "$2"
-  rm -rf "$work/runner"
-  mkdir -p "$GITHUB_WORKSPACE"
-  : >"$CALLS"
-  python3 -I "$here/run-steps.py" "$here/../workflows/command-check.yml" "$GITHUB_WORKSPACE" \
-    "$event" bun-version=1 node-version=24 "${@:3}" >"$work/out" 2>&1 || status=$?
-  case $expected in
-    passes) [ "$status" -eq 0 ] || complain "exit $status: $(<"$work/out")" ;;
-    fails) [ "$status" -eq "$job_failed" ] || complain "exit $status: $(<"$work/out")" ;;
-  esac
-}
-log_has() { grep -qF -- "$1" "$work/out" || complain "no '$1' in the log: $(<"$work/out")"; }
-log_lacks() { ! grep -qF -- "$1" "$work/out" || complain "'$1' in the log: $(<"$work/out")"; }
-calls_are() { [ "$(<"$CALLS")" = "$1" ] || complain "expected the calls $1, got $(<"$CALLS")"; }
+check() { run_workflow command-check.yml "$event" "$1" "$2" bun-version=1 node-version=24 "${@:3}"; }
 
 check passes 'only the versions and a command that passes' 'run=echo checked'
 log_has checked
