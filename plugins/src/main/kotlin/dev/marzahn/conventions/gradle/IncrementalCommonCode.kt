@@ -7,9 +7,9 @@ import org.gradle.kotlin.dsl.extra
 
 private const val INCREMENTAL_COMMON_CODE = "kotlin.jvm.enableIncrementalCompilationOfCommonSources"
 
-internal fun Project.compileCommonCodeIncrementallyByDefault() {
+internal fun Project.compileCommonCodeInFullByDefault() {
     extra[INCREMENTAL_COMMON_CODE] =
-        findProperty(INCREMENTAL_COMMON_CODE) ?: localProperty(INCREMENTAL_COMMON_CODE).getOrElse("true")
+        findProperty(INCREMENTAL_COMMON_CODE) ?: localProperty(INCREMENTAL_COMMON_CODE).getOrElse("false")
 }
 
 private fun Project.localProperty(name: String): Provider<String> =
