@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mkdir dist
+printf 'version %s\ncommit %s\n' "$1" "$(git rev-parse HEAD)" >dist/conventions-sandbox.txt
