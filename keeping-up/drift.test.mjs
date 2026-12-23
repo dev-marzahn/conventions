@@ -1,14 +1,36 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { yamlUses } from "./drift.mjs";
+import { drift as checkDrift, yamlUses } from "./drift.mjs";
 import { scratchDirectory } from "./fixture.mjs";
 
-const DRIFT = join(import.meta.dirname, "drift.mjs");
-const TAGS = ["100.0.0", "100.9.0", "spike-api-level", "101.0.0", "100.10.0"].join("\n");
+const NOW = new Date("2026-03-31T12:00:00Z");
+
+const daysAgo = (days) => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000);
+
+const identityAt = (date) => `test <test@example.com> ${date.getTime() / 1000} +0000`;
+
+const commitAt = (ref, date) => [`commit ${ref}`, `committer ${identityAt(date)}`, "data 0"];
+
+const importHistory = (dir, lines) =>
+  execFileSync("git", ["-C", dir, "fast-import", "--quiet"], { input: `${lines.join("\n")}\n` });
+
+function conventionsWith(publishDates, dir = scratchDirectory("drift-conventions-")) {
+  execFileSync("git", ["init", "-q", dir]);
+  importHistory(dir, Object.entries(publishDates).flatMap(([tag, date]) => commitAt(`refs/tags/${tag}`, date)));
+  return dir;
+}
+
+const CONVENTIONS = conventionsWith({
+  "100.0.0": daysAgo(30),
+  "100.9.0": daysAgo(20),
+  "spike-api-level": daysAgo(15),
+  "100.10.0": daysAgo(8),
+  "101.0.0": daysAgo(1),
+});
 
 function consumer(files) {
   const dir = scratchDirectory("drift-consumer-");
@@ -33,44 +55,107 @@ const actionAt = (version) => ({
   ".github/workflows/release.yml": `jobs:\n  package:\n    steps:\n      - uses: dev-marzahn/conventions/.github/android-signing@${version}\n`,
 });
 
-function drift(dir) {
-  const run = spawnSync(process.execPath, [DRIFT, dir], { input: TAGS, encoding: "utf8" });
-  if (run.error) throw run.error;
-  assert.ok(run.status === 0 || run.status === 1, run.stderr || run.signal);
-  assert.equal(run.stderr, "");
-  return { passes: run.status === 0, output: run.stdout };
-}
+const drift = (dir, conventions = CONVENTIONS) => checkDrift({ consumer: dir, conventions, now: NOW.getTime() });
 
-test("a consumer at the latest release passes", () => {
-  assert.equal(drift(consumer({ ...catalogAt("101.0.0"), ...workflowAt("101.0.0") })).passes, true);
+test("a consumer on the newest release passes, however old that release is", () => {
+  const conventions = conventionsWith({ "100.0.0": daysAgo(400), "101.0.0": daysAgo(300) });
+  assert.deepEqual(drift(consumer({ ...catalogAt("101.0.0"), ...workflowAt("101.0.0") }), conventions), {
+    ok: true,
+    message: "settings.gradle.kts pins 101.0.0, the newest release.",
+  });
 });
 
-test("a consumer one release behind passes", () => {
-  assert.equal(drift(consumer(catalogAt("100.10.0"))).passes, true);
+test("a consumer five releases behind passes while the first of them is six days old", () => {
+  const conventions = conventionsWith({
+    "100.0.0": daysAgo(30),
+    "100.0.1": daysAgo(6),
+    "100.1.0": daysAgo(5),
+    "101.0.0": daysAgo(4),
+    "102.0.0": daysAgo(3),
+    "103.0.0": daysAgo(1),
+  });
+  assert.deepEqual(drift(consumer(catalogAt("100.0.0")), conventions), {
+    ok: true,
+    message: "settings.gradle.kts pins 100.0.0, superseded for 6 of 7 allowed days; the newest release is 103.0.0.",
+  });
 });
 
-test("a consumer two releases behind fails", () => {
-  const result = drift(consumer(catalogAt("100.9.0")));
-  assert.equal(result.passes, false);
-  assert.match(result.output, /settings\.gradle\.kts pins 100\.9\.0, 2 of 1 allowed releases behind 101\.0\.0/);
+test("a consumer whose next release came out eight days ago fails, also when a newer one came out today", () => {
+  const conventions = conventionsWith({ "100.0.0": daysAgo(9), "100.0.1": daysAgo(8), "101.0.0": daysAgo(0) });
+  assert.deepEqual(drift(consumer(catalogAt("100.0.0")), conventions), {
+    ok: false,
+    message: "settings.gradle.kts pins 100.0.0, superseded for 8 of 7 allowed days; the newest release is 101.0.0.",
+  });
+});
+
+test("a pin superseded for exactly seven days passes, and a second later it fails", () => {
+  const dir = consumer(catalogAt("100.0.0"));
+  const supersededAt = (published) => drift(dir, conventionsWith({ "100.0.0": daysAgo(30), "101.0.0": published }));
+  assert.equal(supersededAt(daysAgo(7)).ok, true);
+
+  const late = supersededAt(new Date(daysAgo(7).getTime() - 1000));
+  assert.equal(late.ok, false);
+  assert.match(late.message, /superseded for 7\.1 of 7 allowed days/);
+});
+
+test("the clock starts at the newer release published first, even if a lower version came out after it", () => {
+  const conventions = conventionsWith({ "100.0.0": daysAgo(30), "100.0.1": daysAgo(2), "101.0.0": daysAgo(8) });
+  const result = drift(consumer(catalogAt("100.0.0")), conventions);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /superseded for 8 of 7 allowed days/);
+});
+
+test("an annotated tag counts from the day it was tagged, not from the day of its commit", () => {
+  const conventions = conventionsWith({ "100.0.0": daysAgo(30) });
+  importHistory(conventions, [
+    ...commitAt("refs/heads/main", daysAgo(20)),
+    ...["tag 101.0.0", "from refs/heads/main", `tagger ${identityAt(daysAgo(3))}`, "data 0"],
+  ]);
+  const result = drift(consumer(catalogAt("100.0.0")), conventions);
+  assert.equal(result.ok, true);
+  assert.match(result.message, /superseded for 3 of 7 allowed days/);
+});
+
+test("the job runs with the command of every published workflow and of the current one", () => {
+  const current = /- run: (.+)/.exec(readFileSync(join(import.meta.dirname, "../.github/workflows/drift.yml"), "utf8"))[1];
+  const pinnedSinceTheFirstRelease = "git -C .conventions tag | node .conventions/keeping-up/drift.mjs .";
+  const conventions = { "100.0.0": new Date("2020-01-01"), "101.0.0": new Date("2020-01-02") };
+
+  for (const command of [pinnedSinceTheFirstRelease, current]) {
+    const run = (version) => {
+      const dir = consumer(catalogAt(version));
+      const checkout = conventionsWith(conventions, join(dir, ".conventions"));
+      mkdirSync(join(checkout, "keeping-up"));
+      copyFileSync(join(import.meta.dirname, "drift.mjs"), join(checkout, "keeping-up/drift.mjs"));
+      return spawnSync("bash", ["-e", "-c", command], { cwd: dir, encoding: "utf8" });
+    };
+
+    const newest = run("101.0.0");
+    assert.equal(newest.status, 0, newest.stderr);
+    assert.equal(newest.stdout, "settings.gradle.kts pins 101.0.0, the newest release.\n");
+
+    const superseded = run("100.0.0");
+    assert.equal(superseded.status, 1, superseded.stderr);
+    assert.match(superseded.stdout, /^settings\.gradle\.kts pins 100\.0\.0, superseded for [\d.]+ of 7 allowed days; the newest release is 101\.0\.0\.\n$/);
+  }
 });
 
 test("the oldest pin decides when the pins disagree", () => {
   const result = drift(consumer({ ...catalogAt("101.0.0"), ...workflowAt("100.0.0") }));
-  assert.equal(result.passes, false);
-  assert.match(result.output, /ci\.yml pins 100\.0\.0/);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /ci\.yml pins 100\.0\.0/);
 });
 
 test("a pin that is no release fails", () => {
   const result = drift(consumer(catalogAt("102.0.0")));
-  assert.equal(result.passes, false);
-  assert.match(result.output, /pins 102\.0\.0, which is no release/);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /pins 102\.0\.0, which is no release/);
 });
 
 test("a consumer without a pin fails", () => {
   const result = drift(consumer({ "README.md": "nothing pinned\n" }));
-  assert.equal(result.passes, false);
-  assert.match(result.output, /No conventions version is pinned/);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /No conventions version is pinned/);
 });
 
 test("examples and comments do not count as pins", () => {
@@ -94,7 +179,7 @@ test("examples and comments do not count as pins", () => {
       "",
     ].join("\n"),
   });
-  assert.equal(drift(dir).passes, true);
+  assert.equal(drift(dir).ok, true);
 });
 
 test("nested comments and template text cannot expose stale pins or hide the next declaration", () => {
@@ -105,7 +190,7 @@ test("nested comments and template text cannot expose stale pins or hide the nex
     'val label = "${name ?: "fallback"}com.github.dev-marzahn.conventions:catalog:100.0.0"',
     catalogAt("101.0.0")["settings.gradle.kts"],
   ].join("\n");
-  assert.equal(drift(consumer({ "settings.gradle.kts": script })).passes, true);
+  assert.equal(drift(consumer({ "settings.gradle.kts": script })).ok, true);
 });
 
 test("tracked regular files with Unicode names count but dangling links and gitlinks do not", () => {
@@ -114,24 +199,24 @@ test("tracked regular files with Unicode names count but dangling links and gitl
   execFileSync("git", ["-C", dir, "add", "broken.gradle.kts"]);
   mkdirSync(join(dir, "external.gradle.kts"));
   execFileSync("git", ["-C", dir, "update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},external.gradle.kts`]);
-  assert.equal(drift(dir).passes, true);
+  assert.equal(drift(dir).ok, true);
 });
 
 test("a release prefix does not make a prerelease or a branch a release", () => {
   const result = drift(consumer({ ...workflowAt("101.0.0-rc.1"), ...catalogAt("101.0.0/test") }));
-  assert.equal(result.passes, false);
-  assert.match(result.output, /pins 101\.0\.0-rc\.1, which is no release/);
-  assert.match(result.output, /pins 101\.0\.0\/test, which is no release/);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /pins 101\.0\.0-rc\.1, which is no release/);
+  assert.match(result.message, /pins 101\.0\.0\/test, which is no release/);
 });
 
-test("a consumer pinning a shared action two releases behind fails", () => {
+test("a consumer pinning a shared action left behind for more than a week fails", () => {
   const result = drift(consumer(actionAt("100.9.0")));
-  assert.equal(result.passes, false);
-  assert.match(result.output, /\.github\/workflows\/release\.yml pins 100\.9\.0, 2 of 1 allowed releases behind 101\.0\.0/);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /\.github\/workflows\/release\.yml pins 100\.9\.0, superseded for 8 of 7 allowed days/);
 });
 
 test("a consumer pinning the action and workflows at the latest release passes, and the oldest pin decides", () => {
-  assert.equal(drift(consumer({ ...workflowAt("101.0.0"), ...actionAt("101.0.0") })).passes, true);
+  assert.equal(drift(consumer({ ...workflowAt("101.0.0"), ...actionAt("101.0.0") })).ok, true);
 
   const staleAction = drift(
     consumer({
@@ -140,12 +225,12 @@ test("a consumer pinning the action and workflows at the latest release passes, 
         "jobs:\n  package:\n    steps:\n      - name: Sign\n        uses: dev-marzahn/conventions/.github/android-signing@100.9.0\n",
     }),
   );
-  assert.equal(staleAction.passes, false);
-  assert.match(staleAction.output, /\.github\/workflows\/release\.yml pins 100\.9\.0/);
+  assert.equal(staleAction.ok, false);
+  assert.match(staleAction.message, /\.github\/workflows\/release\.yml pins 100\.9\.0/);
 
   const staleWorkflow = drift(consumer({ ...workflowAt("100.0.0"), ...actionAt("101.0.0") }));
-  assert.equal(staleWorkflow.passes, false);
-  assert.match(staleWorkflow.output, /\.github\/workflows\/ci\.yml pins 100\.0\.0/);
+  assert.equal(staleWorkflow.ok, false);
+  assert.match(staleWorkflow.message, /\.github\/workflows\/ci\.yml pins 100\.0\.0/);
 });
 
 test("a consumer pinning a stale inline flow-mapping action alongside a current workflow fails", () => {
@@ -156,8 +241,8 @@ test("a consumer pinning a stale inline flow-mapping action alongside a current 
         "jobs:\n  package:\n    steps:\n      - { uses: dev-marzahn/conventions/.github/android-signing@100.9.0 }\n",
     }),
   );
-  assert.equal(result.passes, false);
-  assert.match(result.output, /\.github\/workflows\/release\.yml pins 100\.9\.0, 2 of 1 allowed releases behind 101\.0\.0/);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /\.github\/workflows\/release\.yml pins 100\.9\.0, superseded for 8 of 7 allowed days/);
 
   const multiKey = drift(
     consumer({
@@ -166,8 +251,8 @@ test("a consumer pinning a stale inline flow-mapping action alongside a current 
         "jobs:\n  package:\n    steps:\n      - { name: Sign, uses: dev-marzahn/conventions/.github/android-signing@100.9.0 }\n",
     }),
   );
-  assert.equal(multiKey.passes, false);
-  assert.match(multiKey.output, /\.github\/workflows\/release\.yml pins 100\.9\.0/);
+  assert.equal(multiKey.ok, false);
+  assert.match(multiKey.message, /\.github\/workflows\/release\.yml pins 100\.9\.0/);
 });
 
 test("another owner's .github/ path and local ./.github/ actions are ignored", () => {
@@ -184,7 +269,7 @@ test("another owner's .github/ path and local ./.github/ actions are ignored", (
       "",
     ].join("\n"),
   });
-  assert.equal(drift(dir).passes, true);
+  assert.equal(drift(dir).ok, true);
 });
 
 test("yamlUses extracts uses values across block, flow, quoted and scalar YAML shapes", () => {
