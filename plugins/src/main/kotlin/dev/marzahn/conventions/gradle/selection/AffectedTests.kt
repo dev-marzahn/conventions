@@ -2,6 +2,7 @@ package dev.marzahn.conventions.gradle.selection
 
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import dev.marzahn.conventions.gradle.AFFECTED_CHECK
+import dev.marzahn.conventions.gradle.CopyPasteCheck
 import dev.marzahn.conventions.gradle.DEBUG_BUILD_TYPE
 import dev.marzahn.conventions.gradle.WriteTextFile
 import dev.marzahn.conventions.gradle.impact.ModuleClasses
@@ -26,6 +27,7 @@ import org.gradle.kotlin.dsl.newInstance
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.registerIfAbsent
 import org.gradle.kotlin.dsl.the
+import org.gradle.kotlin.dsl.withType
 import org.gradle.language.base.plugins.LifecycleBasePlugin
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
@@ -70,6 +72,9 @@ internal fun Project.registerTestSelection(changedFiles: TaskProvider<WriteTextF
         sourceIndexFile.set(indexSources.flatMap { it.sourceIndexFile })
         directoryByModule.set(allprojects.associate { it.path to pathFromRoot(it.projectDir) })
         includedBuildDirectories.set(gradle.includedBuilds.map { pathFromRoot(it.projectDir) })
+        deviceTestDirectories.set(provider { sourceDirectoriesOfAllModules { it.holdsDeviceTests } })
+        otherSourceDirectories.set(provider { sourceDirectoriesOfAllModules { !it.holdsDeviceTests } })
+        copyPasteBaselines.set(provider { copyPasteBaselinesOfAllModules() })
         changedBuildFilesFile.set(changedBuildFiles)
         mustRunAfter(recordTestDurations)
     }
@@ -95,6 +100,15 @@ private fun ConfigurableFileCollection.fromKotlinSourcesOf(module: Project) {
         }
     }
 }
+
+private fun Project.sourceDirectoriesOfAllModules(isWanted: (SourceSetDirectories) -> Boolean): Set<String> =
+    allprojects.flatMap { it.sourceSetDirectories() }
+        .filter(isWanted)
+        .flatMapTo(mutableSetOf()) { it.directories.map(::pathFromRoot) }
+
+private fun Project.copyPasteBaselinesOfAllModules(): Set<String> =
+    allprojects.flatMap { it.tasks.withType<CopyPasteCheck>() }
+        .flatMapTo(mutableSetOf()) { it.baselineFiles.files.map(::pathFromRoot) }
 
 private fun Project.pathFromRoot(directory: File): String = directory.relativeTo(rootDir).invariantSeparatorsPath
 

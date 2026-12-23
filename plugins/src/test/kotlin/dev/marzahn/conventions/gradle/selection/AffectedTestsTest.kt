@@ -201,6 +201,91 @@ class AffectedTestsTest {
         assertEquals(setOf("screenTest", "pagerTest"), sample.testsRunBy("affectedTest", "app"))
     }
 
+    private fun modulesWithDeviceTests(): SampleBuild =
+        SampleBuild(dir.root, "conventions.affected-check", "").apply {
+            include(":shared", ":app")
+            write(
+                "shared/build.gradle.kts",
+                """
+                import dev.marzahn.conventions.gradle.CopyPasteCheck
+
+                plugins { id("conventions.kmp-library") }
+
+                kotlin {
+                    android {
+                        namespace = "sample.shared"
+                        withJava()
+                        withDeviceTest {}
+                    }
+                    sourceSets {
+                        val deviceFixtures by creating
+                        named("androidDeviceTest") {
+                            dependsOn(deviceFixtures)
+                            kotlin.srcDir("onDevice/kotlin")
+                        }
+                    }
+                }
+
+                tasks.named<CopyPasteCheck>("cpdCheck") {
+                    baselineFiles.setFrom(rootProject.file("gradle/cpd-baseline.txt"))
+                }
+                """,
+            )
+            write(
+                "app/build.gradle.kts",
+                """
+                plugins { id("conventions.android-app") }
+
+                android {
+                    namespace = "sample.app"
+                    sourceSets {
+                        getByName("test").kotlin.directories.add("src/bothTests/kotlin")
+                        getByName("androidTest").kotlin.directories.addAll(listOf("onDevice", "src/bothTests/kotlin"))
+                    }
+                }
+                """,
+            )
+            write("app/src/main/AndroidManifest.xml", "<manifest />")
+            writeTest("shared/src/jvmTest/kotlin/ClockTest.kt", "ClockTest", "")
+            writeTest("app/src/test/kotlin/WakeTest.kt", "WakeTest", "")
+            repository.commitAsRemoteDefaultBranch()
+        }
+
+    private fun SampleBuild.testClassesSelectedIn(vararg modules: String): Map<String, List<String>> =
+        modules.associateWith { read("$it/build/affected-check/selected-tests.txt").lines().filter(String::isNotEmpty) }
+
+    @Test
+    fun `device tests and copy-paste baselines select no test, wherever the build keeps them`() {
+        val sample = modulesWithDeviceTests()
+        listOf(
+            "shared/src/androidDeviceTest/kotlin/ClockDeviceTest.kt",
+            "shared/onDevice/kotlin/ZoneDeviceTest.kt",
+            "app/src/androidTest/kotlin/WakeDeviceTest.kt",
+            "app/onDevice/SleepDeviceTest.kt",
+        ).forEach { path -> sample.write(path, "class ${path.substringAfterLast('/').removeSuffix(".kt")}") }
+        sample.write("shared/src/androidDeviceTest/java/ClockDevice.java", "class ClockDevice {}")
+        sample.write("app/src/androidTest/java/WakeDevice.java", "class WakeDevice {}")
+        sample.write("gradle/cpd-baseline.txt", "")
+        sample.write("app/config/cpd/baseline.txt", "")
+
+        sample.run("selectAffectedTests")
+
+        assertEquals(
+            mapOf("shared" to emptyList(), "app" to emptyList()),
+            sample.testClassesSelectedIn("shared", "app"),
+        )
+        assertEquals("", sample.read("build/affected-check/changed-build-files.txt"))
+
+        sample.write("shared/src/deviceFixtures/kotlin/Fixture.kt", "class Fixture")
+        sample.write("app/src/bothTests/kotlin/Names.kt", "typealias Names = List<String>")
+        sample.run("selectAffectedTests")
+
+        assertEquals(
+            mapOf("shared" to listOf("ClockTest"), "app" to listOf("NamesKt", "WakeTest")),
+            sample.testClassesSelectedIn("shared", "app"),
+        )
+    }
+
     @Test
     fun `an expect file and a resource of a KMP library run the tests that reach them, in an Android app too`() {
         val sample = SampleBuild(dir.root, "conventions.affected-check", "").apply {

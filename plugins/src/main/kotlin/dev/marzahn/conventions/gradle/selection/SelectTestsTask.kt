@@ -52,6 +52,15 @@ abstract class SelectTestsTask : DefaultTask() {
     abstract val includedBuildDirectories: SetProperty<String>
 
     @get:Input
+    abstract val deviceTestDirectories: SetProperty<String>
+
+    @get:Input
+    abstract val otherSourceDirectories: SetProperty<String>
+
+    @get:Input
+    abstract val copyPasteBaselines: SetProperty<String>
+
+    @get:Input
     abstract val testBudgetMilliseconds: Property<Long>
 
     @get:InputFiles
@@ -67,7 +76,13 @@ abstract class SelectTestsTask : DefaultTask() {
     @TaskAction
     fun select() {
         val changedPaths = ChangedFiles.read(changedFiles.get().asFile).map { it.path }
-        val build = BuildLayout(directoryByModule.get(), includedBuildDirectories.get())
+        val build = BuildLayout(
+            directoryByModule = directoryByModule.get(),
+            includedBuildDirectories = includedBuildDirectories.get(),
+            deviceTestDirectories = deviceTestDirectories.get(),
+            otherSourceDirectories = otherSourceDirectories.get(),
+            copyPasteBaselines = copyPasteBaselines.get(),
+        )
         val impactByModule = modules.get().associateWith { TestImpact.read(it.impactFile.get().asFile) }
         val reaches = ChangeReach(
             build = build,
