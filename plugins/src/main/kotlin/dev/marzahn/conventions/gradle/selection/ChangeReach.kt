@@ -10,6 +10,7 @@ internal class ChangeReach(
     fun of(changedPaths: List<String>): Set<Reach> = changedPaths.flatMapTo(mutableSetOf(), ::reachOf)
 
     private fun reachOf(path: String): List<Reach> = when {
+        build.isCopyPasteBaseline(path) -> emptyList()
         build.configuresTheBuild(path) -> listOf(Reach.EveryTest)
         path.endsWith(".kt") -> reachOfSource(path) + Reach.KonsistTests
         path.endsWith(".java") -> reachOfSource(path)
@@ -17,7 +18,7 @@ internal class ChangeReach(
     }
 
     private fun reachOfSource(path: String): List<Reach> {
-        val source = sources[path] ?: return reachOfModuleHolding(path)
+        val source = sources[path] ?: return reachOfModuleCompiling(path)
         val actuals = actualsOnATestClassPath(source)
         val hasOnlyExpects = actuals.isNotEmpty() && !hasClass(source) && !source.declaresTypealias
         val changed = if (hasOnlyExpects) actuals else actuals + source
@@ -27,8 +28,11 @@ internal class ChangeReach(
     private fun reachOfDeclarationsIn(source: IndexedSource): List<Reach> = buildList {
         val hasClass = hasClass(source)
         if (hasClass) add(Reach.CompiledSource(source.name))
-        if (!hasClass || source.declaresTypealias) addAll(reachOfModuleHolding(source.path))
+        if (!hasClass || source.declaresTypealias) addAll(reachOfModuleCompiling(source.path))
     }
+
+    private fun reachOfModuleCompiling(path: String): List<Reach> =
+        if (build.isOnlyInDeviceTests(path)) emptyList() else reachOfModuleHolding(path)
 
     private fun reachOfModuleHolding(path: String): List<Reach> =
         listOfNotNull(build.moduleOf(path)?.let(Reach::Module))

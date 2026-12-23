@@ -22,6 +22,9 @@ class ChangeReachTest {
             ":app" to "app",
         ),
         includedBuildDirectories = setOf("build-logic", "../shared-build"),
+        deviceTestDirectories = setOf("app/src/androidTest/kotlin", "app/src/bothTests/kotlin", "data/onDevice"),
+        otherSourceDirectories = setOf("app/src/test/kotlin", "app/src/bothTests/kotlin", "data/onDevice/shared"),
+        copyPasteBaselines = setOf("data/config/cpd/baseline.txt", "gradle/cpd-baseline.txt"),
     )
 
     private val sources = mapOf(
@@ -64,11 +67,23 @@ class ChangeReachTest {
         "app/src/jvmMain/kotlin/Wake.jvm.kt" to "package time.clock\nactual fun wake() = 1",
         "app/src/test/kotlin/AloneTest.kt" to "package app\nclass AloneTest",
         "app/src/test/kotlin/ArchitectureTest.kt" to "package app\nclass ArchitectureTest",
+        "app/src/androidTest/kotlin/ScreenDeviceTest.kt" to "package app\nclass ScreenDeviceTest\ntypealias Id = Int",
+        "app/src/androidTest/kotlin/FakeScreen.kt" to "package app\nclass FakeScreen",
+        "app/src/bothTests/kotlin/Names.kt" to "package app\ntypealias Names = List<String>",
+        "data/onDevice/StoreDevice.java" to "package data;\nclass StoreDevice {}",
+        "data/onDevice/shared/Rows.java" to "package data;\nclass SharedRows {}",
     )
 
     private val tests = listOf(
         test("StoreTest", setOf(":data"), "data/StoreTest.kt", "data/Store.kt"),
-        test("ScreenTest", setOf(":app", ":data"), "app/ScreenTest.kt", "app/Screen.kt", "data/Store.kt"),
+        test(
+            "ScreenTest",
+            setOf(":app", ":data"),
+            "app/ScreenTest.kt",
+            "app/Screen.kt",
+            "app/FakeScreen.kt",
+            "data/Store.kt",
+        ),
         test("ImageTest", setOf(":app", ":data:images"), "app/ImageTest.kt", "images/Image.java"),
         test("ClockTest", setOf(":time"), "time/ClockTest.kt", "time/clock/Clock.jvm.kt"),
         test("ZoneTest", setOf(":time"), "time/ZoneTest.kt", "time/zone/Zone.jvm.kt"),
@@ -90,6 +105,7 @@ class ChangeReachTest {
         ModuleSource(":time", "time/zone/Zone.kt"),
         ModuleSource(":time", "time/zone/Zone.jvm.kt"),
         ModuleSource(":app", "app/Screen.kt"),
+        ModuleSource(":app", "app/FakeScreen.kt"),
         ModuleSource(":app", "data/Aliases.kt"),
         ModuleSource(":app", "time/clock/Wake.jvm.kt"),
         ModuleSource(":app", "app/AloneTest.kt"),
@@ -101,6 +117,7 @@ class ChangeReachTest {
         distanceBySourceFile = sourceFiles.associateWith { 1 },
         modules = modules,
         usesKonsist = false,
+        holdsFastTests = true,
     )
 
     private fun testsSelectedBy(vararg changedPaths: String): Set<String> {
@@ -115,7 +132,7 @@ class ChangeReachTest {
             sources = SourceIndex.of(sourceByPath),
             compiledSources = compiledSources,
         ).of(changedPaths.toList())
-        return TestImpact(compiledSources, tests).testClassesCoveredBy(reaches).toSet()
+        return TestImpact(compiledSources, tests).testsCoveredBy(reaches).mapTo(mutableSetOf()) { it.testClass }
     }
 
     @Test
@@ -158,6 +175,37 @@ class ChangeReachTest {
         assertEquals(setOf("StoreTest", "ScreenTest"), testsSelectedBy("data/src/main/resources/rows.json"))
         assertEquals(setOf("ImageTest"), testsSelectedBy("data/images/logo.png"))
         assertEquals(emptySet(), testsSelectedBy("README.md", "../web/index.ts", "database/schema.sql"))
+    }
+
+    @Test
+    fun `a source only device tests compile runs no test of its module, deleted or not`() {
+        assertEquals(setOf("ArchitectureTest"), testsSelectedBy("app/src/androidTest/kotlin/ScreenDeviceTest.kt"))
+        assertEquals(setOf("ArchitectureTest"), testsSelectedBy("app/src/androidTest/kotlin/Deleted.kt"))
+        assertEquals(emptySet(), testsSelectedBy("data/onDevice/StoreDevice.java"))
+    }
+
+    @Test
+    fun `a source in a device test directory still runs the fast tests that reach its classes`() {
+        assertEquals(
+            setOf("ScreenTest", "ArchitectureTest"),
+            testsSelectedBy("app/src/androidTest/kotlin/FakeScreen.kt"),
+        )
+    }
+
+    @Test
+    fun `a source that device tests share, and a file of theirs that is not code, run the tests of the module`() {
+        val reachApp = setOf("ScreenTest", "ImageTest", "WakeTest", "AloneTest", "ArchitectureTest")
+
+        assertEquals(reachApp, testsSelectedBy("app/src/bothTests/kotlin/Names.kt"))
+        assertEquals(reachApp, testsSelectedBy("app/src/bothTests/kotlin/Deleted.kt"))
+        assertEquals(reachApp, testsSelectedBy("app/src/androidTest/kotlin/screens.json"))
+        assertEquals(setOf("StoreTest", "ScreenTest"), testsSelectedBy("data/onDevice/shared/Rows.java"))
+    }
+
+    @Test
+    fun `a baseline of the copy-paste check runs no test, wherever the build keeps it`() {
+        assertEquals(emptySet(), testsSelectedBy("data/config/cpd/baseline.txt", "gradle/cpd-baseline.txt"))
+        assertEquals(setOf("StoreTest", "ScreenTest"), testsSelectedBy("data/config/cpd/other.txt"))
     }
 
     @Test

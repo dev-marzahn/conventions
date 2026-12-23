@@ -23,5 +23,5 @@ internal sealed interface Reach {
     }
 }
 
-internal fun TestImpact.testClassesCoveredBy(reaches: Set<Reach>): List<String> =
-    testClasses.filter { test -> reaches.any { it.covers(test) } }.map { it.testClass }
+internal fun TestImpact.testsCoveredBy(reaches: Set<Reach>): List<TestReach> =
+    testClasses.filter { test -> reaches.any { it.covers(test) } }

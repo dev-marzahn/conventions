@@ -6,6 +6,13 @@ import kotlin.test.assertTrue
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 
+internal val checkoutRepository: File
+    get() = File(
+        requireNotNull(System.getProperty("conventions.checkoutRepository")) {
+            "System property conventions.checkoutRepository is unset: run through ./gradlew :plugins:test."
+        },
+    )
+
 class SampleBuild private constructor(
     private val dir: File,
     settingsScript: String,
@@ -114,7 +121,7 @@ class SampleBuild private constructor(
             """
             pluginManagement {
                 repositories {
-                    mavenLocal {
+                    maven("${checkoutRepository.toURI()}") {
                         content { includeGroup("$CONVENTIONS_GROUP") }
                     }
                     google()
@@ -132,7 +139,7 @@ class SampleBuild private constructor(
 
             dependencyResolutionManagement {
                 repositories {
-                    mavenLocal {
+                    maven("${checkoutRepository.toURI()}") {
                         content { includeGroup("$CONVENTIONS_GROUP") }
                     }
                     google()

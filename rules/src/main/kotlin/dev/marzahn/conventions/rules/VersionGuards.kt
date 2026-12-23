@@ -18,8 +18,12 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.psiUtil.isAncestor
 import org.jetbrains.kotlin.psi.psiUtil.parents
 
-internal class VersionGuards(private val session: KaSession, private val target: PsiElement) {
-    private val conditions = SdkConditions(session)
+internal class VersionGuards(
+    private val session: KaSession,
+    private val target: PsiElement,
+    unchangedClasses: UnchangedClasses,
+) {
+    private val conditions = SdkConditions(session, unchangedClasses)
 
     fun level(): Int = target.parents.maxOfOrNull(::guarantee) ?: 0
 

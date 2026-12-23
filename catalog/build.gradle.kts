@@ -24,15 +24,18 @@ publishing {
     }
 }
 
-val resolveFromMavenLocal = tasks.register<Exec>("resolveFromMavenLocal") {
-    description = "Imports the catalog published to Maven local into an empty project, resolves every alias " +
-        "and checks the Gradle version its wrapper reads."
+val checkoutRepository = publishing.repositories.named<MavenArtifactRepository>("checkout").get().url
+
+val resolvePublishedCatalog = tasks.register<Exec>("resolvePublishedCatalog") {
+    description = "Imports the catalog published to the repository of this checkout into an empty project, " +
+        "resolves every alias and checks the Gradle version its wrapper reads."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    dependsOn(tasks.publishToMavenLocal)
+    dependsOn("publishAllPublicationsToCheckoutRepository")
     inputs.property("gradleVersion", gradleVersion)
     workingDir = file("consumer")
     commandLine(
         rootProject.file("gradlew"),
+        "-PconventionsRepository=$checkoutRepository",
         "-PconventionsVersion=${project.version}",
         "-PexpectedGradleVersion=$gradleVersion",
         "resolveCatalog",
@@ -41,5 +44,5 @@ val resolveFromMavenLocal = tasks.register<Exec>("resolveFromMavenLocal") {
 }
 
 tasks.check {
-    dependsOn(resolveFromMavenLocal)
+    dependsOn(resolvePublishedCatalog)
 }

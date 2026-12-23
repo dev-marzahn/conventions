@@ -140,6 +140,7 @@ warnings as errors.
 | `minSdk` | 26 | 26 | | 26 |
 | `targetSdk` | | 37 | | 37 |
 | Kotlin warnings are errors | yes | yes | yes | yes |
+| Common code compiles [incrementally](#incremental-compilation-of-common-code) | yes | | | |
 | Release build | | minified, resources shrunk, `proguard-android-optimize.txt`, [signed from the environment](#signing-the-release-build) | | |
 
 `conventions.android-smoke` sets only [the smoke build](#the-smoke-build).
@@ -203,6 +204,23 @@ kotlin {
 
 `JvmTarget` is `org.jetbrains.kotlin.gradle.dsl.JvmTarget`. The detekt `NewApi` rule reads the `minSdk` each
 Android variant ends up with ([quality.md](quality.md#the-api-level-rule)).
+
+## Incremental compilation of common code
+
+After an edit in `commonMain`, a KMP library recompiles only the files the edit affects for its JVM and Android targets,
+not the whole module. `conventions.kmp-library` turns this on through a Kotlin property that is experimental. To turn
+it off for every module, set the property in the root's `gradle.properties`, or in its `local.properties` for your
+machine only:
+
+```properties
+kotlin.jvm.enableIncrementalCompilationOfCommonSources=false
+```
+
+To turn it off for one module, set it in the module's `build.gradle.kts`:
+
+```kotlin
+extra["kotlin.jvm.enableIncrementalCompilationOfCommonSources"] = "false"
+```
 
 ## Signing the release build
 

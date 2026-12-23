@@ -2,12 +2,11 @@ package dev.marzahn.conventions.gradle
 
 import dev.marzahn.conventions.gradle.impact.TestImpact
 import dev.marzahn.conventions.gradle.impact.TestImpactTask
-import dev.marzahn.conventions.gradle.selection.BuildLayout
-import dev.marzahn.conventions.gradle.selection.ChangeReach
+import dev.marzahn.conventions.gradle.selection.ChangeReachInputs
 import dev.marzahn.conventions.gradle.selection.Reach
 import dev.marzahn.conventions.gradle.selection.SelectTestsTask
-import dev.marzahn.conventions.gradle.selection.SourceIndex
-import dev.marzahn.conventions.gradle.selection.testClassesCoveredBy
+import dev.marzahn.conventions.gradle.selection.reachesOf
+import dev.marzahn.conventions.gradle.selection.testsCoveredBy
 import groovy.json.JsonOutput
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -18,16 +17,12 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
-import org.gradle.api.provider.SetProperty
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import org.gradle.api.services.ServiceReference
-import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Nested
 import org.gradle.api.tasks.OutputFile
-import org.gradle.api.tasks.PathSensitive
-import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.UntrackedTask
@@ -56,10 +51,7 @@ internal fun Project.registerFailureVerdict(changedFiles: TaskProvider<WriteText
     val failureVerdict = tasks.register<FailureVerdictTask>("failureVerdict") {
         description = "Says for each fast test that failed whether the change since the base branch can reach it."
         this.fastTestRun.set(fastTestRun)
-        val selection = selectTests.single()
-        sourceIndexFile.set(selection.sourceIndexFile)
-        directoryByModule.set(selection.directoryByModule)
-        includedBuildDirectories.set(selection.includedBuildDirectories)
+        changeReach.set(selectTests.single().changeReach)
         verdictFile.set(layout.projectDirectory.file(VERDICT_PATH_THE_CHECK_READS))
     }
     allprojects { leaveFastTestFailuresTo(failureVerdict, captureChange, fastTestRun) }
@@ -152,15 +144,8 @@ internal abstract class FailureVerdictTask : DefaultTask() {
     @get:ServiceReference
     abstract val fastTestRun: Property<FastTestRun>
 
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val sourceIndexFile: RegularFileProperty
-
-    @get:Input
-    abstract val directoryByModule: MapProperty<String, String>
-
-    @get:Input
-    abstract val includedBuildDirectories: SetProperty<String>
+    @get:Nested
+    abstract val changeReach: Property<ChangeReachInputs>
 
     @get:Internal
     abstract val impactFileByModule: MapProperty<String, File>
@@ -191,7 +176,7 @@ internal abstract class FailureVerdictTask : DefaultTask() {
             .mapValues { (_, file) -> TestImpact.read(file) }
         failIfNotCovered(failed.toSet(), impactByModule)
         val reaches = reachesOfChange(impactByModule.values)
-        return impactByModule.values.flatMapTo(mutableSetOf()) { it.testClassesCoveredBy(reaches) }
+        return impactByModule.values.flatMap { it.testsCoveredBy(reaches) }.mapTo(mutableSetOf()) { it.testClass }
     }
 
     private fun failIfNotCovered(failed: Set<ModuleTestClass>, impactByModule: Map<String, TestImpact>) {
@@ -209,10 +194,6 @@ internal abstract class FailureVerdictTask : DefaultTask() {
     private fun reachesOfChange(impacts: Collection<TestImpact>): Set<Reach> {
         val changedPaths = fastTestRun.get().changedPathsBefore.getOrThrow()
         if (changedPaths.isEmpty()) return setOf(Reach.EveryTest)
-        return ChangeReach(
-            build = BuildLayout(directoryByModule.get(), includedBuildDirectories.get()),
-            sources = SourceIndex.read(sourceIndexFile.get().asFile),
-            compiledSources = impacts.flatMapTo(mutableSetOf()) { it.sourceFiles },
-        ).of(changedPaths)
+        return changeReach.get().reachesOf(changedPaths, impacts)
     }
 }

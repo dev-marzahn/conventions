@@ -17,7 +17,7 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 | Task | Runs | In CI |
 | --- | --- | --- |
 | `fastCheck` | [Compilation and fast tests](#test-tiers), [typed detekt on debug variants and JVM code](#which-tasks-run-where) and the [copy-paste check](#copy-paste-check) | [`gradle-check.yml`](workflows.md#check) |
-| `affectedCheck` | [Compilation and the fast tests a change can reach](#affected-check), once the app adds `conventions.affected-check` | |
+| `affectedCheck` | [Compilation, typed detekt on the changed files and the fast tests a change can reach](#affected-check), once the app adds `conventions.affected-check` | |
 | `check` | The same typed detekt, the [copy-paste check](#copy-paste-check) and the unit tests not marked heavy, [Android host tests and other variants' unit tests](#test-tiers) included | |
 | `detektNonDebug` | [Typed detekt on the other variants and the device tests](#which-tasks-run-where) | [Release build](workflows.md#release-build) on pull requests, [nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
 | `heavyTest` | The [unit tests marked heavy](#test-tiers) | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
@@ -25,9 +25,9 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 
 ## Detekt
 
-`conventions.detekt` applies the detekt Gradle plugin (`dev.detekt`) on top of detekt's default config, with
-parallel analysis and one shared config from the plugins artifact. By default, detekt fails the build on
-error-level findings. The shared config:
+`conventions.detekt` applies the detekt Gradle plugin (`dev.detekt`) on top of detekt's default config, with one shared
+config from the plugins artifact. By default, detekt fails the build on error-level findings and analyses on
+[one thread](#parallel-analysis). The shared config:
 
 - treats warnings from detekt's configuration validation as errors (`config.warningsAsErrors`);
 - adjusts naming, complexity and style checks for [Compose](#compose-rules);
@@ -116,8 +116,8 @@ dependencies {
 
 ### Settings and config files
 
-The plugin's `buildUponDefaultConfig = true` and `parallel = true` are defaults: a value the consumer sets wins. To
-set one for every module, the root `build.gradle.kts` sets it wherever the detekt plugin is applied:
+The plugin's `buildUponDefaultConfig = true` is a default: a value the consumer sets wins. To set it, or another detekt
+setting, for every module, the root `build.gradle.kts` sets it wherever the detekt plugin is applied:
 
 ```kotlin
 subprojects {
@@ -137,6 +137,14 @@ detekt {
     config.from(file("detekt.yml"))
 }
 ```
+
+### Parallel analysis
+
+Detekt analyses on one thread by default. To make the whole-module tasks faster, set `parallel = true` in the module's
+`detekt { }` block, or [for every module](#settings-and-config-files). The risk is a random crash in modules with
+Android classes: the task fails with an `ArrayIndexOutOfBoundsException` from the Kotlin compiler, and the same code can
+pass on the next run ([detekt#9121](https://github.com/detekt/detekt/issues/9121)).
+[`detektChanged`](#detekt-on-the-changed-files) uses one thread either way.
 
 ### Existing findings
 
@@ -192,8 +200,7 @@ detekt task: `detektDebug` and `detektRelease` in an app, `detektMainAndroid` in
 | `minSdk` | The variant's `minSdk`, after the module's build script has set its own |
 | `apiDatabase` | `data/api-versions.xml` next to the compile SDK's `android.jar` |
 
-It also puts that `android.jar` on the classpath of the variant's detekt tasks, its test tasks included. A module
-sets neither input itself. In tests and outside Android, `NewApi` stays off.
+A module sets neither input itself. In tests and outside Android, `NewApi` stays off.
 
 ## Copy-paste check
 
@@ -471,25 +478,53 @@ Run it by name, as in `./gradlew :shared:romTest`, or [add it to `affectedCheck`
 
 ## Affected check
 
-`affectedCheck` compiles every module and runs the fast tests your change can reach, in the module you changed and in
-those that depend on it:
+Run this one command while you work, and again before you hand over your change:
 
 ```sh
 ./gradlew affectedCheck
 ```
 
 Your change is each file that differs from the merge base with the [base branch](#adding-affectedcheck), whether
-committed, staged, unstaged or untracked.
+committed, staged, unstaged or untracked. If nothing changed since the last run, the tests, detekt and the selection of
+tests are up to date.
+
+The check aims to finish within a minute. That is an aim, not a limit: only the tests have a
+[budget](#the-test-budget), and compiling takes as long as it takes.
+
+### What a pass guarantees
+
+- Every module [compiles](#what-it-compiles), its tests and device tests included.
+- Every test class you added or changed passes, as far as it is in the fast tier.
+- So does every other fast test [your change can reach](#which-tests-it-runs), in the module you changed and in those
+  that depend on it, except the ones the output names as [left out by the budget](#the-test-budget).
+- The typed detekt tasks [that `check` runs](#which-tasks-run-where) report nothing that fails the build in the Kotlin
+  files you changed, apart from [what a run on those files alone can miss](#detekt-on-the-changed-files). They don't
+  cover device tests, the sources of a build type other than `debug`, such as `src/release`, or a `com.android.test`
+  module: after a change there, run `./gradlew detektNonDebug`.
+
+CI runs most of the rest. With the [shared workflows](workflows.md#what-each-channel-checks), that is:
+
+| Left out | Runs in |
+| --- | --- |
+| The tests the budget left out, other fast tests your change breaks in a way [the check can't see](#what-it-cant-see), and, in modules with [test tiers](#test-tiers), typed detekt on the whole module and the [copy-paste check](#copy-paste-check) | The pull request's [check](workflows.md#check), which runs `fastCheck` |
+| The release variant of an Android app, and [`detektNonDebug`](#which-tasks-run-where) | The pull request's [release build](workflows.md#release-build) |
+| [The walk](workflows.md#the-smoke-job) on the shrunk app | The canary and the nightly |
+| [Heavy tests](#marking-a-test-heavy), device tests and `lint` in every module | The nightly, or the release if no nightly passed on its commit |
+
+**By default, no shared workflow runs the other tests outside the fast tier**: Android host tests and other variants'
+unit tests not marked heavy, a KMP library's other targets such as `iosTest`, unit tests in modules without test tiers,
+and tests with a tag of your own. Run `check` or your own task for them, as the table under
+[What it can't see](#what-it-cant-see) says. `check` is also what runs whole-module detekt and the copy-paste check in a
+module without test tiers.
+
+To see what the pull request's check would report before you push, run `fastCheck`:
 
 | | `affectedCheck` | `fastCheck` |
 | --- | --- | --- |
-| Tests | The fast tests your change can reach | Every fast test |
+| Tests | The fast tests your change can reach, within the budget | Every fast test |
+| Typed detekt | On the Kotlin files you changed | On whole modules |
+| Copy-paste check | no | yes |
 | Compiles device tests | yes | no |
-| Runs detekt and the copy-paste check | no | yes |
-
-Run `affectedCheck` while you work. Run `fastCheck` before you open a pull request: it finds what the pull request's
-[check](workflows.md#check) would report, detekt findings and copies included. Some changes need another task:
-[What it can't see](#what-it-cant-see) names it for each.
 
 ### What it compiles
 
@@ -518,7 +553,9 @@ when it reaches a class in it, so a module's own tests always reach it.
 
 | You change | Tests that run |
 | --- | --- |
-| A build file: `*.gradle.kts`, `*.gradle`, `*.versions.toml`, `gradle.properties`, `gradlew`, `gradlew.bat`, or anything in the root's `gradle/` or `buildSrc/` or in an included build such as `build-logic` | Every fast test. The output names the build files and says that this may take over a minute |
+| A build file: `*.gradle.kts`, `*.gradle`, `*.versions.toml`, `gradle.properties`, `gradlew`, `gradlew.bat`, or anything in the root's `gradle/` or `buildSrc/` or in an included build such as `build-logic` | Every fast test, whatever the budget. The output names the build files and says that this may take over a minute |
+| A Kotlin or Java file that only device tests compile: in `src/androidDeviceTest` of a KMP library or `src/androidTest` of an Android module | None through its module. A Kotlin file still runs the tests that use Konsist |
+| A module's [copy-paste baseline](#copy-paste-check), `config/cpd/baseline.txt` | None |
 | A resource or another file in a module that is neither Kotlin nor Java | Every test that reaches the module |
 | A source file with no class to follow: one you deleted or moved, or one that holds only `typealias`es | Every test that reaches the module |
 | A file that declares a `typealias` beside other code | Every test that reaches the module or the file |
@@ -532,17 +569,119 @@ which `affectedTest` runs nothing.
 
 It runs more than your change needs in these cases:
 
-- **Source sets that no `affectedTest` compiles**, such as `iosMain`, `androidDeviceTest` and `androidHostTest`. A
-  changed file there runs every test that reaches its module.
+- **Source sets that no `affectedTest` compiles**, such as `iosMain` and `androidHostTest`. A changed file there runs
+  every test that reaches its module. So does one in the device tests of a single build type or flavor, such as
+  `src/androidTestDebug`.
 - **Files with the same name and package** count as one, even in different modules: a change to either runs the tests
-  that reach the other. A changed file in the source sets above counts as one only with a file in its own module.
+  that reach the other. A changed file that no `affectedTest` compiles, device tests included, counts as one only with
+  a file in its own module.
 - **Constants with the same name**: `affectedTest` finds the users of a `const` by its name in the source, so it can
   take a file that names another one for a user.
 
+### The test budget
+
+`affectedCheck` spends at most about 20 seconds on tests, so that compiling and detekt fit into the same minute. Out of
+the tests your change can reach, it picks in this order:
+
+1. The test classes you added or changed. They always run, and their time counts.
+2. The others, nearest first, across all modules: a test that uses a changed file directly comes before one that gets
+   there through other classes. Tests that no chain of classes links to the change, such as those a changed resource
+   selects, come last.
+
+It stops once the picked classes add up to the budget. The class that crosses the line still runs, so one slow class
+can take the run past it. The times come from [a file the app commits](#recorded-test-durations), not from your
+machine, so the same change picks the same tests in every checkout.
+
+Once the tests have run, the output names the test classes left out, by module:
+
+```text
+Test classes the test budget left to the pull request's checks (1):
+  :app: ScreenTest
+```
+
+If there are none, it says `The test budget left no test to the pull request's checks.` Detekt and
+other tasks can print after it. Each module also lists its own in `build/affected-check/tests-left-out.txt`. To run one
+yourself, name it on the module's `fastTest`:
+
+```sh
+./gradlew :app:fastTest --tests '*ScreenTest'
+```
+
+The budget doesn't count compiling or starting the test processes. Nor does it count test classes written for an engine
+other than JUnit or ArchUnit: they run whenever your change reaches them.
+
+To change the budget, set it in the root `build.gradle.kts`:
+
+```kotlin
+affectedCheck {
+    testBudget = kotlin.time.Duration.parse("30s")
+}
+```
+
+To switch it off, so that every test your change can reach runs:
+
+```kotlin
+affectedCheck {
+    testBudget = kotlin.time.Duration.INFINITE
+}
+```
+
+**Switch it off in an app whose pull requests run no `fastCheck` on CI.** Nothing else there runs the tests left out
+before the change is merged. Run `fastCheck` yourself before you merge in such an app: whole-module detekt and the
+copy-paste check have no other place to run either.
+
+### Recorded test durations
+
+`test-durations.txt` in the root project holds how long each fast test class takes, in milliseconds. The budget reads
+it. Write it with this task and commit it:
+
+```sh
+./gradlew recordTestDurations
+```
+
+The task runs `fastTest` in every module that has it and reads the times from its results. Where `fastTest`
+is up to date or comes from the build cache, no test runs and the times are those of the earlier run.
+
+A class without a record counts as 300 milliseconds, and without the file every class does. So a test you add needs no
+new recording. Record again when the times no longer fit: after you add, rename or move many test classes, or make some
+much slower or faster. Do it while the machine is otherwise idle, since a busy one makes tests look slower. To replace
+times from a busy machine, measure every class again. This also repeats every other task the tests need, such as
+compiling:
+
+```sh
+./gradlew recordTestDurations --rerun-tasks
+```
+
+The task replaces the whole file. If a merge leaves a conflict in it, run the task again: `affectedCheck` fails on a
+line it can't read.
+
+### Detekt on the changed files
+
+`affectedCheck` runs `detektChanged` in each module with `conventions.detekt`. For each typed task
+[`check` runs](#which-tasks-run-where), such as `detektMain`, it runs one on the changed `.kt` and `.kts` files alone,
+here `detektMainChanged`, with the same config and baseline. A module without such a change runs no analysis. The
+whole-module run stays in `fastCheck` and `check`. To run only this part:
+
+```sh
+./gradlew detektChanged
+```
+
+It can miss findings that the pull request's check reports:
+
+- **Findings in a file you didn't change**, even if your change causes them.
+- **Findings that depend on the source of an unchanged file**, which these rules read:
+  [`FreshRememberKey`](rules.md#conventions--freshrememberkey),
+  [`StateWrittenDuringLayout`](rules.md#conventions--statewrittenduringlayout),
+  [`RealTimeWait`](rules.md#conventions--realtimewait), detekt's `AbstractClassCanBeInterface` and, if you turn them on,
+  its `CoroutineLaunchedInTestWithoutRunTest` and `AvoidDollarLiteralInterpolation`.
+- **A call that `NewApi` reports, behind a `val` from an unchanged file of the module.** The `val` counts as a version
+  check, whatever it holds: `if (isLargeScreen)` hides the call as well as a real check of `SDK_INT` does.
+- **Everything after a change to only the detekt config or a baseline.** No Kotlin file changed, so no analysis runs.
+
 ### What it can't see
 
-`affectedCheck` can pass without running a test that your change breaks. It doesn't follow these changes to the fast
-tests they reach, so run `fastCheck` after one:
+`affectedCheck` can pass without running or naming a test that your change breaks. It doesn't follow these changes to
+the fast tests they reach, so run `fastCheck` after one:
 
 - **Reflection.** If code finds a class only at run time, by reflection or through `ServiceLoader`, a change to that
   class doesn't run the code's tests. A class name written out in full in one string does count as a use.
@@ -569,36 +708,50 @@ Neither `affectedCheck` nor `fastCheck` runs **tests outside the fast tier**. Ru
 
 ### Adding affectedCheck
 
-Add the plugin to the root `build.gradle.kts`, without `apply false`. On any other project it fails the build:
+1. Add the plugin to the root `build.gradle.kts`, without `apply false`. On any other project it fails the build:
 
-```kotlin
-plugins {
-    id("conventions.kmp-library") apply false
-    id("conventions.android-app") apply false
-    id("conventions.affected-check")
-}
-```
+   ```kotlin
+   plugins {
+       id("conventions.kmp-library") apply false
+       id("conventions.android-app") apply false
+       id("conventions.affected-check")
+   }
+   ```
 
-The base branch is the default branch of the remote `origin`. To compare with another one, here `origin/develop`, name
-it in the same file:
+2. The base branch is the default branch of the remote `origin`. To compare with another one, here `origin/develop`,
+   name it in the same file:
 
-```kotlin
-affectedCheck {
-    baseBranch = "develop"
-}
-```
+   ```kotlin
+   affectedCheck {
+       baseBranch = "develop"
+   }
+   ```
 
-`affectedCheck` reads the branch from your clone and fetches nothing. If the clone lacks the merge base, the task fails:
-run `git fetch --unshallow` in a shallow clone, or `git remote set-head origin --auto` if git doesn't know the remote's
-default branch.
+   `affectedCheck` reads the branch from your clone and fetches nothing. If the clone lacks the merge base, the task
+   fails: run `git fetch --unshallow` in a shallow clone, or `git remote set-head origin --auto` if git doesn't know the
+   remote's default branch.
+3. Look for places that set up test tasks by name, in the build scripts and in `buildSrc` or `build-logic`:
 
-Settings a module puts on `fastTest` by name don't reach `affectedTest`. Put them on both:
+   ```sh
+   git grep -nE 'fastTest|heavyTest' -- '*.kts' '*.kt' '*.gradle'
+   ```
 
-```kotlin
-tasks.withType<Test>().named { it == "fastTest" || it == "affectedTest" }.configureEach {
-    systemProperty("user.language", "de")
-}
-```
+   Settings put on `fastTest` by name, such as system properties, JVM arguments or left-out tags, don't reach
+   `affectedTest`. Put them on both, or add `affectedTest` to the app's own list of task names:
+
+   ```kotlin
+   tasks.withType<Test>().named { it == "fastTest" || it == "affectedTest" }.configureEach {
+       systemProperty("user.language", "de")
+   }
+   ```
+
+4. If the app leaves out tests by a tag of its own, name the tag in [`ownTags`](#tests-with-a-tag-of-your-own) in each
+   module that has such tests. Otherwise `affectedTest` runs them too, unless step 3 already leaves them out there.
+5. If the app registers test tasks of its own that you want in every check, [add them](#adding-a-check-of-your-own).
+6. If the app's pull requests run no `fastCheck` on CI, [switch the budget off](#the-test-budget) and skip step 7.
+7. Run `./gradlew recordTestDurations` and commit [`test-durations.txt`](#recorded-test-durations).
+8. Run `./gradlew affectedCheck`. This first run takes longer than later ones: you changed a build file, so it runs
+   every fast test.
 
 ### Adding a check of your own
 
@@ -611,7 +764,8 @@ tasks.named("affectedCheck") {
 }
 ```
 
-The task runs all its tests, not only those your change can reach.
+The task runs all its tests, not only those your change can reach, and the [budget](#the-test-budget) doesn't count
+them.
 
 ## Android Lint
 

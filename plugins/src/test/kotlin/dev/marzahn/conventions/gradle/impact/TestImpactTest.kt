@@ -297,10 +297,101 @@ class TestImpactTest {
                     distanceBySourceFile = mapOf("Rules.kt" to 0, "data/Store.kt" to 1, "data/Row.kt" to 1),
                     modules = setOf(":app", ":data"),
                     usesKonsist = false,
+                    holdsFastTests = false,
                 ),
             ),
             impact.testClasses,
         )
+    }
+
+    private fun classesHoldingFastTests(source: String): Set<String> {
+        sample.module(
+            ":testing",
+            "Contracts.kt" to
+                """
+                package sample
+
+                import org.junit.jupiter.api.*
+
+                interface Heavy
+                @Tag("heavy") @Test annotation class HeavyTest
+                @Test annotation class PlainTest
+                abstract class Contract { @Test fun inherited() = Unit }
+                @Tag("heavy") abstract class HeavyContract { @Test fun inherited() = Unit }
+                abstract class NestedContract { @Nested inner class Case { @Test fun inherited() = Unit } }
+                """,
+        )
+
+        val imports = listOf("org.junit.experimental.categories.Category", "org.junit.jupiter.api.*", "sample.*")
+            .joinToString("") { "import $it\n" }
+        val impact = sample.impactOfTests(":app", "Tests.kt" to imports + source.trimIndent())
+        return impact.testClasses.filter { it.holdsFastTests }.mapTo(mutableSetOf()) { it.testClass }
+    }
+
+    @Test
+    fun `a class holds fast tests when a test it declares or inherits has no excluded tag`() {
+        val fast = classesHoldingFastTests(
+            """
+            class Junit4 { @org.junit.Test fun runs() = Unit }
+            class Junit4Theory { @org.junit.experimental.theories.Theory fun runs() = Unit }
+            class Junit5 { @Test fun runs() = Unit }
+            class Mixed { @Test fun runs() = Unit; @Test @Tag("heavy") fun slow() = Unit }
+            class InNested { @Nested inner class Case { @Test fun runs() = Unit } }
+            class Composed { @PlainTest fun runs() = Unit }
+            class Inheriting : Contract()
+            class InheritingNested : NestedContract()
+            class Junit3 : junit.framework.TestCase() { fun testRuns() = Unit }
+            class Repeated { @RepeatedTest(2) fun runs() = Unit }
+            class Factory { @TestFactory fun runs() = emptyList<DynamicTest>() }
+            class NamedLikeATag { @Test @DisplayName("heavy") fun runs() = Unit }
+            @Tag("heavy") class InStaticClass { class Case { @Test fun runs() = Unit } }
+            """,
+        )
+
+        assertEquals(
+            setOf(
+                "Junit4",
+                "Junit4Theory",
+                "Junit5",
+                "Mixed",
+                "InNested",
+                "Composed",
+                "Inheriting",
+                "InheritingNested",
+                "Junit3",
+                "Repeated",
+                "Factory",
+                "NamedLikeATag",
+                "InStaticClass",
+            ),
+            fast,
+        )
+    }
+
+    @Test
+    fun `a class with no test, or whose tests all have an excluded tag, holds no fast tests`() {
+        val fast = classesHoldingFastTests(
+            """
+            class Helper(val name: String)
+            class Junit3Helper { fun testRuns() = Unit }
+            abstract class Base { @Test fun runs() = Unit }
+            abstract class NestedBase { @Nested inner class Case { @Test fun runs() = Unit } }
+            class HeavyMethod { @Test @Tag("heavy") fun slow() = Unit }
+            class HeavyWithSetup { @BeforeEach fun setUp() = Unit; @Test @Tag("heavy") fun slow() = Unit }
+            class HeavyWithRule {
+                @get:org.junit.Rule val dir = org.junit.rules.TemporaryFolder()
+                @org.junit.Test @Category(Heavy::class) fun slow() = Unit
+            }
+            class HeavyComposed { @HeavyTest fun slow() = Unit }
+            class HeavyInherited : HeavyContract()
+            @Category(Heavy::class) class HeavyCategory { @org.junit.Test fun slow() = Unit }
+            @Tag("heavy") class HeavyNested { @Nested inner class Case { @Test fun slow() = Unit } }
+            @Tag("heavy") class HeavyInheritingNested : NestedContract()
+            @Tags(Tag("other"), Tag("heavy")) class HeavyAmongTags { @Test fun slow() = Unit }
+            """,
+        )
+
+        assertEquals(emptySet(), fast)
     }
 
     @Test

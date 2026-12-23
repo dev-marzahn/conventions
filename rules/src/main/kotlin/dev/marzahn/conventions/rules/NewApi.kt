@@ -53,6 +53,7 @@ class NewApi(config: Config) :
     RequiresAnalysisApi {
     private val minSdk: Int by config(0)
     private val apiDatabase: String by config("")
+    private val unchangedClasses: UnchangedClasses by config(emptyList<String>()) { UnchangedClasses(it) }
     private val database by lazy { ApiDatabase.load(apiDatabase) }
 
     override fun preVisit(root: KtFile) {
@@ -93,7 +94,7 @@ class NewApi(config: Config) :
             declaredRequirement(session, expression, member),
         ).filter { it.api > minSdk }
         if (requirements.isEmpty()) return
-        val guarded = VersionGuards(session, expression).level()
+        val guarded = VersionGuards(session, expression, unchangedClasses).level()
         for (requirement in requirements.filter { it.api > guarded }) {
             report(Finding(Entity.from(expression), requirement.message(minSdk)))
         }

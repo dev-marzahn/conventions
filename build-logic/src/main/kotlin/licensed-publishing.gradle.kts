@@ -7,6 +7,15 @@ plugins {
 
 private val spdxLicense = "GPL-3.0-only"
 
+publishing.repositories.maven {
+    name = "checkout"
+    url = uri(rootProject.layout.buildDirectory.dir("checkout-repository"))
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+    mustRunAfter(":clean")
+}
+
 publishing.publications.withType<MavenPublication>().configureEach {
     pom {
         licenses {

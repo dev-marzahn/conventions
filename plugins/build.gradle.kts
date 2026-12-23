@@ -79,15 +79,18 @@ val androidSdk: Provider<String> = providers.environmentVariable("ANDROID_HOME")
     },
 )
 
-val mavenLocalPath: Provider<String> = providers.systemProperty("maven.repo.local")
-    .map { File(it).absolutePath }
-    .orElse(providers.systemProperty("user.home").map { File(it, ".m2/repository").absolutePath })
+val checkoutRepository = file(publishing.repositories.named<MavenArtifactRepository>("checkout").get().url)
 
 tasks.test {
-    description = "Builds sample consumers that apply each plugin as published to Maven local."
-    dependsOn(tasks.publishToMavenLocal, ":rules:publishToMavenLocal", ":testing:publishToMavenLocal", ":catalog:publishToMavenLocal")
-    val mavenLocal = mavenLocalPath
-    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dconventions.mavenLocal=${mavenLocal.get()}") })
+    description = "Builds sample consumers that apply each plugin as published to the repository of this checkout."
+    dependsOn(
+        listOf(":catalog", ":plugins", ":rules", ":testing").map { "$it:publishAllPublicationsToCheckoutRepository" },
+    )
+    inputs.files(fileTree(checkoutRepository) { include("**/${project.version}/**") })
+        .withPropertyName("publishedArtifacts")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    val repositoryPath = checkoutRepository.path
+    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dconventions.checkoutRepository=$repositoryPath") })
     val sdk = androidSdk
     doFirst {
         val sdkDir = sdk.orNull ?: error("Set ANDROID_HOME, or sdk.dir in local.properties, to build the Android samples.")
