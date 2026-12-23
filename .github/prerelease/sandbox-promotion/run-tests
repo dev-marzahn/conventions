@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[ ! -e planted-failure ] || { echo '::error::Planted failure'; exit 1; }
