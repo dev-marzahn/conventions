@@ -1,6 +1,7 @@
 import dev.marzahn.conventions.gradle.configureReleaseSigning
 import dev.marzahn.conventions.gradle.failOnWarnings
 import dev.marzahn.conventions.gradle.useSharedLevels
+import dev.marzahn.conventions.gradle.useSharedVersion
 
 plugins {
     id("com.android.application")
@@ -21,6 +22,7 @@ android {
     }
 }
 
+useSharedVersion(android)
 configureReleaseSigning(android)
 
 kotlin {
