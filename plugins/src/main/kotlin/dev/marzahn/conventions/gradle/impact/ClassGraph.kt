@@ -36,17 +36,13 @@ internal class ClassGraph(
         generateSequence(owner) { it.classFile.enclosingName?.let(classes::get) }
             .firstNotNullOfOrNull { it.classFile.sourceFile }
 
-    fun distancesFrom(starts: List<Reached>): Map<Reached, Int> {
-        val distances = starts.associateWithTo(mutableMapOf()) { 0 }
-        val queue = ArrayDeque(distances.keys)
+    fun reachedFrom(starts: List<Reached>): Set<Reached> {
+        val reached = starts.toMutableSet()
+        val queue = ArrayDeque(reached)
         while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
-            val nextDistance = distances.getValue(current) + 1
-            next.getValue(current).forEach { reached ->
-                if (distances.putIfAbsent(reached, nextDistance) == null) queue += reached
-            }
+            next.getValue(queue.removeFirst()).filterTo(queue, reached::add)
         }
-        return distances
+        return reached
     }
 
     private fun reachedDirectlyFrom(user: Reached): Set<Reached> {

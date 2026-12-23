@@ -28,8 +28,8 @@ class TestImpactTest {
         val impact = sample.impactOfTests(":app", testOf("app.Screen().show()"))
 
         assertEquals(
-            mapOf("SampleTest.kt" to 0, "app/Screen.kt" to 1, "data/Row.kt" to 1, "data/Store.kt" to 2),
-            impact.testClasses.single().distanceBySourceFile,
+            setOf("SampleTest.kt", "app/Screen.kt", "data/Row.kt", "data/Store.kt"),
+            impact.testClasses.single().sourceFiles,
         )
         assertEquals(setOf(":app", ":data"), impact.testClasses.single().modules)
         assertEquals(
@@ -42,25 +42,6 @@ class TestImpactTest {
                 ModuleSource(":unused", "other/Other.kt"),
             ),
             impact.sourceFiles,
-        )
-    }
-
-    @Test
-    fun `the distance is the shortest chain of classes`() {
-        sample.module(
-            ":app",
-            "A.kt" to "class A { fun next() { B().next() } }",
-            "B.kt" to "class B { fun next() { C().next() } }",
-            "C.kt" to "class C { fun next() { D() } }",
-            "D.kt" to "class D",
-            "Shortcut.kt" to "class Shortcut { fun next() { C().next() } }",
-        )
-
-        val impact = sample.impactOfTests(":app", testOf("A().next(); Shortcut().next()"))
-
-        assertEquals(
-            mapOf("SampleTest.kt" to 0, "A.kt" to 1, "B.kt" to 2, "C.kt" to 2, "D.kt" to 3, "Shortcut.kt" to 1),
-            impact.testClasses.single().distanceBySourceFile,
         )
     }
 
@@ -78,15 +59,15 @@ class TestImpactTest {
         val impact = sample.impactOfTests(":app", testOf("data.nothing(); Caller().call()"))
 
         assertEquals(
-            mapOf(
-                "SampleTest.kt" to 0,
-                "Caller.kt" to 1,
-                "data/Empty.kt" to 1,
-                "data/Value.kt" to 2,
-                "data/Outer.kt" to 2,
-                "data/Inner.kt" to 2,
+            setOf(
+                "SampleTest.kt",
+                "Caller.kt",
+                "data/Empty.kt",
+                "data/Value.kt",
+                "data/Outer.kt",
+                "data/Inner.kt",
             ),
-            impact.testClasses.single().distanceBySourceFile,
+            impact.testClasses.single().sourceFiles,
         )
     }
 
@@ -111,17 +92,17 @@ class TestImpactTest {
         val impact = sample.impactOfTests(":app", testOf("Folded().value(); Branch().value(); Text().value()"))
 
         assertEquals(
-            mapOf(
-                "SampleTest.kt" to 0,
-                "Folded.kt" to 1,
-                "Branch.kt" to 1,
-                "Text.kt" to 1,
-                "data/Doubled.kt" to 2,
-                "data/Flags.kt" to 2,
-                "data/Player.kt" to 2,
-                "data/Limits.kt" to 3,
+            setOf(
+                "SampleTest.kt",
+                "Folded.kt",
+                "Branch.kt",
+                "Text.kt",
+                "data/Doubled.kt",
+                "data/Flags.kt",
+                "data/Player.kt",
+                "data/Limits.kt",
             ),
-            impact.testClasses.single().distanceBySourceFile,
+            impact.testClasses.single().sourceFiles,
         )
     }
 
@@ -142,14 +123,14 @@ class TestImpactTest {
         val impact = sample.impactOfTests(":app", testOf("app.SameLine(); app.Backticked()"))
 
         assertEquals(
-            mapOf(
-                "SampleTest.kt" to 0,
-                "app/SameLine.kt" to 1,
-                "app/Backticked.kt" to 1,
-                "data/Spaced.kt" to 2,
-                "data/Annotated.kt" to 2,
+            setOf(
+                "SampleTest.kt",
+                "app/SameLine.kt",
+                "app/Backticked.kt",
+                "data/Spaced.kt",
+                "data/Annotated.kt",
             ),
-            impact.testClasses.single().distanceBySourceFile,
+            impact.testClasses.single().sourceFiles,
         )
     }
 
@@ -181,8 +162,8 @@ class TestImpactTest {
         val impact = sample.impactOfTests(":app", testOf("app.Header()"))
 
         assertEquals(
-            mapOf("SampleTest.kt" to 0, "app/Header.kt" to 1, "data/Commented.kt" to 2),
-            impact.testClasses.single().distanceBySourceFile,
+            setOf("SampleTest.kt", "app/Header.kt", "data/Commented.kt"),
+            impact.testClasses.single().sourceFiles,
         )
     }
 
@@ -202,8 +183,8 @@ class TestImpactTest {
         )
 
         assertEquals(
-            listOf(mapOf("OneTest.kt" to 0, "app/Clock.kt" to 1), mapOf("TwoTest.kt" to 0, "app/Clock.kt" to 1)),
-            impact.testClasses.map { it.distanceBySourceFile },
+            listOf(setOf("OneTest.kt", "app/Clock.kt"), setOf("TwoTest.kt", "app/Clock.kt")),
+            impact.testClasses.map { it.sourceFiles },
         )
     }
 
@@ -258,7 +239,7 @@ class TestImpactTest {
             "data/Later.kt",
         )
         assertEquals(files, impact.sourceFiles.mapTo(mutableSetOf()) { it.name })
-        assertEquals(files, impact.testClasses.single().distanceBySourceFile.keys)
+        assertEquals(files, impact.testClasses.single().sourceFiles)
     }
 
     @Test
@@ -272,8 +253,8 @@ class TestImpactTest {
         val impact = sample.impactOfTests(":app", testOf("println(Users::class.java)"))
 
         assertEquals(
-            mapOf("SampleTest.kt" to 0, "Users.kt" to 1, "Id.kt" to 2),
-            impact.testClasses.single().distanceBySourceFile,
+            setOf("SampleTest.kt", "Users.kt", "Id.kt"),
+            impact.testClasses.single().sourceFiles,
         )
     }
 
@@ -294,104 +275,13 @@ class TestImpactTest {
             listOf(
                 TestReach(
                     testClass = "Rules",
-                    distanceBySourceFile = mapOf("Rules.kt" to 0, "data/Store.kt" to 1, "data/Row.kt" to 1),
+                    sourceFiles = setOf("Rules.kt", "data/Store.kt", "data/Row.kt"),
                     modules = setOf(":app", ":data"),
                     usesKonsist = false,
-                    holdsFastTests = false,
                 ),
             ),
             impact.testClasses,
         )
-    }
-
-    private fun classesHoldingFastTests(source: String): Set<String> {
-        sample.module(
-            ":testing",
-            "Contracts.kt" to
-                """
-                package sample
-
-                import org.junit.jupiter.api.*
-
-                interface Heavy
-                @Tag("heavy") @Test annotation class HeavyTest
-                @Test annotation class PlainTest
-                abstract class Contract { @Test fun inherited() = Unit }
-                @Tag("heavy") abstract class HeavyContract { @Test fun inherited() = Unit }
-                abstract class NestedContract { @Nested inner class Case { @Test fun inherited() = Unit } }
-                """,
-        )
-
-        val imports = listOf("org.junit.experimental.categories.Category", "org.junit.jupiter.api.*", "sample.*")
-            .joinToString("") { "import $it\n" }
-        val impact = sample.impactOfTests(":app", "Tests.kt" to imports + source.trimIndent())
-        return impact.testClasses.filter { it.holdsFastTests }.mapTo(mutableSetOf()) { it.testClass }
-    }
-
-    @Test
-    fun `a class holds fast tests when a test it declares or inherits has no excluded tag`() {
-        val fast = classesHoldingFastTests(
-            """
-            class Junit4 { @org.junit.Test fun runs() = Unit }
-            class Junit4Theory { @org.junit.experimental.theories.Theory fun runs() = Unit }
-            class Junit5 { @Test fun runs() = Unit }
-            class Mixed { @Test fun runs() = Unit; @Test @Tag("heavy") fun slow() = Unit }
-            class InNested { @Nested inner class Case { @Test fun runs() = Unit } }
-            class Composed { @PlainTest fun runs() = Unit }
-            class Inheriting : Contract()
-            class InheritingNested : NestedContract()
-            class Junit3 : junit.framework.TestCase() { fun testRuns() = Unit }
-            class Repeated { @RepeatedTest(2) fun runs() = Unit }
-            class Factory { @TestFactory fun runs() = emptyList<DynamicTest>() }
-            class NamedLikeATag { @Test @DisplayName("heavy") fun runs() = Unit }
-            @Tag("heavy") class InStaticClass { class Case { @Test fun runs() = Unit } }
-            """,
-        )
-
-        assertEquals(
-            setOf(
-                "Junit4",
-                "Junit4Theory",
-                "Junit5",
-                "Mixed",
-                "InNested",
-                "Composed",
-                "Inheriting",
-                "InheritingNested",
-                "Junit3",
-                "Repeated",
-                "Factory",
-                "NamedLikeATag",
-                "InStaticClass",
-            ),
-            fast,
-        )
-    }
-
-    @Test
-    fun `a class with no test, or whose tests all have an excluded tag, holds no fast tests`() {
-        val fast = classesHoldingFastTests(
-            """
-            class Helper(val name: String)
-            class Junit3Helper { fun testRuns() = Unit }
-            abstract class Base { @Test fun runs() = Unit }
-            abstract class NestedBase { @Nested inner class Case { @Test fun runs() = Unit } }
-            class HeavyMethod { @Test @Tag("heavy") fun slow() = Unit }
-            class HeavyWithSetup { @BeforeEach fun setUp() = Unit; @Test @Tag("heavy") fun slow() = Unit }
-            class HeavyWithRule {
-                @get:org.junit.Rule val dir = org.junit.rules.TemporaryFolder()
-                @org.junit.Test @Category(Heavy::class) fun slow() = Unit
-            }
-            class HeavyComposed { @HeavyTest fun slow() = Unit }
-            class HeavyInherited : HeavyContract()
-            @Category(Heavy::class) class HeavyCategory { @org.junit.Test fun slow() = Unit }
-            @Tag("heavy") class HeavyNested { @Nested inner class Case { @Test fun slow() = Unit } }
-            @Tag("heavy") class HeavyInheritingNested : NestedContract()
-            @Tags(Tag("other"), Tag("heavy")) class HeavyAmongTags { @Test fun slow() = Unit }
-            """,
-        )
-
-        assertEquals(emptySet(), fast)
     }
 
     @Test
