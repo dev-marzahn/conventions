@@ -230,5 +230,53 @@ assert_err drafted 'publish: PATCH repos/o/r/releases/2 (promote) failed' 'simul
   fail 'release drafted during promotion did not replace the previous one'
 
 grep -Fq "app.zip#app.zip ($commit)" "$work/calls"
+
+newest=3333333333333333333333333333333333333333
+export FAKE_GH_NEWEST="$newest" GITHUB_STEP_SUMMARY="$work/summary"
+publish_with_default_branch_at() {
+  reset_channel
+  echo "$1" >"$work/default_branch"
+  : >"$work/calls"
+  : >"$GITHUB_STEP_SUMMARY"
+  result=0
+  run "$work/linux/app.zip" >"$work/out" 2>"$work/err" || result=$?
+}
+expect_channel_kept() {
+  [[ $(<"$work/live") == 1 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$old" && ! -s $work/draft1_tag && ! -s $work/draft2_tag ]] ||
+    fail "$1 changed the channel"
+}
+expect_ended_as_overtaken() {
+  local label=$1 file
+  [ "$result" = 0 ] || fail "$label failed the run: $(<"$work/err")"
+  expect_channel_kept "$label"
+  for file in "$work/out" "$GITHUB_STEP_SUMMARY"; do
+    grep -F "$commit" "$file" | grep -Fq "$newest" || fail "$label did not name both commits in ${file##*/}: $(<"$file")"
+  done
+}
+changing_calls() { grep -F -e --method -e 'release upload' "$work/calls" || true; }
+
+FAKE_GH_FAIL=none publish_with_default_branch_at "$newest changed-workflows"
+expect_ended_as_overtaken 'a run overtaken by a workflow change'
+[ -z "$(changing_calls)" ] || fail "a run overtaken by a workflow change called: $(changing_calls)"
+
+FAKE_GH_FAIL=overtaken-at-create publish_with_default_branch_at "$commit built-workflows"
+expect_ended_as_overtaken 'a run overtaken as it creates the draft'
+[[ $(changing_calls) == 'api --method POST repos/o/r/releases '* && $(changing_calls | wc -l) -eq 1 ]] ||
+  fail "a run overtaken as it creates the draft called: $(changing_calls)"
+
+FAKE_GH_FAIL=none publish_with_default_branch_at "$newest built-workflows"
+[[ $result == 0 &&$(<"$work/live") == 2 && $(<"$work/tag") == "$commit" && ! -s $GITHUB_STEP_SUMMARY ]] ||
+  fail "a run overtaken without a workflow change did not publish: $(<"$work/err")"
+
+FAKE_GH_FAIL=refused publish_with_default_branch_at "$newest built-workflows"
+[ "$result" != 0 ] || fail 'a 403 with the same workflow files did not fail the run'
+expect_channel_kept 'a 403 with the same workflow files'
+assert_err refused 'publish: POST repos/o/r/releases (create draft) failed' 'Resource not accessible by integration' "$work/err"
+
+FAKE_GH_FAIL=lookup publish_with_default_branch_at "$newest changed-workflows"
+[ "$result" != 0 ] || fail 'a failed lookup of the default branch did not fail the run'
+expect_channel_kept 'a failed lookup of the default branch'
+assert_err lookup 'overtaken-by: POST graphql (workflow files of the default branch) failed' 'simulated lookup failure' "$work/err"
+
 if [ -s "$work/unexpected" ]; then cat "$work/unexpected" >&2; exit 1; fi
 exit "$failed"
