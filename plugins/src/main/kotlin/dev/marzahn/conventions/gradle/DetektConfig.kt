@@ -26,7 +26,7 @@ internal const val UNTYPED_DETEKT_TASK = "detekt"
 private val TYPED_KMP_PLATFORMS = setOf(KotlinPlatformType.jvm, KotlinPlatformType.androidJvm)
 
 internal fun isTypedDetektTask(name: String): Boolean =
-    name != UNTYPED_DETEKT_TASK && !name.endsWith("SourceSet")
+    name != UNTYPED_DETEKT_TASK && !name.endsWith("SourceSet") && !name.endsWith(CHANGED_ONLY_SUFFIX)
 
 internal fun Detekt.skipSourcesUnder(buildDirectory: Provider<Directory>) {
     val buildRoot = buildDirectory.get().asFile

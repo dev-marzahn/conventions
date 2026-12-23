@@ -29,6 +29,7 @@ class AffectedTestsTest {
     private fun twoModules(): SampleBuild =
         SampleBuild(dir.root, "conventions.affected-check", "").apply {
             include(":data", ":app")
+            write("config/detekt/detekt.yml", "style:\n  FunctionOnlyReturningConstant:\n    active: false")
             write("data/build.gradle.kts", """plugins { id("conventions.kotlin-jvm") }""")
             write(
                 "app/build.gradle.kts",

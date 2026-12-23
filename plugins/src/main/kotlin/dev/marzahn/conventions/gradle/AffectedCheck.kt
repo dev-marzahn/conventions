@@ -47,7 +47,7 @@ internal fun Project.registerAffectedCheck() {
 }
 
 private fun Project.registerChangedFiles(baseBranch: Property<String>): TaskProvider<WriteTextFile> =
-    tasks.register<WriteTextFile>("changedFiles") {
+    tasks.register<WriteTextFile>(CHANGED_FILES_TASK) {
         description = "Lists the files that differ from the merge base with the base branch."
         text.set(
             providers.of(ChangedFilesSource::class) {
