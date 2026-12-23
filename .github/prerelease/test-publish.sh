@@ -321,6 +321,8 @@ for FAKE_GH_REFUSAL in 403 404; do
   lose_release
   FAKE_GH_FAIL=none run_with_default_branch_at "$commit built-workflows"
   expect_published_without_restore "a run whose restore was refused with a $FAKE_GH_REFUSAL"
+  grep -q '^The nightly channel has no release: ' "$work/err" ||
+    fail "a restore refused with a $FAKE_GH_REFUSAL was not explained on its own line: $(<"$work/err")"
 done
 unset FAKE_GH_REFUSAL
 
@@ -347,6 +349,10 @@ expect_restore_failure 'a restore that hit a server error' "$restore_call" 'simu
 lose_release
 FAKE_GH_LOST_COMMIT='' FAKE_GH_FAIL=none run_with_default_branch_at "$commit built-workflows"
 expect_restore_failure 'a refused restore with the same workflow files' "$restore_call" 'Resource not accessible by integration'
+
+lose_release
+FAKE_GH_REFUSAL=rate-limit FAKE_GH_FAIL=none run_with_default_branch_at "$commit built-workflows"
+expect_restore_failure 'a rate-limited restore' "$restore_call" 'API rate limit exceeded'
 
 lose_release
 echo "$old" >"$work/tag"
@@ -379,6 +385,15 @@ for moment in first upload inventory promote; do
   [ "$result" != 0 ] || fail "a run without a release to restore passed despite a failure at '$moment'"
   expect_release_still_lost "a run without a release to restore, failed at '$moment'"
 done
+
+lose_release
+state=$("$scripts/recover.sh" o/r nightly 2>/dev/null)
+CHANNEL_SNAPSHOT="$state" FAKE_GH_REJECT_RESTORE_TAG=false FAKE_GH_FAIL=promote \
+  "$scripts/publish.sh" o/r nightly "$commit" title "$work/notes" "$work/linux/app.zip" >/dev/null 2>"$work/err" &&
+  fail 'a run that restored the lost release after a failed promotion passed'
+expect_channel_kept 'a run that restored the lost release after a failed promotion'
+grep -Fqx "publish: nothing published, but the nightly channel has its lost release of $old back; the next nightly run replaces it" "$work/err" ||
+  fail "a run that restored the lost release did not say so: $(<"$work/err")"
 
 FAKE_GH_FAIL=promote publish_with_default_branch_at "$commit built-workflows"
 [ "$result" != 0 ] || fail 'a run that lost the release passed'

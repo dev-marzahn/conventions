@@ -55,10 +55,10 @@ newest=$("$script_dir/overtaken-by.sh" "$repository" "$commit")
 if [ -n "$newest" ]; then end_as_overtaken "$newest"; fi
 stage="$channel-stage-$(uuidgen)"
 create_status=0
-created=$(create_draft) || create_status=$?
+answer=$(create_draft) || create_status=$?
 case $create_status in
-  0) draft=$created ;;
-  3) end_as_overtaken "$created" ;;
+  0) draft=$answer ;;
+  3) end_as_overtaken "$answer" ;;
   *) exit "$create_status" ;;
 esac
 [[ $draft =~ ^[0-9]+$ ]] || die 'missing draft id'
@@ -91,6 +91,7 @@ reconcile() {
   actual=$("$script_dir/recover.sh" "$repository" "$channel" "$snapshot" "$draft:$commit") || die 'recovery incomplete; retry publication'
   if [ "$actual" = "$draft:$commit" ]; then exit 0; fi
   [ "$actual" != ": $snapshot" ] || die "the $channel channel lost its release; the next $channel run publishes a new one"
+  [ "$actual" != "$lost" ] || die "nothing published, but the $channel channel has its lost release of ${lost#*:} back; the next $channel run replaces it"
   [ "$actual" = "$CHANNEL_SNAPSHOT" ] || die 'unexpected channel state after recovery'
 }
 trap reconcile EXIT

@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+[ $# -eq 2 ] || [ $# -eq 4 ] || {
+  echo 'recover: usage: recover.sh <owner/repo> <channel> [<state before> <state after>]' >&2
+  echo 'prints the channel state:' >&2
+  echo '  <release id>:<commit>   the channel has this release' >&2
+  echo '  :                       the channel has no release, and none to restore' >&2
+  echo '  : <draft id>:<commit>   the channel lost the release of <commit>, and GitHub refuses to restore it from this draft' >&2
+  echo 'with both states given, exits 2 when the channel has a release that is neither' >&2
+  exit 2
+}
 channel=$2
 scripts=$(dirname "$0")
 stage_regex=$("$scripts/channel.sh" stage-regex "$channel") || exit 2

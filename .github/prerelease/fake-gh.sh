@@ -45,15 +45,18 @@ delete_tag() {
 }
 
 fail_gh() {
-  printf '{"message":"simulated %s failure","status":"500"}\n' "$1"
+  printf '{"message":"simulated %s failure","status":"500"}' "$1"
   printf 'gh: simulated %s error (HTTP 500)\n' "$1" >&2
   exit 1
 }
 
 refuse() {
-  local status=${FAKE_GH_REFUSAL:-403} message='Resource not accessible by integration'
-  if [ "$status" = 404 ]; then message='Not Found'; fi
-  printf '{"message":"%s","status":"%s"}\n' "$message" "$status"
+  local status=403 message='Resource not accessible by integration'
+  case ${FAKE_GH_REFUSAL:-403} in
+    404) status=404 message='Not Found' ;;
+    rate-limit) message='API rate limit exceeded for installation' ;;
+  esac
+  printf '{"message":"%s","status":"%s"}' "$message" "$status"
   printf 'gh: %s (HTTP %s)\n' "$message" "$status" >&2
   exit 1
 }

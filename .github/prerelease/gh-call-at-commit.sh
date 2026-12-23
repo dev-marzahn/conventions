@@ -18,7 +18,7 @@ status=0
 "$scripts/gh-call.sh" "$@" 2>"$errors" || status=$?
 cat "$errors" >&2
 [ "$status" -ne 0 ] || exit 0
-grep -Eq '\(HTTP (403|404)\)' "$errors" || exit "$status"
+grep -Eq 'Resource not accessible by integration \(HTTP 403\)|\(HTTP 404\)' "$errors" || exit "$status"
 newest=$("$scripts/overtaken-by.sh" "$repository" "$commit")
 [ -n "$newest" ] || exit "$status"
 echo "$newest"
