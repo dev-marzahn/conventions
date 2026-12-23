@@ -11,6 +11,7 @@ java {
 dependencies {
     compileOnly(platform(conventions.junit.bom))
     compileOnly(conventions.junit.platform.launcher)
+    compileOnly("org.junit.jupiter:junit-jupiter-api")
     testImplementation(platform(conventions.junit.bom))
     testImplementation(conventions.junit.platform.launcher)
     testImplementation("org.junit.jupiter:junit-jupiter")
