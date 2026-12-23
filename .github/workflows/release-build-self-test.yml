@@ -1,0 +1,87 @@
+name: Release build self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: release-build-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  healthy:
+    if: github.event.label.name == 'release-build-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-build.yml
+    with:
+      working-directory: .github/release-build/samples/healthy
+  broken:
+    if: github.event.label.name == 'release-build-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [r8-break, new-api, lint-warning, release-only-finding, missing-variable, unsigned]
+    uses: ./.github/workflows/release-build.yml
+    with:
+      working-directory: .github/release-build/samples/${{ matrix.sample }}
+  own-inputs:
+    if: github.event.label.name == 'release-build-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        detekt-task: ['', detektDebug]
+    uses: ./.github/workflows/release-build.yml
+    with:
+      working-directory: .github/release-build/samples/release-only-finding
+      gradle-task: packageRelease
+      detekt-task: ${{ matrix.detekt-task }}
+      java-version: '21'
+  no-apk:
+    if: github.event.label.name == 'release-build-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-build.yml
+    with:
+      working-directory: .github/release-build/samples/healthy
+      gradle-task: lintRelease
+  expected:
+    name: Only the broken samples failed, each for its own cause
+    needs: [healthy, broken, own-inputs, no-apk]
+    if: ${{ !cancelled() && github.event.label.name == 'release-build-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEALTHY: ${{ needs.healthy.result }}
+      OWN_INPUTS: ${{ needs.own-inputs.result }}
+    steps:
+      - run: |
+          [ "$HEALTHY" = success ] || { echo "::error::The healthy sample ended in $HEALTHY"; exit 1; }
+          [ "$OWN_INPUTS" = success ] || { echo "::error::The builds that set their own inputs ended in $OWN_INPUTS"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          ended_with() {
+            local conclusion=$1 caller=$2 text=$3 job
+            job=$(jq -r --arg name "$caller / Build the release variant" --arg conclusion "$conclusion" \
+              '.jobs[] | select(.name == $name and .conclusion == $conclusion) | .id' jobs.json)
+            [ -n "$job" ] || { echo "::error::$caller did not end in $conclusion"; exit 1; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+            grep -F -- "$text" job.log || { echo "::error::The log of $caller does not say: $text"; exit 1; }
+          }
+          ended_with failure 'broken (r8-break)' 'R8: Missing class java.awt.event.ActionListener'
+          ended_with failure 'broken (new-api)' 'Call requires API level 28 (current min is 26): android.content.Context#getMainExecutor [NewApi]'
+          ended_with failure 'broken (new-api)' 'getMainExecutor()Ljava/util/concurrent/Executor; requires API 28 (minSdk 26) [NewApi]'
+          ended_with failure 'broken (lint-warning)' '[SdCardPath]'
+          ended_with failure 'broken (release-only-finding)' '[UnsafeCallOnNullableType]'
+          ended_with failure 'broken (missing-variable)' "environment variable 'RELEASE_STORE_PASSWORD'"
+          ended_with failure 'broken (unsigned)' 'unsigned-release-unsigned.apk is not signed with the key in ANDROID_KEYSTORE_FILE'
+          ended_with failure no-apk '##[error]The build left no APK'
+          ended_with success 'own-inputs (detektDebug)' 'Setting Java 21.'

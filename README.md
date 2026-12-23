@@ -16,7 +16,7 @@ It is internal: built for those apps alone, with no promise of support or stabil
 | The plugin `conventions.feature-flags` | `com.github.dev-marzahn.conventions:plugins` | [Feature flags](docs/flags.md) |
 | The JUnit 4 category `Heavy`, which `conventions.test-tiers` adds to the unit tests | `com.github.dev-marzahn.conventions:testing` | [Test tiers](docs/quality.md#test-tiers) |
 | The detekt rule set `conventions` | `com.github.dev-marzahn.conventions:rules` | [Detekt rules](docs/rules.md) |
-| The workflows `gradle-check.yml`, `pr-size.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `nightly.yml`, `smoke.yml`, `retry-unacquired-jobs.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
+| The workflows `gradle-check.yml`, `pr-size.yml`, `release-build.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `nightly.yml`, `smoke.yml`, `retry-unacquired-jobs.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
 | The Android signing action | `dev-marzahn/conventions/.github/android-signing` | [Signing](docs/workflows.md#signing) |
 | The drift check `drift.yml` | `dev-marzahn/conventions/.github/workflows/drift.yml` | [The drift check](docs/keeping-up.md#the-drift-check) |
 | The Renovate preset | `github>dev-marzahn/conventions` | [The Renovate preset](docs/keeping-up.md#the-renovate-preset) |
