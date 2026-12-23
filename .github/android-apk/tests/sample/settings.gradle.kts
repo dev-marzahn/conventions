@@ -1,5 +1,5 @@
 pluginManagement {
-    includeBuild("../../..")
+    includeBuild("../../../..")
     repositories {
         google()
         mavenCentral()
@@ -14,13 +14,13 @@ dependencyResolutionManagement {
     }
     versionCatalogs {
         create("conventions") {
-            from(files("../../../catalog/conventions.versions.toml"))
+            from(files("../../../../catalog/conventions.versions.toml"))
         }
     }
 }
 
 rootProject.name = "android-apk-sample"
 
-includeBuild("../../..")
+includeBuild("../../../..")
 
 include(":plain", ":split")

@@ -1942,10 +1942,10 @@ throwaway keystore and step-level secrets, checks the APK's certificate with `ap
 step sees `ANDROID_KEYSTORE_FILE` and none of the four signing secrets. It names no environment and reads no secret.
 
 Add the `android-apk-self-test` label to a pull request to run `android-apk.yml` on the apps in
-`.github/android-apk/sample` with a throwaway key, then remove it. It builds a canary with a build secret and a mapping
-file, and a release split by ABI, and checks the files' names, versions and signer. A nightly with a blank signing secret
-must build nothing. A release without its build secret, `broken`, must fail. The run always ends red: it is right when
-its last job, `Only the broken caller failed, for its own cause`, passes.
+`.github/android-apk/tests/sample` with a throwaway key, then remove it. It builds a canary with a build secret and a
+mapping file, and a release split by ABI, and checks the files' names, versions and signer. A nightly with a blank
+signing secret must build nothing. A release without its build secret, `broken`, must fail. The run always ends red: it
+is right when its last job, `Only the broken caller failed, for its own cause`, passes.
 
 Add the `release-build-self-test` label to a pull request to run `release-build.yml` on the apps in
 `.github/release-build/samples`, then remove it. The `healthy` and `own-inputs` jobs must pass. Each `broken` job must

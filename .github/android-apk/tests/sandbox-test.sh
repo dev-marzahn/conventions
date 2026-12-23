@@ -3,7 +3,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../../prerelease/sandbox.sh"
-. "$here/../sample/read-apk.sh"
+. "$here/sample/read-apk.sh"
 app=$here/sandbox
 
 require_commit_argument "$@"
@@ -127,7 +127,7 @@ expect_release() {
   call "downloading the files of $tag" release download "$tag" --clobber --repo "$sandbox" --dir "$(dirname "$apk")"
   marker=$(marker_of "$environment")
   CERTIFICATE_SHA256=$certificate VERSION=$version METADATA=$commit$'\n'$marker \
-    "$here/../sample/check.sh" "$(dirname "$apk")" "$(basename "$apk")=$(version_code_for "$version")" "$@"
+    "$here/sample/check.sh" "$(dirname "$apk")" "$(basename "$apk")=$(version_code_for "$version")" "$@"
   echo "Built from $commit, signed in the environment $environment with the certificate $certificate"
   ls "$(dirname "$apk")"
 }

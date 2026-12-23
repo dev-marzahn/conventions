@@ -45,7 +45,7 @@ jobs:
       app-directory: plain
       attach-mapping: true
       build-secret-names: SAMPLE_BUILD_SECRET
-      working-directory: .github/android-apk/sample
+      working-directory: .github/android-apk/tests/sample
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
       ANDROID_KEYSTORE_PASSWORD: made-up-key-password
@@ -79,7 +79,7 @@ jobs:
           path: files
       - run: |
           [ "$BUILT" = true ] || { echo "::error::built is '$BUILT' after a build"; exit 1; }
-          .github/android-apk/sample/check.sh files sample-canary.apk=1030300 sample-canary-mapping.txt
+          .github/android-apk/tests/sample/check.sh files sample-canary.apk=1030300 sample-canary-mapping.txt
       - name: Check that the log hides the secrets
         run: |
           job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
@@ -104,7 +104,7 @@ jobs:
       apk-task: ':split:assembleRelease'
       app-directory: split
       abis: arm64-v8a x86_64
-      working-directory: .github/android-apk/sample
+      working-directory: .github/android-apk/tests/sample
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
       ANDROID_KEYSTORE_PASSWORD: made-up-key-password
@@ -129,7 +129,7 @@ jobs:
         with:
           name: android-apk
           path: files
-      - run: .github/android-apk/sample/check.sh files sample-1.2.3-arm64-v8a.apk=1030303 sample-1.2.3-x86_64.apk=1030304
+      - run: .github/android-apk/tests/sample/check.sh files sample-1.2.3-arm64-v8a.apk=1030303 sample-1.2.3-x86_64.apk=1030304
   unsigned:
     if: github.event.label.name == 'android-apk-self-test'
     needs: key

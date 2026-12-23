@@ -160,7 +160,7 @@ for name in $build_variables ANDROID_KEYSTORE_FILE PATH APP_HOME; do
   check "a build secret can't take the name $name, which the build already uses" refuses "not '$name'"
 done
 
-run python3 -I "$here/secret-reads.py" "$workflow"
+run python3 -I "$here/tests/secret-reads.py" "$workflow"
 check 'only the signing and Gradle steps read a secret' says 'build, Prepare the signing key: secrets.ANDROID_KEYSTORE_BASE64
 build, Prepare the signing key: secrets.ANDROID_KEYSTORE_PASSWORD
 build, Prepare the signing key: secrets.ANDROID_KEY_ALIAS
@@ -179,13 +179,13 @@ workflow_text=$(<"$workflow")
 for expression in secrets.BUILD_SECRET_1 "secrets['BUILD_SECRET_1']" 'toJSON(secrets)'; do
   leaky_ref="ref: \${{ $expression }}"
   printf '%s\n' "${workflow_text/"$first_checkout_ref"/$leaky_ref}" >"$work/leaky.yml"
-  run python3 -I "$here/secret-reads.py" "$work/leaky.yml"
+  run python3 -I "$here/tests/secret-reads.py" "$work/leaky.yml"
   check "$expression in the first of two checkouts is found" finds_first 'build, actions/checkout@' "$expression"
 done
 third_step='- name: Check that the secrets are there'
 nameless_step="- run: echo \${{ secrets.BUILD_SECRET_1 }}"
 printf '%s\n' "${workflow_text/"$third_step"/$nameless_step$'\n      '$third_step}" >"$work/leaky.yml"
-run python3 -I "$here/secret-reads.py" "$work/leaky.yml"
+run python3 -I "$here/tests/secret-reads.py" "$work/leaky.yml"
 check 'a secret in a step without a name or an id is found' finds_first 'build, step 3' secrets.BUILD_SECRET_1
 
 exit "$failed"

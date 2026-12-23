@@ -78,7 +78,7 @@ run_from() {
   mkdir "$work/run"
   : >"$GITHUB_STEP_SUMMARY"
   result=0
-  (cd "$checkout" && python3 -I "$scripts/run-publish-job.py" "$workflow" "$work/download" "$work/run" channel=canary "$@") \
+  (cd "$checkout" && python3 -I "$scripts/tests/run-publish-job.py" "$workflow" "$work/download" "$work/run" channel=canary "$@") \
     >"$work/log" 2>&1 || result=$?
   [ ! -s "$work/state/unexpected" ] || fail 'the run made calls the fake GitHub does not know'
 }
