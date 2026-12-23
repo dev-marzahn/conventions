@@ -101,6 +101,7 @@ class ChangeReachTest {
         distanceBySourceFile = sourceFiles.associateWith { 1 },
         modules = modules,
         usesKonsist = false,
+        holdsFastTests = true,
     )
 
     private fun testsSelectedBy(vararg changedPaths: String): Set<String> {
@@ -115,7 +116,7 @@ class ChangeReachTest {
             sources = SourceIndex.of(sourceByPath),
             compiledSources = compiledSources,
         ).of(changedPaths.toList())
-        return TestImpact(compiledSources, tests).testClassesCoveredBy(reaches).toSet()
+        return TestImpact(compiledSources, tests).testsCoveredBy(reaches).mapTo(mutableSetOf()) { it.testClass }
     }
 
     @Test

@@ -14,6 +14,11 @@ internal class ClassFile(
     val sourceFile: String?,
     val usedClasses: Set<String>,
     val sharedConstants: Set<String>,
+    val supertypes: Set<String>,
+    val isAbstract: Boolean,
+    val markers: Markers,
+    val members: List<Member>,
+    val memberClasses: List<String>,
 ) {
     val topLevelName: String = name.substringBefore('$')
 
@@ -33,6 +38,11 @@ internal class ClassFile(
                 sharedConstants = node.fields
                     .filter { it.value != null && it.access and Opcodes.ACC_PRIVATE == 0 }
                     .mapTo(mutableSetOf()) { it.name },
+                supertypes = setOfNotNull(node.superName) + node.interfaces,
+                isAbstract = node.access and Opcodes.ACC_ABSTRACT != 0,
+                markers = node.markers(),
+                members = node.members(),
+                memberClasses = node.innerClasses.filter { it.outerName == node.name }.map { it.name },
             )
         }
     }

@@ -2,6 +2,7 @@ package dev.marzahn.conventions.gradle
 
 import com.android.build.api.variant.HasHostTests
 import com.android.build.api.variant.HostTestBuilder
+import dev.marzahn.conventions.gradle.selection.recordDurationsOf
 import dev.marzahn.conventions.gradle.selection.runOnlyAffectedTests
 import java.util.concurrent.Callable
 import org.gradle.api.DomainObjectSet
@@ -63,6 +64,7 @@ internal fun Project.registerTestTiers(unitTests: UnitTests) {
             tier = Tier.FAST,
         )
         runOnlyAffectedTests(affectedTest)
+        recordDurationsOf(fastTest)
     }
 }
 

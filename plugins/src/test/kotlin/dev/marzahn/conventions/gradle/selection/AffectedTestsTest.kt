@@ -251,5 +251,12 @@ class AffectedTestsTest {
             mapOf("shared" to setOf("clockTest", "zoneTest"), "app" to setOf("wakeTest")),
             sample.testsRunIn("shared", "app"),
         )
+
+        sample.run("recordTestDurations")
+
+        assertEquals(
+            listOf(":app\tAloneTest", ":app\tWakeTest", ":shared\tClockTest", ":shared\tZoneTest"),
+            sample.read("test-durations.txt").trim().lines().map { it.substringBeforeLast('\t') },
+        )
     }
 }

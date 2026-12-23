@@ -20,6 +20,7 @@ internal class KotlinSample(private val dir: File) {
             testClasses = ModuleClassFiles.read(path, listOf(testClasses)),
             mainClasses = classDirectories.map { (module, classes) -> ModuleClassFiles.read(module, listOf(classes)) },
             constantUses = ConstantUses.of(sourceFiles.map(SourceFile::read)),
+            excludedTags = setOf("heavy", "sample.Heavy"),
         )
     }
 

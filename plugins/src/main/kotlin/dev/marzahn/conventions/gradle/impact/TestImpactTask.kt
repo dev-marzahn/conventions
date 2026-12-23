@@ -5,6 +5,7 @@ import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
@@ -35,6 +36,9 @@ abstract class TestImpactTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val constantUsesFile: RegularFileProperty
 
+    @get:Input
+    abstract val excludedTags: SetProperty<String>
+
     @get:OutputFile
     abstract val impactFile: RegularFileProperty
 
@@ -44,6 +48,7 @@ abstract class TestImpactTask : DefaultTask() {
             testClasses = testClasses.read(),
             mainClasses = mainClassesInClassPathOrder.get().map { it.read() },
             constantUses = ConstantUses.read(constantUsesFile.get().asFile),
+            excludedTags = excludedTags.get(),
         ).writeTo(impactFile.get().asFile)
     }
 }

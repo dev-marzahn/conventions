@@ -8,6 +8,7 @@ import dev.marzahn.conventions.gradle.impact.ModuleClasses
 import dev.marzahn.conventions.gradle.impact.TestImpactTask
 import java.io.File
 import java.util.concurrent.Callable
+import kotlin.time.Duration
 import org.gradle.api.Project
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.Directory
@@ -19,16 +20,19 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.newInstance
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.registerIfAbsent
 import org.gradle.kotlin.dsl.the
+import org.gradle.language.base.plugins.LifecycleBasePlugin
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.KotlinProjectExtension
 
 private const val INDEX_SOURCES = "indexSources"
 private const val SELECT_AFFECTED_TESTS = "selectAffectedTests"
+private const val REPORT_TESTS_LEFT_OUT = "reportTestsLeftOut"
 
 internal class SelectedTests(
     @get:InputFile
@@ -38,7 +42,7 @@ internal class SelectedTests(
     override fun asArguments(): List<String> = listOf("-Dconventions.selectedTests=${selectionFile.get().asFile}")
 }
 
-internal fun Project.registerTestSelection(changedFiles: TaskProvider<WriteTextFile>) {
+internal fun Project.registerTestSelection(changedFiles: TaskProvider<WriteTextFile>, testBudget: Provider<Duration>) {
     val writtenSources = files(allprojects.map { it.layout.projectDirectory.dir("src") })
     val compiledSources = files()
     allprojects { compiledSources.fromKotlinSourcesOf(this) }
@@ -51,13 +55,27 @@ internal fun Project.registerTestSelection(changedFiles: TaskProvider<WriteTextF
         sourceIndexFile.set(layout.buildDirectory.file("affected-check/source-index.txt"))
         constantUsesFile.set(layout.buildDirectory.file("affected-check/constant-uses.txt"))
     }
-    tasks.register<SelectTestsTask>(SELECT_AFFECTED_TESTS) {
-        description = "Selects the fast tests the changed files can reach."
+    val testDurations = layout.projectDirectory.file("test-durations.txt")
+    val recordTestDurations = tasks.register<RecordTestDurationsTask>(RECORD_TEST_DURATIONS) {
+        group = LifecycleBasePlugin.VERIFICATION_GROUP
+        description = "Runs every fast test and records in ${testDurations.asFile.name} how long each class takes, " +
+            "for affectedCheck's test budget. Commit the file."
+        durationsFile.set(testDurations)
+    }
+    val selectTests = tasks.register<SelectTestsTask>(SELECT_AFFECTED_TESTS) {
+        description = "Selects the fast tests the changed files can reach, nearest first, within the test budget."
+        testBudgetMilliseconds.set(testBudget.map { it.inWholeMilliseconds })
+        testDurationsFile.set(testDurations)
         this.changedFiles.set(changedFiles.flatMap { it.file })
         sourceIndexFile.set(indexSources.flatMap { it.sourceIndexFile })
         directoryByModule.set(allprojects.associate { it.path to pathFromRoot(it.projectDir) })
         includedBuildDirectories.set(gradle.includedBuilds.map { pathFromRoot(it.projectDir) })
         changedBuildFilesFile.set(changedBuildFiles)
+        mustRunAfter(recordTestDurations)
+    }
+    tasks.register<ReportTestsLeftOutTask>(REPORT_TESTS_LEFT_OUT) {
+        description = "Names the tests the change can reach that the test budget left out."
+        dependsOn(selectTests)
     }
 }
 
@@ -83,20 +101,42 @@ private fun Project.pathFromRoot(directory: File): String = directory.relativeTo
 internal fun Project.runOnlyAffectedTests(affectedTest: TaskProvider<Test>) {
     val selectedTests = layout.buildDirectory.file("affected-check/selected-tests.txt")
     val selection = objects.newInstance<ModuleSelection>()
+    val testsLeftOut = layout.buildDirectory.file("affected-check/tests-left-out.txt")
+    selection.modulePath.set(path)
     selection.impactFile.set(registerTestImpact(affectedTest).flatMap { it.impactFile })
     selection.selectionFile.set(selectedTests)
+    selection.leftOutFile.set(testsLeftOut)
     val selectTests = rootProject.tasks.named<SelectTestsTask>(SELECT_AFFECTED_TESTS) { modules.add(selection) }
+    val moduleTestsLeftOut = objects.newInstance<ModuleTestsLeftOut>()
+    moduleTestsLeftOut.modulePath.set(path)
+    moduleTestsLeftOut.leftOutFile.set(testsLeftOut)
+    val reportTestsLeftOut = rootProject.tasks.named<ReportTestsLeftOutTask>(REPORT_TESTS_LEFT_OUT) {
+        modules.add(moduleTestsLeftOut)
+    }
     val slowCheckNotice = gradle.sharedServices.registerIfAbsent("slowCheckNotice", SlowCheckNotice::class) {
         parameters.changedBuildFilesFile.set(changedBuildFiles)
     }
     affectedTest.configure {
         dependsOn(selectTests)
+        finalizedBy(reportTestsLeftOut)
         jvmArgumentProviders.add(SelectedTests(selectedTests))
         failOnNoDiscoveredTests.set(false)
         usesService(slowCheckNotice)
         doFirst { slowCheckNotice.get().giveOncePerBuild() }
     }
     rootProject.tasks.named(AFFECTED_CHECK) { dependsOn(affectedTest) }
+}
+
+internal fun Project.recordDurationsOf(fastTest: TaskProvider<Test>) {
+    val results = objects.newInstance<ModuleTestResults>()
+    results.modulePath.set(path)
+    results.junitXmlFiles.from(
+        files(fastTest.map { it.reports.junitXml.outputLocation }).asFileTree.matching { include("*.xml") },
+    )
+    rootProject.tasks.named<RecordTestDurationsTask>(RECORD_TEST_DURATIONS) {
+        dependsOn(fastTest)
+        modules.add(results)
+    }
 }
 
 private fun Project.registerTestImpact(affectedTest: TaskProvider<Test>): TaskProvider<TestImpactTask> =
@@ -109,6 +149,7 @@ private fun Project.registerTestImpact(affectedTest: TaskProvider<Test>): TaskPr
         testClasses.classes.from(testClassDirectories)
         mainClassesInClassPathOrder.set(moduleClassesIn(classPath - testClassDirectories))
         constantUsesFile.set(rootProject.tasks.named<IndexSourcesTask>(INDEX_SOURCES).flatMap { it.constantUsesFile })
+        excludedTags.set(provider { (affectedTest.get().options as JUnitPlatformOptions).excludeTags })
         impactFile.set(layout.buildDirectory.file("affected-check/test-impact.txt"))
     }
 

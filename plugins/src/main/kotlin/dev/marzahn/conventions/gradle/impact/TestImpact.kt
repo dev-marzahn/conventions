@@ -3,7 +3,7 @@ package dev.marzahn.conventions.gradle.impact
 import java.io.File
 
 private const val KONSIST_PACKAGE = "com/lemonappdev/konsist/"
-private const val LINES_PER_TEST_CLASS = 4
+private const val LINES_PER_TEST_CLASS = 5
 
 internal data class ModuleSource(val module: String, val name: String)
 
@@ -12,6 +12,7 @@ internal data class TestReach(
     val distanceBySourceFile: Map<String, Int>,
     val modules: Set<String>,
     val usesKonsist: Boolean,
+    val holdsFastTests: Boolean,
 )
 
 internal data class TestImpact(
@@ -29,6 +30,7 @@ internal data class TestImpact(
                 }
                 writer.appendLine(test.testClass)
                 writer.appendLine(test.usesKonsist.toString())
+                writer.appendLine(test.holdsFastTests.toString())
                 writer.appendLine(test.modules.joinToString("\t"))
                 writer.appendLine(distances)
             }
@@ -40,12 +42,16 @@ internal data class TestImpact(
             testClasses: ModuleClassFiles,
             mainClasses: List<ModuleClassFiles>,
             constantUses: ConstantUses,
+            excludedTags: Set<String>,
         ): TestImpact {
             val graph = ClassGraph(listOf(testClasses) + mainClasses, constantUses)
+            val fastTests = FastTests(graph, excludedTags)
             return TestImpact(
                 sourceFiles = graph.sourceFiles,
                 testClasses = testClasses.classFiles.groupBy { it.topLevelName }.toSortedMap()
-                    .map { (name, classFiles) -> graph.reachOf(name, classFiles) },
+                    .map { (name, classFiles) ->
+                        graph.reachOf(name, classFiles, holdsFastTests = classFiles.any(fastTests::areRunBy))
+                    },
             )
         }
 
@@ -56,7 +62,7 @@ internal data class TestImpact(
                 ModuleSource(module, name)
             }
             val testClasses = lines.drop(sourceFiles.size + 1)
-                .chunked(LINES_PER_TEST_CLASS) { (testClass, usesKonsist, modules, distances) ->
+                .chunked(LINES_PER_TEST_CLASS) { (testClass, usesKonsist, holdsFastTests, modules, distances) ->
                     TestReach(
                         testClass = testClass,
                         distanceBySourceFile = distances.columns().associate { entry ->
@@ -65,6 +71,7 @@ internal data class TestImpact(
                         },
                         modules = modules.columns().toSet(),
                         usesKonsist = usesKonsist.toBooleanStrict(),
+                        holdsFastTests = holdsFastTests.toBooleanStrict(),
                     )
                 }
             return TestImpact(sourceFiles.toSet(), testClasses)
@@ -74,7 +81,11 @@ internal data class TestImpact(
     }
 }
 
-private fun ClassGraph.reachOf(topLevelName: String, classFiles: List<ClassFile>): TestReach {
+private fun ClassGraph.reachOf(
+    topLevelName: String,
+    classFiles: List<ClassFile>,
+    holdsFastTests: Boolean,
+): TestReach {
     val distances = distancesFrom(classFiles.mapNotNull { get(it.name) }.map(Reached::Code))
     val distanceBySourceFile = sortedMapOf<String, Int>()
     distances.forEach { (reached, distance) ->
@@ -87,5 +98,6 @@ private fun ClassGraph.reachOf(topLevelName: String, classFiles: List<ClassFile>
         usesKonsist = distances.keys.any { reached ->
             reached.owner.classFile.usedClasses.any { it.startsWith(KONSIST_PACKAGE) }
         },
+        holdsFastTests = holdsFastTests,
     )
 }
