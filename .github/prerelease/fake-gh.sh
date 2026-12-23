@@ -135,6 +135,12 @@ case "$*" in
         [ "$failure" != restore ] || fail_gh restore
       else
         [[ $failure != promote && $failure != restore ]] || fail_gh promote
+        if [ "$failure" = drafted ] && [ "$(<draft2_tag)" != "$channel" ]; then
+          write_tag "$target_sha"
+          printf '%s\n' "$channel" >draft2_tag
+          printf '%s\n' "$target_sha" >draft2_sha
+          fail_gh drafted
+        fi
       fi
       if [ "$tag_name" = "$channel" ] && ! read_tag >/dev/null; then
         write_tag "${FAKE_GH_OVERRIDE_TAG_SHA:-$target_sha}"

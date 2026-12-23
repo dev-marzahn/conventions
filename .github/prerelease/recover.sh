@@ -9,18 +9,27 @@ ref="repos/$1/git/refs/tags/$channel"
 state=$("$scripts/snapshot.sh" "$1" "$channel")
 live=${state%:*}
 tag=${state#*:}
-if [ -n "${3:-}" ] && [ -n "$live" ] && [ "$state" != "$3" ] && [ "$state" != "$4" ]; then
-  echo 'Unexpected published release or tag; leaving drafts intact' >&2
-  exit 2
-fi
 pages=$("$scripts/gh-call.sh" recover "GET $releases?per_page=100" api --paginate --slurp "$releases?per_page=100")
 listed=$(jq -r --arg channel "$channel" '.[][] | select(.draft == false and .tag_name == $channel) | .id' <<<"$pages")
 [ "$listed" = "$live" ] || { echo 'Inconsistent channel release inventory' >&2; exit 2; }
+drafted=''
+if [ -z "$live" ] && [ -n "$tag" ]; then
+  drafted=$(jq -r --arg channel "$channel" '
+    .[][] | select(.draft == true and .prerelease == true and .tag_name == $channel) | "\(.id):\(.target_commitish)"
+  ' <<<"$pages")
+  [[ -z $drafted || $drafted =~ ^[0-9]+:$tag$ ]] || { echo 'Channel tag without a single matching channel draft' >&2; exit 2; }
+fi
+state=${drafted:-$state}
+if [ -n "${3:-}" ] && [ -n "${state%:*}" ] && [ "$state" != "$3" ] && [ "$state" != "$4" ]; then
+  echo 'Unexpected channel release or tag; leaving drafts intact' >&2
+  exit 2
+fi
 drafts=$(jq -r --arg stage_regex "$stage_regex" '
   .[][] | select(.draft == true and .prerelease == true and (.tag_name | test($stage_regex))) |
   [.id, .target_commitish, .tag_name] | @tsv
 ' <<<"$pages")
-backup=''
+backup=${drafted%:*}
+previous=$tag
 ids=()
 matched=false
 while read -r id sha stage; do
@@ -35,7 +44,7 @@ while read -r id sha stage; do
   else
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || exit 2
   fi
-  if [ -n "$retired_sha" ] && [ -z "$live" ]; then
+  if [ -n "$retired_sha" ] && [ -z "$live$drafted" ]; then
     [ -z "$backup" ] || { echo 'Ambiguous retired releases' >&2; exit 2; }
     backup=$id
     previous=$retired_sha
