@@ -1716,7 +1716,7 @@ the version with or without a stable tag.
 ## Testing a change
 
 On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint` on the workflows and on
-the sample callers in `.github/prerelease/sandbox-promotion/.github/workflows/`. It also runs the
+the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workflows/`. It also runs the
 `test-*.sh` scripts in `.github/prerelease/` and the `test.sh` in each of `.github/pr-size/`,
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
@@ -1813,18 +1813,18 @@ sandbox until the next test. The canaries carry no assets: `.github/prerelease/t
 against a simulated GitHub.
 
 When you change `promote-nightly.yml`, `publish-promotion.yml`, a script they run or a file in
-`.github/prerelease/sandbox-promotion/`, push the commit and promote real nightlies with it in the same sandbox. CI
-doesn't run this test either:
+`.github/prerelease/tests/sandbox-promotion/`, push the commit and promote real nightlies with it in the same sandbox.
+CI doesn't run this test either:
 
 ```sh
-.github/prerelease/sandbox-promotion-test.sh <commit>
+.github/prerelease/tests/sandbox-promotion-test.sh <commit>
 ```
 
 It takes the same `<commit>` and needs the same logins and git identity as the canary test, and `curl`. Don't run the two
 at the same time. It takes about 12 minutes.
 
-The script pushes the sample app in `.github/prerelease/sandbox-promotion/` to the sandbox's `main`, with the workflows
-pinned to `<commit>`. It then publishes nightlies and promotes them under the next free major version:
+The script pushes the sample app in `.github/prerelease/tests/sandbox-promotion/` to the sandbox's `main`, with the
+workflows pinned to `<commit>`. It then publishes nightlies and promotes them under the next free major version:
 
 - **An image**, with a second nightly on the same commit that pushes another image and is cancelled. The release's image
   must have the platforms and layers of the nightly that passed, and report the release version.

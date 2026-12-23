@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-. "$(dirname "$0")/sandbox-release.sh"
-app=$scripts/sandbox-promotion
+. "$(dirname "$0")/../sandbox-release.sh"
+app=$scripts/tests/sandbox-promotion
 
 require_commit_argument "$@"
 create_work_directory
