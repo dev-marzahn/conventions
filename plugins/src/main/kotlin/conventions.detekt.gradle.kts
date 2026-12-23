@@ -29,7 +29,6 @@ plugins {
 
 detekt {
     buildUponDefaultConfig.convention(true)
-    parallel.convention(true)
     config.setFrom(registerSharedDetektConfig(), config.from.toList())
 }
 

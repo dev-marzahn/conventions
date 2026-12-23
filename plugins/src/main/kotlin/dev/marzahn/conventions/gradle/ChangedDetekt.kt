@@ -50,6 +50,7 @@ private fun Project.registerChangedOnly(wholeModuleTask: String): TaskProvider<D
     return tasks.register<Detekt>("$wholeModuleTask$CHANGED_ONLY_SUFFIX") {
         description = "Runs $wholeModuleTask on the files that differ from the base branch."
         analyseLike(tasks.named<Detekt>(wholeModuleTask).get())
+        parallel.set(false)
         unchangedClassesConfigTask?.let { config.from(it) }
         dependsOn(changedFilesTask)
         include("**/*.kt", "**/*.kts")
@@ -131,6 +132,5 @@ private fun Detekt.analyseLike(other: Detekt) {
     autoCorrect.set(other.autoCorrect)
     ignoreFailures.set(other.ignoreFailures)
     failOnSeverity.set(other.failOnSeverity)
-    parallel.set(other.parallel)
     debug.set(other.debug)
 }

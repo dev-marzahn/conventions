@@ -5,6 +5,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -51,7 +52,7 @@ class ChangedDetektTest {
 
     @Test
     fun `a guard or a test's constant in an unchanged file brings no finding that check doesn't have`() {
-        val sample = SampleBuild(dir.root, "conventions.affected-check", ONE_DETEKT_THREAD)
+        val sample = SampleBuild(dir.root, "conventions.affected-check", "")
         includeModel(sample)
         includeJvmModule(sample, """dependencies { testImplementation(kotlin("test")) }""")
         includeKmpLibrary(sample, """sourceSets.commonTest.dependencies { implementation(kotlin("test")) }""")
@@ -138,6 +139,31 @@ class ChangedDetektTest {
     }
 
     @Test
+    fun `a whole module is analysed on one thread unless the app asks for more`() {
+        val sample = buildPrintingDetektArguments()
+        sample.writeKotlinClass("src/main/kotlin", "Sample")
+
+        val wholeModule = sample.run("detektMain")
+
+        assertEquals(TaskOutcome.SUCCESS, wholeModule.task(":detektMain")?.outcome)
+        assertFalse(PARALLEL_ARGUMENT in wholeModule.output, wholeModule.output)
+    }
+
+    @Test
+    fun `an app's parallel analysis applies to whole modules, never to the changed files`() {
+        val sample = buildPrintingDetektArguments("parallel = true")
+        SampleRepository(dir.root).commitAsRemoteDefaultBranch()
+        sample.writeKotlinClass("src/main/kotlin", "Added")
+
+        assertContains(sample.run("detektMain").output, PARALLEL_ARGUMENT)
+
+        val changedOnly = sample.run("detektChanged")
+
+        assertEquals(TaskOutcome.SUCCESS, changedOnly.task(":detektMainChanged")?.outcome)
+        assertFalse(PARALLEL_ARGUMENT in changedOnly.output, changedOnly.output)
+    }
+
+    @Test
     fun `only a change to a Kotlin file runs an analysis`() {
         val sample = SampleBuild(dir.root, "conventions.affected-check", """apply(plugin = "conventions.kotlin-jvm")""")
         sample.writeKotlinClass("src/main/kotlin", "Sample")
@@ -176,6 +202,20 @@ class ChangedDetektTest {
             detektTasksOf(sample, "affectedCheck"),
         )
     }
+
+    private fun buildPrintingDetektArguments(detektSetting: String = ""): SampleBuild =
+        SampleBuild(
+            dir.root,
+            "conventions.affected-check",
+            """
+            apply(plugin = "conventions.kotlin-jvm")
+
+            tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+                debug = true
+                $detektSetting
+            }
+            """,
+        )
 
     private fun detektTasksOf(sample: SampleBuild, task: String): Set<String> =
         Regex(""":library:(detekt\w+) SKIPPED""").findAll(sample.run(task, "--dry-run").output)
@@ -370,14 +410,6 @@ class ChangedDetektTest {
     private fun packageOf(sources: String): String = sources.substringAfterLast('/').lowercase()
 
     private companion object {
-        const val ONE_DETEKT_THREAD = """
-            subprojects {
-                pluginManager.withPlugin("dev.detekt") {
-                    extensions.configure<dev.detekt.gradle.extensions.DetektExtension> {
-                        parallel = false
-                    }
-                }
-            }
-        """
+        const val PARALLEL_ARGUMENT = "--parallel"
     }
 }
