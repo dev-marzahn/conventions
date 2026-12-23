@@ -1,0 +1,65 @@
+<testsuites id="" name="" tests="4" failures="1" skipped="1" errors="1" time="0.57893">
+<testsuite name="e2e/total.spec.js" timestamp="2026-12-23T20:14:24.445Z" hostname="" tests="4" failures="1" skipped="1" time="0.004" errors="1">
+<testcase name="total › of an empty cart › is zero" classname="e2e/total.spec.js" time="0.003">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results/e2e-total-total-of-an-empty-cart-is-zero/error-context.md]]
+]]>
+</system-out>
+<failure message="expect(received).toBe(expected) // Object.is equality" type="expect.toBe">
+<![CDATA[  e2e/total.spec.js:4:5 › total › of an empty cart › is zero ───────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "0"
+    Received: "secret-message"
+
+      2 | test.describe('total', () => {
+      3 |   test.describe('of an empty cart', () => {
+    > 4 |     test('is zero', () => { expect('secret-message').toBe('0'); });
+        |                                                      ^
+      5 |     test.skip('has no currency', () => {});
+      6 |   });
+      7 |   test('throws a type error', () => { null.price; });
+        at /home/runner/work/shop/shop/e2e/total.spec.js:4:54
+
+    Error Context: test-results/e2e-total-total-of-an-empty-cart-is-zero/error-context.md
+]]>
+</failure>
+</testcase>
+<testcase name="total › of an empty cart › has no currency" classname="e2e/total.spec.js">
+<properties>
+<property name="skip" value="">
+</property>
+</properties>
+<skipped>
+</skipped>
+</testcase>
+<testcase name="total › throws a type error" classname="e2e/total.spec.js" time="0.001">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results/e2e-total-total-throws-a-type-error/error-context.md]]
+]]>
+</system-out>
+<error message="Cannot read properties of null (reading &apos;price&apos;)" type="TypeError">
+<![CDATA[  e2e/total.spec.js:7:3 › total › throws a type error ──────────────────────────────────────────────
+
+    TypeError: Cannot read properties of null (reading 'price')
+
+       5 |     test.skip('has no currency', () => {});
+       6 |   });
+    >  7 |   test('throws a type error', () => { null.price; });
+         |                                            ^
+       8 |   test('adds up', () => {});
+       9 | });
+      10 |
+        at /home/runner/work/shop/shop/e2e/total.spec.js:7:44
+
+    Error Context: test-results/e2e-total-total-throws-a-type-error/error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="total › adds up" classname="e2e/total.spec.js" time="0">
+</testcase>
+</testsuite>
+</testsuites>

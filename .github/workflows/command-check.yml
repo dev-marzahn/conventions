@@ -1,0 +1,90 @@
+name: Command check
+
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: The command that checks the repo, from its root. A repo with Vitest passes --reporter="$FLAKY_TESTS_REPORTER" on to it. BASE_SHA holds the commit the change is compared with
+        type: string
+        required: true
+      bun-version:
+        description: The version of Bun
+        type: string
+        required: true
+      node-version:
+        description: The version of Node.js, 22 or later
+        type: string
+        required: true
+      system-packages:
+        description: The names of the Ubuntu packages to install, separated by spaces or lines
+        type: string
+        default: ''
+      install:
+        description: The command that installs the dependencies; empty installs none
+        type: string
+        default: bun install --frozen-lockfile
+      packages:
+        description: The folders Vitest has to leave a result for, one per line, relative to the repository root; empty requires none
+        type: string
+        default: ''
+      unread-files:
+        description: Globs of the files no test reads, one per line
+        type: string
+        default: '**/*.md'
+      run-after:
+        description: Commands for a step of their own after the check command, also when that failed, such as a coverage gate. BASE_SHA is set here too
+        type: string
+        default: ''
+
+jobs:
+  check:
+    name: Run fastCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .command-check
+          sparse-checkout: |
+            .github/command-setup
+            .github/flaky-tests
+            .github/prerelease
+          persist-credentials: false
+      - name: Move the conventions out of the repo's checkout
+        run: mv .command-check ../.command-check
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find the commit to compare the change with
+        id: base
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSHED_ONTO: ${{ github.event.before }}
+        run: |
+          sha=$(../.command-check/.github/command-setup/base-sha.sh)
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+      - id: setup
+        uses: ./../.command-check/.github/command-setup
+        with:
+          bun-version: ${{ inputs.bun-version }}
+          node-version: ${{ inputs.node-version }}
+          system-packages: ${{ inputs.system-packages }}
+          install: ${{ inputs.install }}
+      - name: Run the check command
+        uses: ./../.command-check/.github/flaky-tests
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        with:
+          run: ${{ inputs.run }}
+          packages: ${{ inputs.packages }}
+          unread-files: ${{ inputs.unread-files }}
+      - name: Run the commands after the check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.run-after != '' }}
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          RUN_AFTER: ${{ inputs.run-after }}
+        run: GITHUB_ENV=/dev/null GITHUB_PATH=/dev/null bash -eo pipefail -c "$RUN_AFTER"
