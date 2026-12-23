@@ -1,0 +1,183 @@
+name: Android APK self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: android-apk-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  key:
+    name: Make a throwaway key
+    if: github.event.label.name == 'android-apk-self-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      keystore-base64: ${{ steps.key.outputs.keystore-base64 }}
+      certificate-sha256: ${{ steps.key.outputs.certificate-sha256 }}
+    steps:
+      - id: key
+        run: |
+          keytool -genkeypair -keystore key.jks -storepass made-up-key-password -alias made-up-key-alias \
+            -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Android APK self-test'
+          {
+            echo "keystore-base64=$(base64 --wrap=0 key.jks)"
+            echo "certificate-sha256=$(keytool -exportcert -keystore key.jks -storepass made-up-key-password \
+              -alias made-up-key-alias | sha256sum | cut -d ' ' -f 1)"
+          } >>"$GITHUB_OUTPUT"
+  plain:
+    needs: key
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-apk.yml
+    with:
+      app-name: sample
+      version: v1.2.3+45.abcdef0
+      channel: canary
+      commit: ${{ github.event.pull_request.head.sha }}
+      environment: android-apk-self-test
+      apk-task: ':plain:assembleRelease'
+      app-directory: plain
+      attach-mapping: true
+      build-secret-names: SAMPLE_BUILD_SECRET
+      working-directory: .github/android-apk/sample
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
+      ANDROID_KEYSTORE_PASSWORD: made-up-key-password
+      ANDROID_KEY_ALIAS: made-up-key-alias
+      ANDROID_KEY_PASSWORD: made-up-key-password
+      BUILD_SECRET_1: made-up-build-secret
+  plain-files:
+    name: Check the APK without splits
+    needs: [key, plain]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILT: ${{ needs.plain.outputs.built }}
+      CERTIFICATE_SHA256: ${{ needs.key.outputs.certificate-sha256 }}
+      VERSION: 1.2.3+45.abcdef0
+      METADATA: |
+        canary
+        ${{ github.event.pull_request.head.sha }}
+        made-up-build-secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: android-apk
+          path: files
+      - run: |
+          [ "$BUILT" = true ] || { echo "::error::built is '$BUILT' after a build"; exit 1; }
+          .github/android-apk/sample/check.sh files sample-canary.apk=1030300 sample-canary-mapping.txt
+      - name: Check that the log hides the secrets
+        run: |
+          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "plain / Build the APK") | .id')
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+          grep -F 'The build secret is ***' job.log
+          grep -F 'The key password is ***' job.log
+          if grep -E 'made-up-(build-secret|key-password)' job.log; then
+            echo '::error::The log shows a secret'
+            exit 1
+          fi
+  split:
+    needs: [key, plain-files]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-apk.yml
+    with:
+      app-name: sample
+      version: 1.2.3
+      channel: release
+      environment: android-apk-self-test
+      apk-task: ':split:assembleRelease'
+      app-directory: split
+      abis: arm64-v8a x86_64
+      working-directory: .github/android-apk/sample
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
+      ANDROID_KEYSTORE_PASSWORD: made-up-key-password
+      ANDROID_KEY_ALIAS: made-up-key-alias
+      ANDROID_KEY_PASSWORD: made-up-key-password
+  split-files:
+    name: Check the APKs with splits
+    needs: [key, split]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CERTIFICATE_SHA256: ${{ needs.key.outputs.certificate-sha256 }}
+      VERSION: 1.2.3
+      METADATA: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: android-apk
+          path: files
+      - run: .github/android-apk/sample/check.sh files sample-1.2.3-arm64-v8a.apk=1030303 sample-1.2.3-x86_64.apk=1030304
+  unsigned:
+    if: github.event.label.name == 'android-apk-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-apk.yml
+    with:
+      app-name: unsigned
+      version: 1.2.3+45.abcdef0
+      channel: nightly
+      environment: android-apk-self-test
+  broken:
+    if: github.event.label.name == 'android-apk-self-test'
+    needs: key
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-apk.yml
+    with:
+      app-name: broken
+      version: 1.2.3
+      channel: release
+      environment: android-apk-self-test
+      build-secret-names: SAMPLE_BUILD_SECRET
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
+      ANDROID_KEYSTORE_PASSWORD: made-up-key-password
+      ANDROID_KEY_ALIAS: made-up-key-alias
+      ANDROID_KEY_PASSWORD: made-up-key-password
+  expected:
+    name: Only the broken caller failed, for its own cause
+    needs: [plain-files, split-files, unsigned, broken]
+    if: ${{ !cancelled() && github.event.label.name == 'android-apk-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PLAIN: ${{ needs.plain-files.result }}
+      SPLIT: ${{ needs.split-files.result }}
+      UNSIGNED: ${{ needs.unsigned.result }}, built ${{ needs.unsigned.outputs.built }}
+      CAUSE: 'A release needs these missing secrets: SAMPLE_BUILD_SECRET.'
+    steps:
+      - run: |
+          [ "$PLAIN" = success ] || { echo "::error::The check of the APK without splits ended in $PLAIN"; exit 1; }
+          [ "$SPLIT" = success ] || { echo "::error::The check of the APKs with splits ended in $SPLIT"; exit 1; }
+          [ "$UNSIGNED" = 'success, built false' ] || { echo "::error::The nightly without a key ended in $UNSIGNED"; exit 1; }
+          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "broken / Build the APK" and .conclusion == "failure") | .id')
+          [ -n "$job" ] || { echo '::error::The broken caller did not fail in its build job'; exit 1; }
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+          grep -F -- "##[error]$CAUSE" job.log || { echo "::error::The broken caller's log does not say: $CAUSE"; exit 1; }

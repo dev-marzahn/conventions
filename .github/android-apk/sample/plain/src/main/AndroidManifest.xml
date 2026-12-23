@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:icon="@android:drawable/sym_def_app_icon">
+        <meta-data android:name="sample.channel" android:value="${channel}" />
+        <meta-data android:name="sample.commit" android:value="${commit}" />
+        <meta-data android:name="sample.secret" android:value="${secret}" />
+    </application>
+</manifest>
