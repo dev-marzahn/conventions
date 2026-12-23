@@ -38,9 +38,9 @@ function workflowAndActionFiles(repoRoot, dir = join(repoRoot, ".github")) {
       files.push(...workflowAndActionFiles(repoRoot, full));
       continue;
     }
-    const rel = relative(join(repoRoot, ".github"), full);
-    const isWorkflow = /^workflows\/[^/]+\.ya?ml$/.test(rel);
-    const isAction = /(^|\/)action\.ya?ml$/.test(rel);
+    const rel = relative(repoRoot, full);
+    const isWorkflow = /(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(rel);
+    const isAction = /\/action\.ya?ml$/.test(rel);
     if (isWorkflow || isAction) files.push(full);
   }
   return files.sort();

@@ -27,7 +27,9 @@ jobs:
           distribution: zulu
           java-version: 21
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-      - run: docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+      - run: |
+          docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color \
+            .github/workflows/*.yml .github/prerelease/sandbox-promotion/.github/workflows/*.yml
       - run: |
           python3 -m venv "$RUNNER_TEMP/workflow-test"
           "$RUNNER_TEMP/workflow-test/bin/pip" install PyYAML==6.0.2
@@ -39,6 +41,7 @@ jobs:
       - run: .github/prerelease/test-tag-unmoved.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/prerelease/test-publish-promotion.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/prerelease/test-repo-files.sh
+      - run: .github/prerelease/test-sandbox-release.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/release-this-repo/test.sh
       - run: .github/pr-size/test.sh
       - run: .github/runner-retry/test.sh
