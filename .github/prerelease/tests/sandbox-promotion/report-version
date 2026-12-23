@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "conventions-sandbox ${RELEASE_VERSION:-$BUILD_VERSION}"

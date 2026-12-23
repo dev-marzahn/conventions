@@ -21,34 +21,19 @@ git init -q --bare "$work/origin"
 git init -q -b main "$work/repo"
 cd "$work/repo"
 "$here/vitest/copy-fixture.sh" "$work/vite-plus" .
-printf 'node_modules\nbuild\n' >.gitignore
+echo node_modules >.gitignore
 commit first
 git remote add origin "$work/origin"
 git push -q origin main
 
 export PATH="$work/bin:$PATH" FAKE_GITHUB="$work/github.json" FAKE_GH_REFUSE='' RUNNER_TEMP="$work/temp" \
-  GITHUB_STEP_SUMMARY="$work/summary" GITHUB_ENV="$work/github-env" GITHUB_PATH="$work/github-path" \
-  GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=7 GITHUB_RUN_ATTEMPT=1
+  GITHUB_STEP_SUMMARY="$work/summary" GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=7 \
+  GITHUB_RUN_ATTEMPT=1
 
 action() {
-  python3 -I - "$work/action/flaky-tests" "$@" <<'EOF'
-import os, re, subprocess, sys, yaml
-
-folder, *given = sys.argv[1:]
-with open(f"{folder}/action.yml") as file:
-    action = yaml.safe_load(file)
-values = {f"inputs.{name}": spec.get("default", "") for name, spec in action["inputs"].items()}
-values |= {"github.token": "secret-token", "github.event.repository.default_branch": os.environ.get("BRANCH", "main")}
-values |= {f"inputs.{name}": value for name, value in (pair.split("=", 1) for pair in given)}
-for step in action["runs"]["steps"]:
-    env = {name: re.sub(r"\$\{\{ (.+?) \}\}", lambda found: values[found[1]], value) for name, value in step["env"].items()}
-    ran = subprocess.run(
-        ["bash", "-eo", "pipefail", "-c", step["run"]],
-        env={**os.environ, **env, "GITHUB_ACTION_PATH": folder},
-    )
-    if ran.returncode:
-        sys.exit(1)
-EOF
+  local event
+  event=$(jq -n --arg default_branch "${BRANCH:-main}" '{repository: {$default_branch}}')
+  python3 -I "$here/../command-setup/tests/run-steps.py" "$work/action/flaky-tests" "$work/repo" "$event" "$@"
 }
 
 failed=0
@@ -59,6 +44,7 @@ new_case() {
   echo '{"labels": [], "issues": []}' >"$FAKE_GITHUB"
 }
 
+job_failed=10
 run_action() {
   local expected=$1 status=0
   shift
@@ -66,7 +52,7 @@ run_action() {
   action "$@" >"$work/out" 2>&1 || status=$?
   case $expected in
     passes) [ "$status" -eq 0 ] || complain "exit $status" ;;
-    fails) [ "$status" -ne 0 ] || complain 'it passed' ;;
+    fails) [ "$status" -eq "$job_failed" ] || complain "exit $status" ;;
   esac
 }
 
@@ -85,6 +71,7 @@ commit 'a guide'
 new_case 'a run where every test passes'
 FAILING=none run_action passes "run=$in_one_run"
 log_has 'No test failed.'
+[ -z "$(git status --porcelain)" ] || complain "it left files in the checkout: $(git status --porcelain)"
 
 new_case 'a failed test in a change to a file that no test reads by default'
 FAILING=sum run_action passes "run=$in_one_run"
@@ -121,8 +108,7 @@ log_has 'fetch-depth: 0'
 
 with_verdict_script() {
   echo "$1" >"$work/action/flaky-tests/vitest/verdict.mjs"
-  mkdir -p build/flaky-tests
-  echo '{"failures": []}' >build/flaky-tests/verdict.json
+  echo '{"failures": []}' >"$RUNNER_TEMP/flaky-tests-verdict.json"
 }
 
 new_case 'a verdict that breaks after an earlier one was written'
@@ -130,7 +116,7 @@ with_verdict_script 'process.exit(1);'
 run_action fails 'run=true'
 
 cat >"$work/probe.mjs" <<EOF
-const outOfReach = ["secret-token", "$GITHUB_ENV", "$GITHUB_PATH"];
+const outOfReach = ["ghs_secret", "$RUNNER_TEMP/GITHUB_ENV", "$RUNNER_TEMP/GITHUB_PATH"];
 const leaks = Object.keys(process.env).filter((name) => outOfReach.some((value) => process.env[name].includes(value)));
 console.log(process.argv[2] ?? "the verdict", "got", leaks.join() || "nothing of the judging step");
 EOF

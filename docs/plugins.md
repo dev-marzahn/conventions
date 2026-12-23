@@ -140,7 +140,7 @@ warnings as errors.
 | `minSdk` | 26 | 26 | | 26 |
 | `targetSdk` | | 37 | | 37 |
 | Kotlin warnings are errors | yes | yes | yes | yes |
-| Common code compiles [incrementally](#incremental-compilation-of-common-code) | yes | | | |
+| [Incremental compilation of common code](#incremental-compilation-of-common-code) | off | | | |
 | Release build | | minified, resources shrunk, `proguard-android-optimize.txt`, [signed from the environment](#signing-the-release-build) | | |
 
 `conventions.android-smoke` sets only [the smoke build](#the-smoke-build).
@@ -207,20 +207,39 @@ Android variant ends up with ([quality.md](quality.md#the-api-level-rule)).
 
 ## Incremental compilation of common code
 
-After an edit in `commonMain`, a KMP library recompiles only the files the edit affects for its JVM and Android targets,
-not the whole module. `conventions.kmp-library` turns this on through a Kotlin property that is experimental. To turn
-it off for every module, set the property in the root's `gradle.properties`, or in its `local.properties` for your
-machine only:
+`conventions.kmp-library` turns this off, so an edit in `commonMain` recompiles the whole module for its JVM and Android
+targets. On Kotlin 2.5.0, compiling only the files the edit affects can fail correct code in two ways:
+
+- **`EXPECT_ACTUAL_IR_MISMATCH`** on a declaration you didn't edit, with the message
+  `The 'actual' declaration '...' doesn't match the 'actual' declaration '...'`. This is
+  [KT-90955](https://youtrack.jetbrains.com/issue/KT-90955), fixed in Kotlin 2.5.20-Beta1.
+- **`Unhandled intrinsic in ExpressionCodegen`**, a compiler crash on a composable that calls an `expect fun`. It has no
+  known upstream issue.
+
+A false failure can stay after you undo the edit, until a full compile such as the one after `./gradlew clean`.
+
+Unless you turn it on, the plugin keeps it off on every Kotlin version, 2.5.20 included, where Kotlin's own default is
+on. It can become the plugin's default on a Kotlin release where an edit to a common file passes in both cases:
+KT-90955's, and a composable that calls an `expect fun`.
+
+Turning it on makes builds after a common edit faster. In one app's UI module on Kotlin 2.5.0, `compileKotlinJvm` after
+a one-line edit to a function body took 1.7 s with it and 63 s without, on a busy Mac. To turn it on for every module,
+set the property in the root's `gradle.properties`, or in its `local.properties` for your machine only:
 
 ```properties
-kotlin.jvm.enableIncrementalCompilationOfCommonSources=false
+kotlin.jvm.enableIncrementalCompilationOfCommonSources=true
 ```
 
-To turn it off for one module, set it in the module's `build.gradle.kts`:
+A value in `gradle.properties` wins over one in `local.properties`. To turn it on for one module, set it in the
+module's `build.gradle.kts`:
 
 ```kotlin
-extra["kotlin.jvm.enableIncrementalCompilationOfCommonSources"] = "false"
+extra["kotlin.jvm.enableIncrementalCompilationOfCommonSources"] = "true"
 ```
+
+Don't add the workaround KT-90955 names,
+`kotlin.internal.jvm.enableKmpClasspathMetadataForIncrementalCompilation=false`. With it, common code sees the
+declarations in `jvmMain`, so correct code can fail to compile and broken code can compile.
 
 ## Signing the release build
 

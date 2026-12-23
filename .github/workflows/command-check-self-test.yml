@@ -1,0 +1,113 @@
+name: Command check self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: command-check-self-test-${{ github.ref }}-${{ github.event.label.name }}
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.event.label.name == 'command-check-self-test'
+    permissions:
+      contents: read
+      issues: read
+    uses: ./.github/workflows/command-check.yml
+    with:
+      bun-version: 1.4.4
+      node-version: 24.11.0
+      system-packages: |
+        unar
+      install: cd .github/command-setup/fixture && bun install --frozen-lockfile
+      run: |
+        [ "$(bun --version)" = 1.4.4 ]
+        [ "$(node --version)" = v24.11.0 ]
+        command -v unar
+        [ "$(command -v java)" = /usr/bin/java ]
+        [[ $JAVA_HOME == /usr/lib/jvm/* ]]
+        .github/command-setup/tests/check-surroundings.sh
+        cd .github/command-setup/fixture
+        bunx vitest run --reporter=default --reporter="$FLAKY_TESTS_REPORTER"
+      packages: .github/command-setup/fixture
+      run-after: .github/command-setup/tests/check-surroundings.sh
+  reported:
+    name: The check reported the required name
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" |
+            jq -e 'any(.jobs[]; .name == "check / Run fastCheck" and .conclusion == "success")'
+  failed-test:
+    if: github.event.label.name == 'command-check-failure'
+    permissions:
+      contents: read
+      issues: read
+    uses: ./.github/workflows/command-check.yml
+    with:
+      bun-version: 1.4.4
+      node-version: 24.11.0
+      install: cd .github/command-setup/fixture && bun install --frozen-lockfile
+      run: |
+        cd .github/command-setup/fixture
+        PLANTED_FAILURE=true bunx vitest run --reporter=default --reporter="$FLAKY_TESTS_REPORTER"
+      packages: .github/command-setup/fixture
+      run-after: echo ran after the check
+  failed-command:
+    if: github.event.label.name == 'command-check-failure'
+    permissions:
+      contents: read
+      issues: read
+    uses: ./.github/workflows/command-check.yml
+    with:
+      bun-version: 1.4.4
+      node-version: 24.11.0
+      install: ''
+      run: exit 1
+      run-after: echo ran after the check
+  failed-command-after:
+    if: github.event.label.name == 'command-check-failure'
+    permissions:
+      contents: read
+      issues: read
+    uses: ./.github/workflows/command-check.yml
+    with:
+      bun-version: 1.4.4
+      node-version: 24.11.0
+      install: ''
+      run: echo checked
+      run-after: exit 1
+  expected:
+    name: Only the planted failures failed, each in its own step
+    needs: [failed-test, failed-command, failed-command-after]
+    if: ${{ !cancelled() && github.event.label.name == 'command-check-failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" >jobs.json
+          failed=0
+          ended_with() {
+            local caller=$1 check=$2 after=$3
+            jq -e --arg job "$caller / Run fastCheck" --arg check "$check" --arg after "$after" '
+              .jobs[] | select(.name == $job) | (.steps | map({(.name): .conclusion}) | add) as $steps |
+              .conclusion == "failure" and
+              $steps["Run the check command"] == $check and $steps["Run the commands after the check"] == $after
+            ' jobs.json || { echo "::error::$caller did not end with the check $check and the commands after it $after"; failed=1; }
+          }
+          ended_with failed-test failure success
+          ended_with failed-command failure success
+          ended_with failed-command-after success failure
+          exit "$failed"

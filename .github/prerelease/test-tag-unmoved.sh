@@ -18,13 +18,13 @@ export PATH="$work/bin:$PATH" GITHUB_REPOSITORY=o/r
 failed=0
 check() {
   local case=$1 remote=$2 status=$3 output=$4 actual=0
-  remote=$remote "$tag_unmoved" 100.1.0 abc1234 Lint >"$work/out" 2>&1 || actual=$?
+  remote=$remote "$tag_unmoved" 100.1.0 abc1234 'Release tag moved since Lint.' >"$work/out" 2>&1 || actual=$?
   [ "$actual" = "$status" ] || { echo "FAIL: $case: exit $actual, not $status" >&2; failed=1; }
   [ "$(<"$work/out")" = "$output" ] || { echo "FAIL: $case: said $(<"$work/out")" >&2; failed=1; }
 }
 
 check 'an unmoved tag' abc1234 0 ''
-check 'a moved tag' def5678 1 '::error::Release tag moved since Lint'
+check 'a moved tag' def5678 1 '::error::The tag 100.1.0 is on def5678, not on abc1234. Release tag moved since Lint.'
 check 'a failed lookup' fail 1 ''
 
 exit "$failed"

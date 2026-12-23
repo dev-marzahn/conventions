@@ -17,6 +17,9 @@ consumer pins it is in the [README](README.md).
 | Detekt rules | `rules/` | [docs/rules.md](docs/rules.md) |
 | Reusable GitHub workflows | `.github/workflows/` | [docs/workflows.md](docs/workflows.md) |
 | Action that sets flaky Vitest tests aside | `.github/flaky-tests/` | [docs/workflows.md](docs/workflows.md#in-a-vitest-repo) |
+| The setup that `command-check.yml` and `command-nightly.yml` share | `.github/command-setup/` | [docs/workflows.md](docs/workflows.md#a-check-without-gradle) |
+| The scripts that read the list of jobs and run each one, for `command-nightly.yml` | `.github/command-nightly/` | [docs/workflows.md](docs/workflows.md#the-list-of-jobs) |
+| Action that names a job's failed and skipped tests | `.github/release-gating/test-report/` | [docs/workflows.md](docs/workflows.md#failed-and-skipped-tests) |
 | Android signing action | `.github/android-signing/` | [docs/workflows.md](docs/workflows.md#signing) |
 | Renovate preset for consumers to extend | `default.json` | [docs/keeping-up.md](docs/keeping-up.md#the-renovate-preset) |
 | Dependabot for SHA-pinned GitHub Actions | `.github/dependabot.yml` | [Dependency updates](#dependency-updates) |
@@ -41,8 +44,9 @@ that file, only the detekt version and plugin reach the published catalog
 ## Dependency updates
 
 Dependabot checks weekly for updates to GitHub Actions in this repo's
-workflows and release-gating actions. It opens pull requests to update
-SHA pins. Pin each external action to the full 40-character commit SHA.
+workflows, in the sandbox's sample workflows and in the actions it lists under
+`.github/`. It opens pull requests to update SHA pins. Pin each external action
+to the full 40-character commit SHA.
 
 Renovate skips those pins. It opens pull requests for catalog and build
 dependencies, workflow tools and version tags on actions and reusable
@@ -81,7 +85,7 @@ the consumer at `mavenLocal()` with version `dev`.
 | Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published [inside the checkout](#artifacts-the-tests-use). Others there build no project: for example, `ChangedFilesTest` reads a small git repository, `TestImpactTest` compiles Kotlin samples and `ChangeReachTest` checks which tests a changed file selects. Run them all with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
 | The filter for selected tests and the time limit | Unit tests in `testing/src/test` run sample JUnit 5 and JUnit 4 classes with and without a selection file, and with and without a limit. Run them with `./gradlew :testing:test`. |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
-| Workflows and actions | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease workflows, real canaries in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
+| Workflows and actions | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease and promotion workflows, real canaries and releases in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
 | Dependency updates and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the [drift tests](docs/keeping-up.md#tests), the consumer preset tests (`keeping-up/preset.test.mjs`) and checks for this repo's Renovate rules, Dependabot coverage and action pins (`keeping-up/repo-renovate.test.mjs`). |
 
 Before a release, run it against every consumer's checkout without
