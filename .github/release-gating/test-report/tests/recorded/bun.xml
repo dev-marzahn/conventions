@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="4" assertions="1" failures="2" skipped="1" time="0.011274">
+  <testsuite name="bunt/total.test.js" file="bunt/total.test.js" tests="4" assertions="1" failures="2" skipped="1" time="0.006914" hostname="runner" timestamp="2026-12-23T20:14:24.007Z">
+    <testsuite name="total" file="bunt/total.test.js" line="2" tests="4" assertions="1" failures="2" skipped="1" time="0" hostname="runner" timestamp="2026-12-23T20:14:24.007Z">
+      <testsuite name="of an empty cart" file="bunt/total.test.js" line="3" tests="2" assertions="1" failures="1" skipped="1" time="0.002" hostname="runner" timestamp="2026-12-23T20:14:24.007Z">
+        <testcase name="is zero" classname="of an empty cart &gt; total" time="0.002763" file="bunt/total.test.js" line="4" assertions="1">
+          <failure type="AssertionError" message="expect(received).toBe(expected)&#10;&#10;Expected: &quot;0&quot;&#10;Received: &quot;secret-message&quot;&#10;">AssertionError: expect(received).toBe(expected)&#10;&#10;Expected: &quot;0&quot;&#10;Received: &quot;secret-message&quot;&#10;&#10;      at bunt/total.test.js:4:52&#10;</failure>
+        </testcase>
+        <testcase name="has no currency" classname="of an empty cart &gt; total" time="0" file="bunt/total.test.js" line="5" assertions="0">
+          <skipped />
+        </testcase>
+      </testsuite>
+      <testcase name="throws a type error" classname="total" time="0.000084" file="bunt/total.test.js" line="7" assertions="0">
+        <failure type="TypeError" message="null is not an object (evaluating &apos;null.price&apos;)">TypeError: null is not an object (evaluating &apos;null.price&apos;)&#10;      at bunt/total.test.js:7:37&#10;</failure>
+      </testcase>
+      <testcase name="adds up" classname="total" time="0.000005" file="bunt/total.test.js" line="8" assertions="0" />
+    </testsuite>
+  </testsuite>
+</testsuites>

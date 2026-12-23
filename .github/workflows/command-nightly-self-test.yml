@@ -1,0 +1,49 @@
+name: Command nightly self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: command-nightly-self-test-${{ github.ref }}-${{ github.event.label.name }}
+
+permissions: {}
+
+jobs:
+  nightly:
+    if: github.event.label.name == 'command-nightly-self-test'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/command-nightly.yml
+    with:
+      bun-version: 1.4.4
+      node-version: 24.11.0
+      system-packages: unar
+      install: cd .github/command-setup/fixture && bun install --frozen-lockfile
+      jobs: |
+        [
+          {
+            "name": "Surroundings",
+            "run": "command -v unar\n[ -x /usr/games/sl ]\n[ \"$(bun --version)\" = 1.4.4 ]\n[ \"$(node --version)\" = v24.11.0 ]\n[ \"$(command -v java)\" = /usr/bin/java ]\n[[ $JAVA_HOME == /usr/lib/jvm/* ]]\n[ \"$PLANTED\" = 'a \"b\" $c' ]\ngit describe --tags\nBASE_SHA=$(git rev-parse HEAD^) .github/command-setup/tests/check-surroundings.sh",
+            "system-packages": ["sl"],
+            "env": {"PLANTED": "a \"b\" $c"}
+          },
+          {
+            "name": "Tests with a skipped one",
+            "run": "cd .github/command-nightly/fixture\nbun test --reporter=junit --reporter-outfile=junit.xml",
+            "junit": [".github/command-nightly/fixture/junit.xml"]
+          }
+        ]
+  printed-list:
+    if: github.event.label.name == 'command-nightly-self-test'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/command-nightly.yml
+    with:
+      bun-version: 1.4.4
+      node-version: 24.11.0
+      install: ''
+      jobs-command: |
+        node --print 'JSON.stringify(["cart", "shop"].map((name) => ({ name: `Scenario ${name}`, run: `echo ran ${name}` })))'

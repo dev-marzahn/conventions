@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="dev.sample.TotalTest" tests="6" skipped="2" failures="3" errors="0" timestamp="2026-12-23T20:15:27.635Z" hostname="runner" time="0.03">
+  <properties/>
+  <testcase name="hasNoCurrency()" classname="dev.sample.TotalTest" time="0.0">
+    <skipped/>
+  </testcase>
+  <testcase name="addsUp()" classname="dev.sample.TotalTest" time="0.003"/>
+  <testcase name="an empty cart (new) is zero()" classname="dev.sample.TotalTest" time="0.01">
+    <failure message="org.opentest4j.AssertionFailedError: expected: &lt;0&gt; but was: &lt;secret-message&#10;&#9;second line&gt;" type="org.opentest4j.AssertionFailedError">org.opentest4j.AssertionFailedError: expected: &lt;0&gt; but was: &lt;secret-message
+	second line&gt;
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:182)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:1156)
+	at kotlin.test.junit5.JUnit5Asserter.assertEquals(JUnitSupport.kt:32)
+	at kotlin.test.AssertionsKt__AssertionsKt.assertEquals(Assertions.kt:83)
+	at kotlin.test.AssertionsKt.assertEquals(Unknown Source)
+	at kotlin.test.AssertionsKt__AssertionsKt.assertEquals$default(Assertions.kt:82)
+	at kotlin.test.AssertionsKt.assertEquals$default(Unknown Source)
+	at dev.sample.TotalTest.an empty cart (new) is zero(TotalTest.kt:13)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+</failure>
+  </testcase>
+  <testcase name="failsInAHelper()" classname="dev.sample.TotalTest" time="0.001">
+    <failure message="java.lang.IllegalStateException: secret-message" type="java.lang.IllegalStateException">java.lang.IllegalStateException: secret-message
+	at dev.sample.HelperKt.failWithSecret(Helper.kt:3)
+	at dev.sample.TotalTest.failsInAHelper(TotalTest.kt:17)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+</failure>
+  </testcase>
+  <testcase name="failsInALambda()" classname="dev.sample.TotalTest" time="0.006">
+    <failure message="java.lang.IllegalStateException: secret-message" type="java.lang.IllegalStateException">java.lang.IllegalStateException: secret-message
+	at dev.sample.TotalTest$failsInALambda$1$1.invokeSuspend(TotalTest.kt:21)
+	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+	at kotlin.sequences.SequenceBuilderIterator.hasNext(SequenceBuilder.kt:165)
+	at kotlin.sequences.SequencesKt___SequencesKt.first(_Sequences.kt:118)
+	at dev.sample.TotalTest.failsInALambda(TotalTest.kt:21)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+</failure>
+  </testcase>
+  <testcase name="needsANetwork()" classname="dev.sample.TotalTest" time="0.001">
+    <skipped message="org.opentest4j.TestAbortedException: Assumption failed: secret-reason" type="org.opentest4j.TestAbortedException">org.opentest4j.TestAbortedException: Assumption failed: secret-reason
+	at org.junit.jupiter.api.Assumptions.throwAssumptionFailed(Assumptions.java:321)
+	at org.junit.jupiter.api.Assumptions.assumeTrue(Assumptions.java:120)
+	at dev.sample.TotalTest.needsANetwork(TotalTest.kt:32)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+</skipped>
+  </testcase>
+  <system-out><![CDATA[secret-output
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

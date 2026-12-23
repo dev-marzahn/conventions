@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuites tests="4" failures="2" errors="0" skipped="1" time="1.204" timestamp="2026-12-23T20:15:27" hostname="localhost">
+  <testsuite name="dev.sample.CartDeviceTest" tests="4" failures="2" errors="0" skipped="1" time="1.204" timestamp="2026-12-23T20:15:27" hostname="localhost">
+    <properties>
+      <property name="device" value="test(AVD) - 8.0.0" />
+      <property name="flavor" value="" />
+      <property name="project" value=":app" />
+    </properties>
+    <testcase name="showsTheTotal" classname="dev.sample.CartDeviceTest" time="0.61">
+      <failure>org.junit.ComparisonFailure: expected:&lt;[0]&gt; but was:&lt;[secret-message]&gt;
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at dev.sample.CartDeviceTest.showsTheTotal(CartDeviceTest.kt:18)
+	at java.lang.reflect.Method.invoke(Native Method)
+</failure>
+    </testcase>
+    <testcase name="opensTheCart" classname="dev.sample.CartDeviceTest" time="0.2">
+      <failure>Secret-message: the process crashed.</failure>
+    </testcase>
+    <testcase name="keepsTheCurrency" classname="dev.sample.CartDeviceTest" time="0.0">
+      <skipped />
+    </testcase>
+    <testcase name="emptiesTheCart" classname="dev.sample.CartDeviceTest" time="0.39" />
+  </testsuite>
+</testsuites>
