@@ -1,0 +1,20 @@
+{
+  "name": "fixture-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "bun run --filter @fixture/library build"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "bun",
+      "version": "1.4.4",
+      "onFail": "download"
+    }
+  },
+  "catalog": {
+    "semver": "^7.7.0"
+  }
+}

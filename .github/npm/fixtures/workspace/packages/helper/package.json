@@ -1,0 +1,7 @@
+{
+  "name": "@fixture/helper",
+  "version": "1.2.3",
+  "devDependencies": {
+    "@fixture/library": "workspace:^1.0.0"
+  }
+}
