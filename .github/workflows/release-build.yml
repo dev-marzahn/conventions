@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       gradle-task:
-        description: The Gradle task that builds the signed release APK
+        description: The Gradle task that builds the signed release APK and leaves it in a module's build/outputs/apk/, in a release/ directory; a task that builds only a bundle, or moves the APK elsewhere, fails
         type: string
         default: assembleRelease
       detekt-task:
@@ -56,7 +56,7 @@ jobs:
           keytool -genkeypair -keystore "$ANDROID_KEYSTORE_FILE" -storepass "$ANDROID_KEYSTORE_PASSWORD" \
             -alias "$ANDROID_KEY_ALIAS" -keypass "$ANDROID_KEY_PASSWORD" \
             -keyalg RSA -keysize 2048 -validity 1 -dname "$THROWAWAY_CERTIFICATE_NAME"
-          ./gradlew "$GRADLE_TASK"
+          ./gradlew "$GRADLE_TASK" --continue
       - name: Check that the throwaway key signed every release APK
         run: |
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
