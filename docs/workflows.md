@@ -1731,7 +1731,7 @@ the job that publishes the channel or the release attaches them.
 | `appimage-icon` | empty | The AppImage's icon, relative to the repository root. Required with `linux-app-task`. |
 | `max-installer-mb` | empty | The most megabytes (1,000,000 bytes each) an installer may have, a whole number. A bigger one fails the build. Empty sets no limit. |
 | `java-version` | `25` | The JDK the build runs on |
-| `java-distribution` | `temurin` | The JDK's distribution, as [`actions/setup-java`](https://github.com/actions/setup-java#supported-distributions) names it |
+| `java-distribution` | `zulu` | The JDK's distribution, as [`actions/setup-java`](https://github.com/actions/setup-java#supported-distributions) names it. Compose's release tasks need a JDK with a `jmods` folder, which Temurin 25 lacks. |
 | `working-directory` | `.` | The directory holding the Gradle build, relative to the repository root |
 
 An empty task skips its format, so an app that ships only for macOS passes `macos-app-task` alone and gets its two dmgs.
@@ -1851,9 +1851,9 @@ GitHub can be short of arm64 Mac runners, and then cancels the build job.
 
 ### Installers in a release
 
-When you [release a nightly](#promoting-a-nightly), build the installers again from its commit. The version and the feature flags
-are compiled into the app, so the nightly's own files would show the nightly's version. The tests don't run a second
-time.
+When you [release a nightly](#promoting-a-nightly), build the installers again from its commit. The version and the
+feature flags are compiled into the app, so the nightly's own files would show the nightly's version. The tests don't
+run a second time.
 
 Add the job `installers` between the job that calls `promote-nightly.yml`, here `check`, and the one that calls
 `publish-promotion.yml`, here `release`. Pass the same tasks and AppImage files as in your nightly:

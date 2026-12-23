@@ -21,10 +21,10 @@ jobs:
       version: 1.2.3+45.abcdef0
       channel: canary
       commit: ${{ github.event.pull_request.head.sha }}
-      macos-app-task: createDistributable
-      msi-task: packageMsi
-      deb-task: packageDeb
-      linux-app-task: createDistributable
+      macos-app-task: createReleaseDistributable
+      msi-task: packageReleaseMsi
+      deb-task: packageReleaseDeb
+      linux-app-task: createReleaseDistributable
       appimage-desktop-entry: .github/desktop-installers/sample/packaging/sample.desktop
       appimage-icon: .github/desktop-installers/sample/packaging/sample.png
       max-installer-mb: '200'

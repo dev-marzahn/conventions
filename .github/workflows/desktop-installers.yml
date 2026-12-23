@@ -52,9 +52,9 @@ on:
         type: string
         default: '25'
       java-distribution:
-        description: The JDK's distribution, as actions/setup-java names it
+        description: The JDK's distribution, as actions/setup-java names it; Compose's release tasks need a JDK with a jmods folder
         type: string
-        default: temurin
+        default: zulu
       working-directory:
         description: The directory holding the Gradle build, relative to the repository root
         type: string
