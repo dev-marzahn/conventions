@@ -212,6 +212,14 @@ state=$("$scripts/recover.sh" o/r nightly)
   fail 'retired draft was restored over the drafted channel release'
 
 draft_channel_release
+: >"$work/tag"
+state=$("$scripts/recover.sh" o/r nightly) || fail 'channel draft without a channel tag stopped recovery'
+[ "$state" = : ] || fail "channel draft without a channel tag was reported as '$state'"
+if grep -Fq -- --method "$work/calls"; then
+  fail "channel draft without a channel tag led to a change: $(<"$work/calls")"
+fi
+
+draft_channel_release
 FAKE_GH_FAIL=restore "$scripts/recover.sh" o/r nightly >/dev/null 2>"$work/err" && fail 'refused republish did not stop'
 assert_err republish 'recover: PATCH repos/o/r/releases/1 (restore) failed' 'simulated restore failure' "$work/err"
 
