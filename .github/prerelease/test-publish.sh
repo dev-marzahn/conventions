@@ -151,6 +151,76 @@ assert_err restore-403 'recover: PATCH repos/o/r/releases/1 (restore) failed' 'R
 [[ $(<"$work/live") == 1 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$old" && ! -s $work/draft1_tag && ! -s $work/draft2_tag ]] ||
   fail 'recovery from actual retired draft after interrupted publish failed'
 
+stage=nightly-stage-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+draft_channel_release() {
+  reset_channel
+  : >"$work/live"
+  : >"$work/live_tag"
+  echo nightly >"$work/draft1_tag"
+  echo "$old" >"$work/draft1_sha"
+  : >"$work/calls"
+}
+expect_untouched() {
+  local label=$1 message=$2
+  shift 2
+  if "$scripts/recover.sh" o/r nightly "$@" >/dev/null 2>"$work/err"; then fail "$label did not stop"; fi
+  grep -Fqx "$message" "$work/err" || fail "$label stopped with another message: $(<"$work/err")"
+  if grep -Fq -- --method "$work/calls"; then fail "$label changed a release or tag: $(<"$work/calls")"; fi
+}
+
+for leftover in none unfinished; do
+  draft_channel_release
+  if [ "$leftover" = unfinished ]; then
+    echo "$stage" >"$work/draft2_tag"
+    echo "$old" >"$work/draft2_sha"
+  fi
+  state=$("$scripts/recover.sh" o/r nightly)
+  [[ $state == "1:$old" && $(<"$work/live") == 1 && $(<"$work/live_tag") == nightly && ! -s $work/draft1_tag && ! -s $work/draft2_tag ]] ||
+    fail "drafted channel release beside leftover '$leftover' was not republished"
+  grep -Fqx 'api --method PATCH repos/o/r/releases/1 -f tag_name=nightly -F draft=false -f make_latest=false' "$work/calls" ||
+    fail "drafted channel release beside leftover '$leftover' was republished with other settings"
+  if [ "$(<"$work/tag")" != "$old" ] || grep -Fq 'DELETE repos/o/r/git/refs' "$work/calls"; then
+    fail "recovery beside leftover '$leftover' touched the channel tag"
+  fi
+done
+
+draft_channel_release
+FAKE_GH_FAIL=none run "$work/linux/app.zip"
+[[ $(<"$work/live") == 2 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$commit" && ! -s $work/draft1_tag ]] ||
+  fail 'publication after a drafted channel release did not replace it'
+
+draft_channel_release
+echo "$commit" >"$work/tag"
+expect_untouched 'channel draft at another commit' 'Channel tag without a single matching channel draft'
+echo "$stage-old-$commit" >"$work/draft2_tag"
+echo main >"$work/draft2_sha"
+expect_untouched 'channel draft at another commit beside a retired draft' 'Channel tag without a single matching channel draft'
+for second_sha in "$old" "$commit"; do
+  draft_channel_release
+  echo nightly >"$work/draft2_tag"
+  echo "$second_sha" >"$work/draft2_sha"
+  expect_untouched "second channel draft at $second_sha" 'Channel tag without a single matching channel draft'
+done
+draft_channel_release
+expect_untouched "another run's channel draft" 'Unexpected channel release or tag; leaving drafts intact' "8:$commit" "9:$commit"
+
+draft_channel_release
+echo "$stage-old-$commit" >"$work/draft2_tag"
+echo main >"$work/draft2_sha"
+state=$("$scripts/recover.sh" o/r nightly)
+[[ $state == "1:$old" && $(<"$work/live") == 1 && $(<"$work/tag") == "$old" && ! -s $work/draft2_tag ]] ||
+  fail 'retired draft was restored over the drafted channel release'
+
+draft_channel_release
+FAKE_GH_FAIL=restore "$scripts/recover.sh" o/r nightly >/dev/null 2>"$work/err" && fail 'refused republish did not stop'
+assert_err republish 'recover: PATCH repos/o/r/releases/1 (restore) failed' 'simulated restore failure' "$work/err"
+
+reset_channel
+FAKE_GH_FAIL=drafted run "$work/linux/app.zip" 2>"$work/err" || fail 'release drafted during promotion was not recovered'
+assert_err drafted 'publish: PATCH repos/o/r/releases/2 (promote) failed' 'simulated drafted failure' "$work/err"
+[[ $(<"$work/live") == 2 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$commit" && ! -s $work/draft1_tag ]] ||
+  fail 'release drafted during promotion did not replace the previous one'
+
 grep -Fq "app.zip#app.zip ($commit)" "$work/calls"
 if [ -s "$work/unexpected" ]; then cat "$work/unexpected" >&2; exit 1; fi
 exit "$failed"
