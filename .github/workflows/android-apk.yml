@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       version:
-        description: The version the app is built with, X.Y.Z or a prerelease version as prerelease-version.yml gives it; a leading v is dropped
+        description: The version the app is built with, X.Y.Z or, on canary and nightly, a prerelease version as prerelease-version.yml gives it; a leading v is dropped
         type: string
         required: true
       channel:
@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       build-secret-names:
-        description: The environment variables the Gradle task reads BUILD_SECRET_1 and BUILD_SECRET_2 from, in that order, one per line
+        description: The environment variables the Gradle task reads BUILD_SECRET_1 and BUILD_SECRET_2 from, in that order, one per line; each starts with a capital letter and is not one the build already uses
         type: string
         default: ''
       java-version:
@@ -147,12 +147,12 @@ jobs:
         env:
           CHANNEL: ${{ inputs.channel }}
           ENVIRONMENT: ${{ needs.plan.outputs.environment }}
-          HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-          HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
-          HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
-          HAS_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
-          HAS_BUILD_SECRET_1: ${{ secrets.BUILD_SECRET_1 != '' }}
-          HAS_BUILD_SECRET_2: ${{ secrets.BUILD_SECRET_2 != '' }}
+          HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != 0 || contains(secrets.ANDROID_KEYSTORE_BASE64, '0') }}
+          HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != 0 || contains(secrets.ANDROID_KEYSTORE_PASSWORD, '0') }}
+          HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != 0 || contains(secrets.ANDROID_KEY_ALIAS, '0') }}
+          HAS_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != 0 || contains(secrets.ANDROID_KEY_PASSWORD, '0') }}
+          HAS_BUILD_SECRET_1: ${{ secrets.BUILD_SECRET_1 != 0 || contains(secrets.BUILD_SECRET_1, '0') }}
+          HAS_BUILD_SECRET_2: ${{ secrets.BUILD_SECRET_2 != 0 || contains(secrets.BUILD_SECRET_2, '0') }}
         run: '"$SCRIPTS/check-secrets.sh"'
       - if: steps.secrets.outputs.can-sign == 'true'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880

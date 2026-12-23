@@ -132,6 +132,7 @@ jobs:
       - run: .github/android-apk/sample/check.sh files sample-1.2.3-arm64-v8a.apk=1030303 sample-1.2.3-x86_64.apk=1030304
   unsigned:
     if: github.event.label.name == 'android-apk-self-test'
+    needs: key
     permissions:
       contents: read
     uses: ./.github/workflows/android-apk.yml
@@ -140,6 +141,11 @@ jobs:
       version: 1.2.3+45.abcdef0
       channel: nightly
       environment: android-apk-self-test
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
+      ANDROID_KEYSTORE_PASSWORD: made-up-key-password
+      ANDROID_KEY_ALIAS: '     '
+      ANDROID_KEY_PASSWORD: made-up-key-password
   broken:
     if: github.event.label.name == 'android-apk-self-test'
     needs: key
@@ -175,7 +181,7 @@ jobs:
       - run: |
           [ "$PLAIN" = success ] || { echo "::error::The check of the APK without splits ended in $PLAIN"; exit 1; }
           [ "$SPLIT" = success ] || { echo "::error::The check of the APKs with splits ended in $SPLIT"; exit 1; }
-          [ "$UNSIGNED" = 'success, built false' ] || { echo "::error::The nightly without a key ended in $UNSIGNED"; exit 1; }
+          [ "$UNSIGNED" = 'success, built false' ] || { echo "::error::The nightly with a blank key alias ended in $UNSIGNED"; exit 1; }
           job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
             --jq '.jobs[] | select(.name == "broken / Build the APK" and .conclusion == "failure") | .id')
           [ -n "$job" ] || { echo '::error::The broken caller did not fail in its build job'; exit 1; }

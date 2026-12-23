@@ -52,6 +52,8 @@ for version in '' 1.2 1.2.3-rc.1 1.2.3+5 1.2.3+5.xyz '1.2.3 ' vv1.2.3; do
   plan VERSION="$version"
   check "the version '$version' is refused" refuses "not '$version'"
 done
+plan VERSION=1.2.3+5.abcdef0 CHANNEL=release
+check 'a prerelease version on a release is refused' refuses "not '1.2.3+5.abcdef0'"
 for channel in '' beta Canary; do
   plan CHANNEL="$channel"
   check "the channel '$channel' is refused" refuses "not '$channel'"
@@ -64,6 +66,12 @@ plan BUILD_SECRET_NAMES='A B C'
 check 'a third build secret is refused' refuses 'not 3'
 plan BUILD_SECRET_NAMES='TRUD-API-KEY'
 check 'a build secret name no variable can have is refused' refuses "not 'TRUD-API-KEY'"
+for name in name value first_secret; do
+  plan BUILD_SECRET_NAMES="$name"
+  check "the build secret name '$name' is refused, since scripts name their own variables so" refuses "not '$name'"
+done
+plan BUILD_SECRET_NAMES='TRUD_API_KEY TRUD_API_KEY'
+check 'two build secrets with one name are refused' refuses 'TRUD_API_KEY twice'
 
 for event in schedule workflow_dispatch; do
   plan GITHUB_EVENT_NAME="$event"
@@ -135,32 +143,44 @@ build BUILD_SECRET_1=''
 check 'Gradle sees no variable for a missing build secret' says \
   $'ran :app:assembleRelease with no key and three\nfour, slots unset unset'
 
-secret_reads=$(python3 -I - "$here/../workflows/android-apk.yml" <<'PY'
-import json, re, sys, yaml
+build BUILD_SECRET_2=$' \n'
+check 'Gradle sees no variable for a blank build secret' says \
+  'ran :app:assembleRelease with one two and no key, slots unset unset'
 
-with open(sys.argv[1]) as file:
-    workflow = yaml.safe_load(file)
-places = {"outside the build steps": {key: value for key, value in workflow.items() if key not in (True, "jobs")}}
-for job_name, job in workflow["jobs"].items():
-    places[f"the job {job_name}"] = {key: value for key, value in job.items() if key != "steps"}
-    for step in job["steps"]:
-        places[step.get("name") or step.get("uses") or step["id"]] = step
-for place, content in places.items():
-    for secret in sorted(set(re.findall(r"secrets\.([A-Z]\w+)(?! != '')\b", json.dumps(content)))):
-        print(f"{place}: {secret}")
-PY
-)
-expected_reads='Prepare the signing key: ANDROID_KEYSTORE_BASE64
-Prepare the signing key: ANDROID_KEYSTORE_PASSWORD
-Prepare the signing key: ANDROID_KEY_ALIAS
-Prepare the signing key: ANDROID_KEY_PASSWORD
-Run the Gradle task: ANDROID_KEYSTORE_PASSWORD
-Run the Gradle task: ANDROID_KEY_ALIAS
-Run the Gradle task: ANDROID_KEY_PASSWORD
-Run the Gradle task: BUILD_SECRET_1
-Run the Gradle task: BUILD_SECRET_2'
-said=$secret_reads
-status=0
-check 'only the signing and Gradle steps read a secret' [ "$secret_reads" = "$expected_reads" ]
+workflow=$here/../workflows/android-apk.yml
+build_variables=$(python3 -I -c '
+import sys, yaml
+
+job = yaml.safe_load(open(sys.argv[1]))["jobs"]["build"]
+gradle_step = next(step for step in job["steps"] if step.get("name") == "Run the Gradle task")
+print(*job["env"], *gradle_step["env"])
+' "$workflow")
+for name in $build_variables ANDROID_KEYSTORE_FILE PATH APP_HOME; do
+  plan BUILD_SECRET_NAMES="OTHER_KEY $name"
+  check "a build secret can't take the name $name, which the build already uses" refuses "not '$name'"
+done
+
+run python3 -I "$here/secret-reads.py" "$workflow"
+check 'only the signing and Gradle steps read a secret' says 'build, Prepare the signing key: secrets.ANDROID_KEYSTORE_BASE64
+build, Prepare the signing key: secrets.ANDROID_KEYSTORE_PASSWORD
+build, Prepare the signing key: secrets.ANDROID_KEY_ALIAS
+build, Prepare the signing key: secrets.ANDROID_KEY_PASSWORD
+build, Run the Gradle task: secrets.ANDROID_KEYSTORE_PASSWORD
+build, Run the Gradle task: secrets.ANDROID_KEY_ALIAS
+build, Run the Gradle task: secrets.ANDROID_KEY_PASSWORD
+build, Run the Gradle task: secrets.BUILD_SECRET_1
+build, Run the Gradle task: secrets.BUILD_SECRET_2'
+
+finds_in_first_checkout() {
+  [ "$status" -eq 0 ] && [[ $said == "build, actions/checkout@"*": $1"$'\n'* ]]
+}
+first_checkout_ref="ref: \${{ inputs.commit || github.sha }}"
+workflow_text=$(<"$workflow")
+for expression in secrets.BUILD_SECRET_1 "secrets['BUILD_SECRET_1']" 'toJSON(secrets)'; do
+  leaky_ref="ref: \${{ $expression }}"
+  printf '%s\n' "${workflow_text/"$first_checkout_ref"/$leaky_ref}" >"$work/leaky.yml"
+  run python3 -I "$here/secret-reads.py" "$work/leaky.yml"
+  check "$expression in the first of two checkouts is found" finds_in_first_checkout "$expression"
+done
 
 exit "$failed"
