@@ -114,10 +114,9 @@ class ChangeReachTest {
 
     private fun test(name: String, modules: Set<String>, vararg sourceFiles: String) = TestReach(
         testClass = name,
-        distanceBySourceFile = sourceFiles.associateWith { 1 },
+        sourceFiles = sourceFiles.toSet(),
         modules = modules,
         usesKonsist = false,
-        holdsFastTests = true,
     )
 
     private fun testsSelectedBy(vararg changedPaths: String): Set<String> {

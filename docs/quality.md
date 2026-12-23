@@ -488,15 +488,16 @@ Your change is each file that differs from the merge base with the [base branch]
 committed, staged, unstaged or untracked. If nothing changed since the last run, the tests, detekt and the selection of
 tests are up to date.
 
-The check aims to finish within a minute. That is an aim, not a limit: only the tests have a
-[budget](#the-test-budget), and compiling takes as long as it takes.
+The check aims to finish within a minute. That is an aim, not a limit: compiling takes as long as it takes, and every
+fast test your change can reach runs. The output says how long the tests of the latest runs took, as
+[a p90](#the-p90-of-the-test-time).
 
 ### What a pass guarantees
 
 - Every module [compiles](#what-it-compiles), its tests and device tests included.
 - Every test class you added or changed passes, as far as it is in the fast tier.
 - So does every other fast test [your change can reach](#which-tests-it-runs), in the module you changed and in those
-  that depend on it, except the ones the output names as [left out by the budget](#the-test-budget).
+  that depend on it.
 - The typed detekt tasks [that `check` runs](#which-tasks-run-where) report nothing that fails the build in the Kotlin
   files you changed, apart from [what a run on those files alone can miss](#detekt-on-the-changed-files). They don't
   cover device tests, the sources of a build type other than `debug`, such as `src/release`, or a `com.android.test`
@@ -506,7 +507,7 @@ CI runs most of the rest. With the [shared workflows](workflows.md#what-each-cha
 
 | Left out | Runs in |
 | --- | --- |
-| The tests the budget left out, other fast tests your change breaks in a way [the check can't see](#what-it-cant-see), and, in modules with [test tiers](#test-tiers), typed detekt on the whole module and the [copy-paste check](#copy-paste-check) | The pull request's [check](workflows.md#check), which runs `fastCheck` |
+| Fast tests your change breaks in a way [the check can't see](#what-it-cant-see), and, in modules with [test tiers](#test-tiers), typed detekt on the whole module and the [copy-paste check](#copy-paste-check) | The pull request's [check](workflows.md#check), which runs `fastCheck` |
 | The release variant of an Android app, and [`detektNonDebug`](#which-tasks-run-where) | The pull request's [release build](workflows.md#release-build) |
 | [The walk](workflows.md#the-smoke-job) on the shrunk app | The canary and the nightly |
 | [Heavy tests](#marking-a-test-heavy), device tests and `lint` in every module | The nightly, or the release if no nightly passed on its commit |
@@ -517,11 +518,12 @@ and tests with a tag of your own. Run `check` or your own task for them, as the 
 [What it can't see](#what-it-cant-see) says. `check` is also what runs whole-module detekt and the copy-paste check in a
 module without test tiers.
 
-To see what the pull request's check would report before you push, run `fastCheck`:
+To see what the pull request's check would report before you push, run `fastCheck`. If the app's pull requests run no
+`fastCheck` on CI, run it yourself before you merge:
 
 | | `affectedCheck` | `fastCheck` |
 | --- | --- | --- |
-| Tests | The fast tests your change can reach, within the budget | Every fast test |
+| Tests | The fast tests your change can reach | Every fast test |
 | Typed detekt | On the Kotlin files you changed | On whole modules |
 | Copy-paste check | no | yes |
 | Compiles device tests | yes | no |
@@ -553,7 +555,7 @@ when it reaches a class in it, so a module's own tests always reach it.
 
 | You change | Tests that run |
 | --- | --- |
-| A build file: `*.gradle.kts`, `*.gradle`, `*.versions.toml`, `gradle.properties`, `gradlew`, `gradlew.bat`, or anything in the root's `gradle/` or `buildSrc/` or in an included build such as `build-logic` | Every fast test, whatever the budget. The output names the build files and says that this may take over a minute |
+| A build file: `*.gradle.kts`, `*.gradle`, `*.versions.toml`, `gradle.properties`, `gradlew`, `gradlew.bat`, or anything in the root's `gradle/` or `buildSrc/` or in an included build such as `build-logic` | Every fast test. The output names the build files and says that this may take over a minute |
 | A Kotlin or Java file that only device tests compile: in `src/androidDeviceTest` of a KMP library or `src/androidTest` of an Android module | None through its module. A Kotlin file still runs the tests that use Konsist |
 | A module's [copy-paste baseline](#copy-paste-check), `config/cpd/baseline.txt` | None |
 | A resource or another file in a module that is neither Kotlin nor Java | Every test that reaches the module |
@@ -578,82 +580,48 @@ It runs more than your change needs in these cases:
 - **Constants with the same name**: `affectedTest` finds the users of a `const` by its name in the source, so it can
   take a file that names another one for a user.
 
-### The test budget
+### The p90 of the test time
 
-`affectedCheck` spends at most about 20 seconds on tests, so that compiling and detekt fit into the same minute. Out of
-the tests your change can reach, it picks in this order:
-
-1. The test classes you added or changed. They always run, and their time counts.
-2. The others, nearest first, across all modules: a test that uses a changed file directly comes before one that gets
-   there through other classes. Tests that no chain of classes links to the change, such as those a changed resource
-   selects, come last.
-
-It stops once the picked classes add up to the budget. The class that crosses the line still runs, so one slow class
-can take the run past it. The times come from [a file the app commits](#recorded-test-durations), not from your
-machine, so the same change picks the same tests in every checkout.
-
-Once the tests have run, the output names the test classes left out, by module:
+`affectedCheck` keeps how long its tests took on your machine and prints the p90 of the latest runs, up to 50: nine in
+ten of them took that long or less. Detekt and other tasks can print after it.
 
 ```text
-Test classes the test budget left to the pull request's checks (1):
-  :app: ScreenTest
+Test time: p90 12.0s over the last 12 runs, within the limit of 20s.
 ```
 
-If there are none, it says `The test budget left no test to the pull request's checks.` Detekt and
-other tasks can print after it. Each module also lists its own in `build/affected-check/tests-left-out.txt`. To run one
-yourself, name it on the module's `fastTest`:
+A run's time goes from the start of its first test to the end of its last one, over all modules. Whatever Gradle does
+in between counts too, such as compiling a module after another module's tests have started. Compiling before the first
+test doesn't count.
+
+**Which runs count:** each `affectedCheck` in which at least one test ran, whether the tests passed or failed and
+however busy the machine was. A run whose tests are all up to date or come from the build cache adds nothing, and
+neither does a module's `affectedTest` on its own. With fewer than 10 runs there is no p90:
+
+```text
+Test time: no p90 yet. It needs 10 runs and has 1.
+```
+
+**When it warns:** if the p90 is over 20 seconds, the output names up to five test classes, the slowest of the run at
+the p90. The build still passes:
+
+```text
+Test time: p90 25.0s over the last 32 runs, over the limit of 20s. The slowest test classes of the run at the p90:
+  :data: StoreTest 13.3s
+```
+
+**What to do then:** make the named tests faster, or [mark them heavy](#marking-a-test-heavy) if they can wait for the
+nightly. If the named tests are all fast, the time went into the number of tests or into what Gradle did between them,
+such as compiling. The slow runs still count until newer ones replace them.
+
+The times are in `affected-check/test-runs/` in the git directory, which all worktrees of a clone share and git never
+commits. A Gradle build in a subfolder of the repo has its own count, in that path under `test-runs/`, such as
+`test-runs/apps/android/`. To start the count over for every Gradle build in the repo, delete the whole folder:
 
 ```sh
-./gradlew :app:fastTest --tests '*ScreenTest'
+rm -r "$(git rev-parse --git-common-dir)/affected-check/test-runs"
 ```
 
-The budget doesn't count compiling or starting the test processes. Nor does it count test classes written for an engine
-other than JUnit or ArchUnit: they run whenever your change reaches them.
-
-To change the budget, set it in the root `build.gradle.kts`:
-
-```kotlin
-affectedCheck {
-    testBudget = kotlin.time.Duration.parse("30s")
-}
-```
-
-To switch it off, so that every test your change can reach runs:
-
-```kotlin
-affectedCheck {
-    testBudget = kotlin.time.Duration.INFINITE
-}
-```
-
-**Switch it off in an app whose pull requests run no `fastCheck` on CI.** Nothing else there runs the tests left out
-before the change is merged. Run `fastCheck` yourself before you merge in such an app: whole-module detekt and the
-copy-paste check have no other place to run either.
-
-### Recorded test durations
-
-`test-durations.txt` in the root project holds how long each fast test class takes, in milliseconds. The budget reads
-it. Write it with this task and commit it:
-
-```sh
-./gradlew recordTestDurations
-```
-
-The task runs `fastTest` in every module that has it and reads the times from its results. Where `fastTest`
-is up to date or comes from the build cache, no test runs and the times are those of the earlier run.
-
-A class without a record counts as 300 milliseconds, and without the file every class does. So a test you add needs no
-new recording. Record again when the times no longer fit: after you add, rename or move many test classes, or make some
-much slower or faster. Do it while the machine is otherwise idle, since a busy one makes tests look slower. To replace
-times from a busy machine, measure every class again. This also repeats every other task the tests need, such as
-compiling:
-
-```sh
-./gradlew recordTestDurations --rerun-tasks
-```
-
-The task replaces the whole file. If a merge leaves a conflict in it, run the task again: `affectedCheck` fails on a
-line it can't read.
+If `affectedCheck` can't write a run's time there, it prints a warning and goes on.
 
 ### Detekt on the changed files
 
@@ -680,8 +648,8 @@ It can miss findings that the pull request's check reports:
 
 ### What it can't see
 
-`affectedCheck` can pass without running or naming a test that your change breaks. It doesn't follow these changes to
-the fast tests they reach, so run `fastCheck` after one:
+`affectedCheck` can pass without running a test that your change breaks. It doesn't follow these changes to the fast
+tests they reach, so run `fastCheck` after one:
 
 - **Reflection.** If code finds a class only at run time, by reflection or through `ServiceLoader`, a change to that
   class doesn't run the code's tests. A class name written out in full in one string does count as a use.
@@ -748,10 +716,8 @@ Neither `affectedCheck` nor `fastCheck` runs **tests outside the fast tier**. Ru
 4. If the app leaves out tests by a tag of its own, name the tag in [`ownTags`](#tests-with-a-tag-of-your-own) in each
    module that has such tests. Otherwise `affectedTest` runs them too, unless step 3 already leaves them out there.
 5. If the app registers test tasks of its own that you want in every check, [add them](#adding-a-check-of-your-own).
-6. If the app's pull requests run no `fastCheck` on CI, [switch the budget off](#the-test-budget) and skip step 7.
-7. Run `./gradlew recordTestDurations` and commit [`test-durations.txt`](#recorded-test-durations).
-8. Run `./gradlew affectedCheck`. This first run takes longer than later ones: you changed a build file, so it runs
-   every fast test.
+6. Run `./gradlew affectedCheck`. You changed a build file, so it selects every fast test until that change is on the
+   base branch.
 
 ### Adding a check of your own
 
@@ -764,7 +730,7 @@ tasks.named("affectedCheck") {
 }
 ```
 
-The task runs all its tests, not only those your change can reach, and the [budget](#the-test-budget) doesn't count
+The task runs all its tests, not only those your change can reach. [The p90](#the-p90-of-the-test-time) doesn't count
 them.
 
 ## Android Lint

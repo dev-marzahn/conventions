@@ -1,72 +1,80 @@
 package dev.marzahn.conventions.gradle.selection
 
-import java.io.File
+import dev.marzahn.conventions.gradle.ModuleTestClass
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
-import kotlin.time.Duration
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
-import org.junit.Rule
-import org.junit.rules.TemporaryFolder
 
 class TestRunTest {
-    @get:Rule
-    val dir = TemporaryFolder()
-
-    private fun run(testClass: String, start: Int, seconds: Int) = TestRun(testClass, start.seconds, seconds.seconds)
-
-    private fun junitXml(suite: String): File =
-        dir.newFile().apply { writeText("""<?xml version="1.0" encoding="UTF-8"?>""" + "\n" + suite.trimIndent()) }
+    private fun runsTaking(vararg seconds: Int): List<TestRun> = seconds.map { taken ->
+        val span = TimeSpan(startMillis = 0, endMillis = taken * 1_000L)
+        TestRun(
+            span,
+            listOf(
+                TestClassTime(ModuleTestClass(":data", "sample.StoreTest"), span.duration / 2),
+                TestClassTime(ModuleTestClass(":app", "sample.ScreenTest"), span.duration / 4),
+            ),
+        )
+    }
 
     @Test
-    fun `the wall time comes from the start and the seconds in the test results, a nested class's with its outer's`() {
-        val results = listOf(
-            """
-            <testsuite name="data.StoreTest" tests="2" timestamp="2026-12-23T05:00:00.000Z" time="1.5">
-              <testcase name="loads()" classname="data.StoreTest" time="0.5"/>
-              <testcase name="saves()" classname="data.StoreTest" time="1.0"/>
-            </testsuite>
-            """,
-            """
-            <testsuite name="Empty" tests="1" timestamp="2026-12-23T05:00:01.500Z" time="0.25">
-              <testcase name="loads()" classname="data.StoreTest${'$'}Empty" time="0.25"/>
-            </testsuite>
-            """,
-            """
-            <testsuite name="data.RowTest" tests="1" timestamp="2026-12-23T05:00:01.750Z" time="0.25">
-              <testcase name="reads()" classname="data.RowTest" time="0.25"/>
-            </testsuite>
-            """,
-            """<testsuite name="data.NoTest" tests="0" timestamp="2026-12-23T04:00:00.000Z" time="9.0"/>""",
+    fun `a run takes from the first test's start to the last one's end over all modules, gaps included`() {
+        val run = TestRun.of(
+            mapOf(
+                ModuleTestClass(":data", "StoreTest") to TimeSpan(startMillis = 5_000, endMillis = 7_000),
+                ModuleTestClass(":app", "ScreenTest") to TimeSpan(startMillis = 6_000, endMillis = 6_500),
+                ModuleTestClass(":app", "PagerTest") to TimeSpan(startMillis = 9_000, endMillis = 12_000),
+            ),
         )
 
+        assertEquals(7.seconds, run?.span?.duration)
         assertEquals(
-            mapOf("data.StoreTest" to 1.75.seconds, "data.RowTest" to 0.25.seconds),
-            results.map(::junitXml).mapNotNull(TestRun::read).wallTimeByTestClass(),
+            listOf("PagerTest" to 3.seconds, "StoreTest" to 2.seconds, "ScreenTest" to 0.5.seconds),
+            run?.slowestClasses?.map { it.testClass.name to it.time },
         )
     }
 
     @Test
-    fun `classes that run in parallel share the wall time by how long each takes`() {
-        val inParallel = listOf(run("Long", start = 100, seconds = 6), run("Short", start = 100, seconds = 2))
-
-        assertEquals(mapOf("Long" to 4.5.seconds, "Short" to 1.5.seconds), inParallel.wallTimeByTestClass())
+    fun `a build in which no test ran is no run`() {
+        assertNull(TestRun.of(emptyMap()))
     }
 
     @Test
-    fun `the nested classes of a test class count as one with it`() {
-        val oneAfterTheOther = listOf(
-            run("Outer", start = 100, seconds = 1),
-            run("Outer", start = 101, seconds = 2),
-            run("Other", start = 103, seconds = 1),
+    fun `below ten runs there is no p90`() {
+        assertEquals(
+            "Test time: no p90 yet. It needs 10 runs and has 9.",
+            describeP90Of(runsTaking(1, 2, 3, 4, 5, 6, 7, 8, 90)),
         )
-
-        assertEquals(mapOf("Outer" to 3.seconds, "Other" to 1.seconds), oneAfterTheOther.wallTimeByTestClass())
     }
 
     @Test
-    fun `classes too quick to measure take no time`() {
-        val tooQuick = listOf(run("Quick", start = 100, seconds = 0))
+    fun `one slow run in ten doesn't reach the p90, and twenty seconds are still within the limit`() {
+        assertEquals(
+            "Test time: p90 20.0s over the last 10 runs, within the limit of 20s.",
+            describeP90Of(runsTaking(90, 20, 3, 4, 5, 6, 7, 8, 1, 2)),
+        )
+    }
 
-        assertEquals(mapOf("Quick" to Duration.ZERO), tooQuick.wallTimeByTestClass())
+    @Test
+    fun `the verdict fits the time shown`() {
+        fun p90OfRunsTaking(millis: Long) =
+            describeP90Of(List(10) { TestRun(TimeSpan(startMillis = 0, endMillis = millis), emptyList()) })
+
+        assertContains(p90OfRunsTaking(millis = 20_049), "p90 20.0s over the last 10 runs, within the limit of 20s.")
+        assertContains(p90OfRunsTaking(millis = 20_050), "p90 20.1s over the last 10 runs, over the limit of 20s.")
+    }
+
+    @Test
+    fun `a p90 over the limit names the slowest test classes of that run`() {
+        assertEquals(
+            """
+            Test time: p90 24.0s over the last 11 runs, over the limit of 20s. The slowest test classes of the run at the p90:
+              :data: sample.StoreTest 12.0s
+              :app: sample.ScreenTest 6.0s
+            """.trimIndent(),
+            describeP90Of(runsTaking(90, 24, 3, 4, 5, 6, 7, 8, 1, 2, 2)),
+        )
     }
 }
