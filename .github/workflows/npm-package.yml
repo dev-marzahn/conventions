@@ -1,0 +1,100 @@
+name: npm package
+
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: The directory of the package to pack, relative to the repository root
+        type: string
+        required: true
+      version:
+        description: The version the package gets, X.Y.Z or a prerelease version as prerelease-version.yml gives it
+        type: string
+        required: true
+      commit:
+        description: The full SHA of the commit to build; the run's own commit when empty
+        type: string
+        default: ''
+      build-command:
+        description: The command that builds the package, run at the repository root once the version is set
+        type: string
+        default: bun run build
+      bun-version:
+        description: The Bun version; the one the root package.json names in devEngines or packageManager when empty
+        type: string
+        default: ''
+      node-version:
+        description: The Node.js version
+        type: string
+        default: '24'
+    outputs:
+      version:
+        description: The npm version of the packed file, X.Y.Z or X.Y.Z-nightly.N
+        value: ${{ jobs.pack.outputs.version }}
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pack:
+    name: Pack the npm package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      PACKAGE: ${{ inputs.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .npm-package
+          sparse-checkout: .github/npm
+          persist-credentials: false
+      - name: Move the scripts out of the way of the package's repository
+        run: |
+          mv .npm-package "$RUNNER_TEMP/npm-package-workflow"
+          echo "SCRIPTS=$RUNNER_TEMP/npm-package-workflow/.github/npm" >>"$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the package
+        run: '"$SCRIPTS/check-package.sh" "$PACKAGE" "$GITHUB_REPOSITORY"'
+      - name: Work out the npm version
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          version=$("$SCRIPTS/npm-version.sh" "$VERSION")
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - name: Read the repository's Bun version
+        id: bun
+        if: inputs.bun-version == ''
+        run: |
+          version=$("$SCRIPTS/bun-version.sh")
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: ${{ inputs.bun-version || steps.bun.outputs.version }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Build and pack
+        env:
+          NPM_VERSION: ${{ steps.version.outputs.version }}
+          BUILD_COMMAND: ${{ inputs.build-command }}
+        run: '"$SCRIPTS/pack.sh" "$PACKAGE" "$NPM_VERSION" "$BUILD_COMMAND" "$RUNNER_TEMP/npm-package"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package/*.tgz
+          if-no-files-found: error
+          overwrite: true

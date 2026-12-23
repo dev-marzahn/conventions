@@ -57,3 +57,4 @@ jobs:
       - run: .github/android-signing/test.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/android-apk/test.sh
       - run: .github/android-apk/test-collect.sh
+      - run: .github/npm/test.sh

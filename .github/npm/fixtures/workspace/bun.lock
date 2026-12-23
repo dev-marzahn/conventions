@@ -1,0 +1,37 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "fixture-monorepo",
+    },
+    "packages/helper": {
+      "name": "@fixture/helper",
+      "version": "1.2.3",
+      "devDependencies": {
+        "@fixture/library": "workspace:^1.0.0",
+      },
+    },
+    "packages/library": {
+      "name": "@fixture/library",
+      "version": "1.0.0",
+      "bin": {
+        "library": "./dist/cli.js",
+      },
+      "dependencies": {
+        "@fixture/helper": "workspace:^",
+        "semver": "catalog:",
+      },
+    },
+  },
+  "catalog": {
+    "semver": "^7.7.0",
+  },
+  "packages": {
+    "@fixture/helper": ["@fixture/helper@workspace:packages/helper"],
+
+    "@fixture/library": ["@fixture/library@workspace:packages/library"],
+
+    "semver": ["semver@7.8.6", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="],
+  }
+}

@@ -21,6 +21,7 @@ consumer pins it is in the [README](README.md).
 | The scripts that read the list of jobs and run each one, for `command-nightly.yml` | `.github/command-nightly/` | [docs/workflows.md](docs/workflows.md#the-list-of-jobs) |
 | Action that names a job's failed and skipped tests | `.github/release-gating/test-report/` | [docs/workflows.md](docs/workflows.md#failed-and-skipped-tests) |
 | The scripts that check the inputs, build the APK and name its files, for `android-apk.yml` | `.github/android-apk/` | [docs/workflows.md](docs/workflows.md#signed-apk) |
+| The scripts that pack and publish an npm package, for `npm-package.yml` and `npm-publish.yml` | `.github/npm/` | [docs/workflows.md](docs/workflows.md#releasing-an-npm-package) |
 | Android signing action | `.github/android-signing/` | [docs/workflows.md](docs/workflows.md#signing) |
 | Renovate preset for consumers to extend | `default.json` | [docs/keeping-up.md](docs/keeping-up.md#the-renovate-preset) |
 | Dependabot for SHA-pinned GitHub Actions | `.github/dependabot.yml` | [Dependency updates](#dependency-updates) |

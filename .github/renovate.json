@@ -23,6 +23,11 @@
       "matchDepTypes": ["action"],
       "matchJsonata": ["$exists(currentDigest) or $exists(currentDigestShort)"],
       "enabled": false
+    },
+    {
+      "description": "Keep the versions the npm packaging tests expect",
+      "matchFileNames": [".github/npm/fixtures/**"],
+      "enabled": false
     }
   ]
 }
