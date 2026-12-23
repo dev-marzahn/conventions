@@ -25,7 +25,7 @@ internal fun Project.checkApiLevels(
         val apiLevelConfig = tasks.register<WriteTextFile>("write${variantTask.capitalized()}ApiLevelConfig") {
             description = "Writes the minSdk and API database the conventions.NewApi rule reads for $variantTask."
             text.set(bootClasspath.map { newApiConfig(minSdk, apiDatabaseOf(it)) })
-            file.set(layout.buildDirectory.file("conventions/detekt/$variantTask-api-level.yml"))
+            file.set(conventionsDetektDirectory.map { it.file("$variantTask-api-level.yml") })
         }
         tasks.withType<Detekt>().named { it == variantTask }.configureEach {
             config.from(apiLevelConfig)

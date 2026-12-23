@@ -94,7 +94,7 @@ private fun Project.registerKmpSharedSourceRootsConfig(
     return tasks.register<WriteTextFile>("writeKmpSharedSourceRootsConfig") {
         description = "Writes the shared KMP source roots for UnusedImport filtering on typed detekt tasks."
         text.set(sharedRootsYaml)
-        file.set(layout.buildDirectory.file("conventions/detekt/kmp-shared-source-roots.yml"))
+        file.set(conventionsDetektDirectory.map { it.file("kmp-shared-source-roots.yml") })
     }
 }
 

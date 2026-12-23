@@ -45,7 +45,7 @@ class ChangedDetektTest {
         rulesByAnalysis.forEach { (analysis, rules) ->
             val (module, report) = analysis
             val ofChangedFiles = findings(module, report).filterNot { it.file.endsWith("Unchanged.kt") }
-            assertEquals(ofChangedFiles, findings(module, "${report}Changed"), "$module $report")
+            assertEquals(ofChangedFiles, findingsInChangedFiles(module, report), "$module $report")
             assertEquals(rules, ofChangedFiles.map { it.rule.substringAfterLast('.') }.toSet(), "$module $report")
         }
     }
@@ -85,7 +85,7 @@ class ChangedDetektTest {
         findingsByAnalysis.forEach { (analysis, expected) ->
             val (module, report) = analysis
             val ofCheck = findings(module, report)
-            assertEquals(ofCheck, findings(module, "${report}Changed"), "$module $report")
+            assertEquals(ofCheck, findingsInChangedFiles(module, report), "$module $report")
             assertEquals(
                 expected,
                 ofCheck.map { it.file.substringAfterLast('/') to it.rule.substringAfterLast('.') },
@@ -185,6 +185,39 @@ class ChangedDetektTest {
     }
 
     @Test
+    fun `a reverted change takes its reports but never their folder, even if the app moves detekt's reports`() {
+        val sample = SampleBuild(
+            dir.root,
+            "conventions.affected-check",
+            """
+            allprojects {
+                tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+                    reports.html.outputLocation = project.layout.buildDirectory.file("own/report.html")
+                }
+            }
+            """,
+        )
+        includeModel(sample)
+        includeKmpLibrary(sample)
+        writeUnchangedFile(sample, "library/src/commonMain")
+        val repository = SampleRepository(dir.root)
+        repository.commitAsRemoteDefaultBranch()
+        writeChangedFile(sample, "library/src/commonMain")
+        sample.runAndFail("detektChanged", "--continue")
+        val analyses = setOf("detektMainJvmChanged", "detektMainAndroidChanged")
+        val reports = File(dir.root, "library/build").walk()
+            .filter { it.isFile && (it.nameWithoutExtension in analyses || it.name == "report.html") }
+            .toList()
+        assertEquals(analyses, reports.filter { it.extension == "html" }.map { it.nameWithoutExtension }.toSet())
+
+        repository.delete("library/src/commonMain/kotlin/commonmain/Edited.kt")
+        sample.run("detektChanged")
+
+        assertEquals(emptyList(), reports.filter(File::exists))
+        assertEquals(emptyList(), reports.map(File::getParentFile).distinct().filterNot(File::exists))
+    }
+
+    @Test
     fun `check and fastCheck analyse whole modules, and affectedCheck analyses only the changed files`() {
         val sample = SampleBuild(dir.root, "conventions.affected-check", "")
         includeKmpLibrary(sample)
@@ -222,8 +255,13 @@ class ChangedDetektTest {
             .map { it.groupValues[1] }
             .toSet()
 
-    private fun findings(module: String, report: String): List<ReportedFinding> {
-        val xml = File(dir.root, "$module/build/reports/detekt/$report.xml")
+    private fun findings(module: String, report: String): List<ReportedFinding> =
+        findingsIn(File(dir.root, "$module/build/reports/detekt/$report.xml"))
+
+    private fun findingsInChangedFiles(module: String, report: String): List<ReportedFinding> =
+        findingsIn(File(dir.root, "$module/build/conventions/detekt/detekt${report.capitalized()}Changed.xml"))
+
+    private fun findingsIn(xml: File): List<ReportedFinding> {
         val checkstyle = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml).documentElement
         return checkstyle.elements("file").flatMap { file ->
             file.elements("error").map { error ->

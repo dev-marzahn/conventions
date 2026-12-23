@@ -4,6 +4,7 @@ import dev.detekt.gradle.Detekt
 import java.io.File
 import org.gradle.api.NamedDomainObjectCollection
 import org.gradle.api.Project
+import org.gradle.api.file.Directory
 import org.gradle.api.file.FileTreeElement
 import org.gradle.api.provider.Provider
 import org.gradle.api.specs.Spec
@@ -23,11 +24,14 @@ internal const val CHANGED_ONLY_SUFFIX = "Changed"
 
 private const val DETEKT_CHANGED_TASK = "detektChanged"
 
-internal fun Project.registerChangedDetekt(wholeModuleTasks: NamedDomainObjectCollection<Detekt>) {
+internal fun Project.registerChangedDetekt(
+    wholeModuleTasks: NamedDomainObjectCollection<Detekt>,
+    sharedConfig: TaskProvider<WriteTextFile>,
+) {
     tasks.addRule("Pattern: detekt<Compilation>$CHANGED_ONLY_SUFFIX: Runs detekt<Compilation> on the changed files.") {
         val wholeModuleTask = removeSuffix(CHANGED_ONLY_SUFFIX)
         if (wholeModuleTask != this && wholeModuleTask in wholeModuleTasks.names) {
-            registerChangedOnly(wholeModuleTask).get()
+            registerChangedOnly(wholeModuleTask, sharedConfig).get()
         }
     }
     val detektChanged = tasks.register(DETEKT_CHANGED_TASK) {
@@ -38,7 +42,10 @@ internal fun Project.registerChangedDetekt(wholeModuleTasks: NamedDomainObjectCo
     rootProject.tasks.named(AFFECTED_CHECK) { dependsOn(detektChanged) }
 }
 
-private fun Project.registerChangedOnly(wholeModuleTask: String): TaskProvider<Detekt> {
+private fun Project.registerChangedOnly(
+    wholeModuleTask: String,
+    sharedConfig: TaskProvider<WriteTextFile>,
+): TaskProvider<Detekt> {
     val changedFilesTask = rootProject.tasks.named<WriteTextFile>(CHANGED_FILES_TASK)
     val rootDirectory = rootDir
     val changedFiles = changedFilesTask.flatMap { it.file }.map { list ->
@@ -53,8 +60,22 @@ private fun Project.registerChangedOnly(wholeModuleTask: String): TaskProvider<D
         parallel.set(false)
         unchangedClassesConfigTask?.let { config.from(it) }
         dependsOn(changedFilesTask)
+        writeReportsTo(conventionsDetektDirectory,neverEmptyAfter = sharedConfig)
         include("**/*.kt", "**/*.kts")
         exclude(UnchangedFile(changedFiles))
+    }
+}
+
+private fun Detekt.writeReportsTo(directory: Provider<Directory>, neverEmptyAfter: TaskProvider<WriteTextFile>) {
+    dependsOn(neverEmptyAfter)
+    val reportsByExtension = mapOf(
+        "xml" to reports.checkstyle,
+        "html" to reports.html,
+        "md" to reports.markdown,
+        "sarif" to reports.sarif,
+    )
+    reportsByExtension.forEach { (extension, report) ->
+        report.outputLocation.set(directory.map { it.file("$name.$extension") })
     }
 }
 
@@ -80,7 +101,7 @@ private fun Project.registerUnchangedClassesConfig(
         description = "Writes where the detekt rules find the classes of the files $wholeModuleTask " +
             "analyses and $wholeModuleTask$CHANGED_ONLY_SUFFIX doesn't."
         text.set(classes.map { unchangedClassesConfig(it.asFile) })
-        file.set(layout.buildDirectory.file("conventions/detekt/$wholeModuleTask-unchanged-classes.yml"))
+        file.set(conventionsDetektDirectory.map { it.file("$wholeModuleTask-unchanged-classes.yml") })
     }
 }
 

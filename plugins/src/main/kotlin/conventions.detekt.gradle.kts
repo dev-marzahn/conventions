@@ -27,9 +27,11 @@ plugins {
     id("dev.detekt")
 }
 
+private val sharedDetektConfig = registerSharedDetektConfig()
+
 detekt {
     buildUponDefaultConfig.convention(true)
-    config.setFrom(registerSharedDetektConfig(), config.from.toList())
+    config.setFrom(sharedDetektConfig, config.from.toList())
 }
 
 dependencies {
@@ -52,7 +54,7 @@ tasks.named { it == LifecycleBasePlugin.CHECK_TASK_NAME || it == FAST_CHECK_TASK
 }
 
 rootProject.pluginManager.withPlugin(AFFECTED_CHECK_PLUGIN) {
-    registerChangedDetekt(checkedDetektTasks)
+    registerChangedDetekt(checkedDetektTasks, sharedDetektConfig)
 }
 
 tasks.register(NON_DEBUG_DETEKT_TASK) {
