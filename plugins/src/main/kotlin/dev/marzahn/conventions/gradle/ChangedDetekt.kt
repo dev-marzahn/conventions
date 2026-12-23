@@ -8,9 +8,16 @@ import org.gradle.api.file.FileTreeElement
 import org.gradle.api.provider.Provider
 import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.TaskProvider
+import org.gradle.kotlin.dsl.findByType
 import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.register
 import org.gradle.language.base.plugins.LifecycleBasePlugin
+import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinBaseExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 internal const val CHANGED_ONLY_SUFFIX = "Changed"
 
@@ -37,14 +44,54 @@ private fun Project.registerChangedOnly(wholeModuleTask: String): TaskProvider<D
     val changedFiles = changedFilesTask.flatMap { it.file }.map { list ->
         ChangedFiles.read(list.asFile).map { rootDirectory.resolve(it.path).normalize() }.toSet()
     }
+    val unchangedClassesConfigTask = compilationAnalysedBy(wholeModuleTask)?.let { compilation ->
+        registerUnchangedClassesConfig(wholeModuleTask, compilation)
+    }
     return tasks.register<Detekt>("$wholeModuleTask$CHANGED_ONLY_SUFFIX") {
         description = "Runs $wholeModuleTask on the files that differ from the base branch."
         analyseLike(tasks.named<Detekt>(wholeModuleTask).get())
+        unchangedClassesConfigTask?.let { config.from(it) }
         dependsOn(changedFilesTask)
         include("**/*.kt", "**/*.kts")
         exclude(UnchangedFile(changedFiles))
     }
 }
+
+private fun Project.compilationAnalysedBy(detektTask: String): KotlinCompilation<*>? =
+    compilationsWithDetektTask().singleOrNull { (task, _) -> task == detektTask }?.second
+
+private fun Project.compilationsWithDetektTask(): List<Pair<String, KotlinCompilation<*>>> =
+    when (val kotlin = extensions.findByType<KotlinBaseExtension>()) {
+        is KotlinMultiplatformExtension -> kotlin.targets.flatMap { target ->
+            target.compilations.map { detektTaskName(kmpCompilationSuffix(it.name, target.name)) to it }
+        }
+        is KotlinJvmExtension -> kotlin.target.compilations.map { detektTaskName(it.name) to it }
+        is KotlinAndroidExtension -> kotlin.target.compilations.map { detektTaskName(it.name) to it }
+        else -> emptyList()
+    }
+
+private fun Project.registerUnchangedClassesConfig(
+    wholeModuleTask: String,
+    compilation: KotlinCompilation<*>,
+): TaskProvider<WriteTextFile> {
+    val classes = tasks.named<KotlinJvmCompile>(compilation.compileKotlinTaskName).flatMap { it.destinationDirectory }
+    return tasks.register<WriteTextFile>("write${wholeModuleTask.capitalized()}UnchangedClassesConfig") {
+        description = "Writes where the detekt rules find the classes of the files $wholeModuleTask " +
+            "analyses and $wholeModuleTask$CHANGED_ONLY_SUFFIX doesn't."
+        text.set(classes.map { unchangedClassesConfig(it.asFile) })
+        file.set(layout.buildDirectory.file("conventions/detekt/$wholeModuleTask-unchanged-classes.yml"))
+    }
+}
+
+private fun unchangedClassesConfig(classes: File): String =
+    """
+    |conventions:
+    |  NewApi:
+    |    unchangedClasses: [${classes.path.yamlQuoted()}]
+    |  RestatedDesignValue:
+    |    unchangedClasses: [${classes.path.yamlQuoted()}]
+    |
+    """.trimMargin()
 
 private class UnchangedFile(private val changedFiles: Provider<Set<File>>) : Spec<FileTreeElement> {
     @Transient

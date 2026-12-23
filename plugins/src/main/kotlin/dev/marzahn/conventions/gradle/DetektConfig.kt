@@ -35,6 +35,8 @@ internal fun Detekt.skipSourcesUnder(buildDirectory: Provider<Directory>) {
 
 internal fun String.capitalized(): String = replaceFirstChar(Char::uppercase)
 
+internal fun String.yamlQuoted(): String = "'${replace("'", "''")}'"
+
 internal fun kmpCompilationSuffix(compilationName: String, targetName: String): String =
     "$compilationName${targetName.capitalized()}"
 
@@ -82,7 +84,7 @@ private fun Project.registerKmpSharedSourceRootsConfig(
             .map { normalizedBase.relativize(it.toPath().toAbsolutePath().normalize()).invariantSeparatorsPathString }
             .distinct()
             .sorted()
-        val items = roots.joinToString(", ") { "'${it.replace("'", "''")}'" }
+        val items = roots.joinToString(", ") { it.yamlQuoted() }
         """
         |conventions:
         |  kmpSharedSourceRoots: [$items]

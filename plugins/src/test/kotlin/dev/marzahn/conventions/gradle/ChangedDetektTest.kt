@@ -50,6 +50,50 @@ class ChangedDetektTest {
     }
 
     @Test
+    fun `a guard or a test's constant in an unchanged file brings no finding that check doesn't have`() {
+        val sample = SampleBuild(dir.root, "conventions.affected-check", ONE_DETEKT_THREAD)
+        includeModel(sample)
+        includeJvmModule(sample, """dependencies { testImplementation(kotlin("test")) }""")
+        includeKmpLibrary(sample, """sourceSets.commonTest.dependencies { implementation(kotlin("test")) }""")
+        includeAndroidApp(sample, """dependencies { testImplementation(kotlin("test")) }""")
+        val androidSources = listOf("library/src/androidMain", "app/src/main")
+        val sourcesByTests = mapOf(
+            "jvm/src/test" to "jvm/src/main",
+            "library/src/commonTest" to "library/src/commonMain",
+            "app/src/test" to "app/src/main",
+        )
+        androidSources.forEach { sources -> writeVersionGuard(sample, sources) }
+        sourcesByTests.forEach { (tests, sources) -> writeConstants(sample, tests, sources) }
+        SampleRepository(dir.root).commitAsRemoteDefaultBranch()
+        androidSources.forEach { sources ->
+            writeNewApiCall(sample, sources)
+            writeGuardedNewApiCall(sample, sources)
+        }
+        sourcesByTests.keys.forEach { tests -> writeAssertions(sample, tests) }
+
+        sample.runAndFail("check", "--continue")
+        sample.runAndFail("affectedCheck", "--continue")
+
+        val findingsByAnalysis = mapOf(
+            "library" to "mainAndroid" to listOf("Recents.kt" to "NewApi"),
+            "app" to "debug" to listOf("Recents.kt" to "NewApi"),
+            "jvm" to "test" to listOf("LayoutTest.kt" to "RestatedDesignValue"),
+            "library" to "testJvm" to listOf("LayoutTest.kt" to "RestatedDesignValue"),
+            "app" to "debugUnitTest" to listOf("LayoutTest.kt" to "RestatedDesignValue"),
+        )
+        findingsByAnalysis.forEach { (analysis, expected) ->
+            val (module, report) = analysis
+            val ofCheck = findings(module, report)
+            assertEquals(ofCheck, findings(module, "${report}Changed"), "$module $report")
+            assertEquals(
+                expected,
+                ofCheck.map { it.file.substringAfterLast('/') to it.rule.substringAfterLast('.') },
+                "$module $report",
+            )
+        }
+    }
+
+    @Test
     fun `the module's own baseline and config apply`() {
         val sample = SampleBuild(
             dir.root,
@@ -164,7 +208,7 @@ class ChangedDetektTest {
         )
     }
 
-    private fun includeJvmModule(sample: SampleBuild) {
+    private fun includeJvmModule(sample: SampleBuild, testDependencies: String = "") {
         sample.include("jvm")
         sample.write(
             "jvm/build.gradle.kts",
@@ -174,16 +218,21 @@ class ChangedDetektTest {
             kotlin { explicitApi() }
 
             dependencies { implementation(project(":model")) }
+
+            $testDependencies
             """,
         )
     }
 
-    private fun includeKmpLibrary(sample: SampleBuild) {
+    private fun includeKmpLibrary(sample: SampleBuild, testDependencies: String = "") {
         sample.include("library")
         writeKmpBuildScript(
             sample,
             "library",
-            """sourceSets.commonMain.dependencies { implementation(project(":model")) }""",
+            """
+                sourceSets.commonMain.dependencies { implementation(project(":model")) }
+                $testDependencies
+            """,
         )
     }
 
@@ -202,7 +251,7 @@ class ChangedDetektTest {
         )
     }
 
-    private fun includeAndroidApp(sample: SampleBuild) {
+    private fun includeAndroidApp(sample: SampleBuild, testDependencies: String = "") {
         sample.include("app")
         sample.write(
             "app/build.gradle.kts",
@@ -212,6 +261,8 @@ class ChangedDetektTest {
             android { namespace = "sample.app" }
 
             dependencies { implementation(project(":model")) }
+
+            $testDependencies
             """,
         )
         sample.write("app/src/main/AndroidManifest.xml", "<manifest />")
@@ -265,5 +316,68 @@ class ChangedDetektTest {
         )
     }
 
+    private fun writeVersionGuard(sample: SampleBuild, sources: String) {
+        val packageName = packageOf(sources)
+        sample.write(
+            "$sources/kotlin/$packageName/Guard.kt",
+            """
+            package $packageName
+
+            import android.os.Build
+
+            internal val hidesFromRecents: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            """,
+        )
+    }
+
+    private fun writeGuardedNewApiCall(sample: SampleBuild, sources: String) {
+        val packageName = packageOf(sources)
+        sample.write(
+            "$sources/kotlin/$packageName/GuardedRecents.kt",
+            """
+            package $packageName
+
+            import android.app.Activity
+
+            internal fun hideFromRecentsIfPossible(activity: Activity) {
+                if (hidesFromRecents) activity.setRecentsScreenshotEnabled(false)
+            }
+            """,
+        )
+    }
+
+    private fun writeConstants(sample: SampleBuild, tests: String, sources: String) {
+        sample.write("$sources/kotlin/layout/Gutter.kt", "package layout\n\ninternal const val GUTTER_PX = 8")
+        sample.write("$tests/kotlin/layout/Expected.kt", "package layout\n\ninternal const val EXPECTED_PX = 8")
+    }
+
+    private fun writeAssertions(sample: SampleBuild, tests: String) {
+        sample.write(
+            "$tests/kotlin/layout/LayoutTest.kt",
+            """
+            package layout
+
+            import kotlin.test.assertEquals
+
+            internal fun assertLayout(width: Int) {
+                assertEquals(EXPECTED_PX, width)
+                assertEquals(GUTTER_PX, width)
+            }
+            """,
+        )
+    }
+
     private fun packageOf(sources: String): String = sources.substringAfterLast('/').lowercase()
+
+    private companion object {
+        const val ONE_DETEKT_THREAD = """
+            subprojects {
+                pluginManager.withPlugin("dev.detekt") {
+                    extensions.configure<dev.detekt.gradle.extensions.DetektExtension> {
+                        parallel = false
+                    }
+                }
+            }
+        """
+    }
 }
