@@ -9,7 +9,9 @@ import org.gradle.api.DomainObjectSet
 import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
 import org.gradle.api.plugins.JavaBasePlugin
+import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 import org.gradle.kotlin.dsl.named
@@ -26,6 +28,7 @@ private const val HEAVY_SELECTION = "tagged \"$HEAVY_TAG\" or in the JUnit 4 cat
 
 interface TestTiersExtension {
     val ownTags: DomainObjectSet<String>
+    val fastTestLimitSeconds: Property<Int>
 }
 
 internal class UnitTests(
@@ -43,11 +46,10 @@ private enum class Tier(val selectTags: JUnitPlatformOptions.() -> Unit) {
 internal fun Project.registerTestTiers(unitTests: UnitTests) {
     addJUnitPlatform(unitTests)
     tasks.withType<Test>().named { it == unitTests.testTask }.configureEach { runOnly(Tier.FAST) }
-    val fastTest = registerTierTest(
+    val fastTest = registerFastTest(
         unitTests.testTask,
         name = "fastTest",
         description = "Runs the unit tests not $HEAVY_SELECTION.",
-        tier = Tier.FAST,
     )
     registerHeavyTest(unitTests.testTask, name = HEAVY_TEST_TASK)
     tasks.register(FAST_CHECK_TASK) {
@@ -57,11 +59,10 @@ internal fun Project.registerTestTiers(unitTests: UnitTests) {
         dependsOn(unitTests.compileTasks.map { names -> names.map { tasks.named(it) } })
     }
     rootProject.pluginManager.withPlugin(AFFECTED_CHECK_PLUGIN) {
-        val affectedTest = registerTierTest(
+        val affectedTest = registerFastTest(
             unitTests.testTask,
             name = "affectedTest",
             description = "Runs the unit tests of fastTest that a change since the base branch can reach.",
-            tier = Tier.FAST,
         )
         runOnlyAffectedTests(affectedTest)
         recordDurationsOf(fastTest)
@@ -90,6 +91,12 @@ private fun Project.addJUnitPlatform(unitTests: UnitTests) {
     dependencies.add(unitTests.implementationConfiguration, "$CONVENTIONS_GROUP:testing:$CONVENTIONS_VERSION")
     dependencies.add(unitTests.runtimeOnlyConfiguration, "org.junit.platform:junit-platform-launcher")
     dependencies.add(unitTests.runtimeOnlyConfiguration, "org.junit.vintage:junit-vintage-engine")
+}
+
+private fun Project.registerFastTest(plainTestTask: String, name: String, description: String): TaskProvider<Test> {
+    val limitSeconds = the<TestTiersExtension>().fastTestLimitSeconds
+    return registerTierTest(plainTestTask, name, description, Tier.FAST)
+        .apply { configure { failTestsOver(limitSeconds) } }
 }
 
 private fun Project.registerHeavyTest(plainTestTask: String, name: String) =

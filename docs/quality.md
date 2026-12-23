@@ -263,6 +263,70 @@ you exclude them, and neither `check` nor `heavyTest` runs it unless you add it 
 
 To keep tests out of every tier, give them [a tag of your own](#tests-with-a-tag-of-your-own).
 
+### The time limit on fast tests
+
+On your machine, a JUnit 5 test that takes over 10 seconds fails `fastTest` and [`affectedTest`](#which-tests-it-runs),
+and with them `fastCheck` and `affectedCheck`. The time includes the test's `@BeforeEach` and `@AfterEach` methods. A
+test over the limit still runs to its end, then fails with its time and what to do about it:
+
+```text
+sample.ImportTest > importsEveryEntry(): Took 12.3 s, over the limit of 10.0 s for this fast test. Make it faster, raise its own limit with @TimeLimit(seconds = ...) from dev.marzahn.conventions.testing on the test or its class, or move it to the heavy tier with @Tag("heavy").
+```
+
+The limit doesn't apply:
+
+- **On CI**, where runners are slower: the environment variable `CI` is `true` there, as GitHub Actions sets it.
+- **In any other test task**: the plain task, `heavyTest`, the `...Heavy` tasks and the ones you register yourself.
+- **To JUnit 4 tests**, in any task.
+
+It counts elapsed time, so a test close to the limit can fail while your machine is busy.
+
+If you can't make the test faster, choose by when it should run:
+
+- **On every pull request**: keep it in the fast tier and raise its limit.
+- **Only in the nightly and before a release**: [mark it heavy](#marking-a-test-heavy). Do this when the test isn't
+  worth the wait in every `fastCheck`.
+
+To raise the limit, put `@TimeLimit` on the test, or on its class for all tests in it. If both have one, the test's
+own counts:
+
+```kotlin
+import dev.marzahn.conventions.testing.TimeLimit
+import kotlin.test.Test
+
+@TimeLimit(seconds = 20)
+class ImportTest {
+    @Test
+    fun importsEveryEntry() = Unit
+
+    @TimeLimit(seconds = 40)
+    @Test
+    fun importsTheLargestArchive() = Unit
+}
+```
+
+The limit also applies to a KMP library's tests in `src/commonTest`, but neither `@TimeLimit` nor `@Tag("heavy")`
+compiles there. For such a test, set the module's limit, or move the test to `src/jvmTest` and annotate it there. It
+then runs on the JVM only.
+
+To change the limit for a module, set it in the module's `build.gradle.kts`. A `@TimeLimit` still wins:
+
+```kotlin
+testTiers { fastTestLimitSeconds = 20 }
+```
+
+To change it for the whole app, set it in the root `build.gradle.kts`. A module that sets its own keeps it:
+
+```kotlin
+subprojects {
+    pluginManager.withPlugin("conventions.test-tiers") {
+        extensions.configure<dev.marzahn.conventions.gradle.TestTiersExtension> {
+            fastTestLimitSeconds = 20
+        }
+    }
+}
+```
+
 ### Android host tests
 
 Turn them on in the KMP library's `build.gradle.kts`. The plugin adds no dependencies to them, so declare what they

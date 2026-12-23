@@ -1,6 +1,7 @@
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
+import dev.marzahn.conventions.gradle.DEFAULT_FAST_TEST_LIMIT_SECONDS
 import dev.marzahn.conventions.gradle.TestTiersExtension
 import dev.marzahn.conventions.gradle.UnitTests
 import dev.marzahn.conventions.gradle.addHostTestsToHeavyTier
@@ -11,7 +12,7 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 
-extensions.create<TestTiersExtension>("testTiers")
+extensions.create<TestTiersExtension>("testTiers").fastTestLimitSeconds.convention(DEFAULT_FAST_TEST_LIMIT_SECONDS)
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
