@@ -36,21 +36,13 @@ while IFS= read -r -d '' file; do
   if [ "${relative#*/}" = "${EXTRA_NOTES:-}" ]; then extra=$renamed; fi
 done <"$inventory"
 
-write_checksums() {
-  local asset digest
-  for asset in "${assets[@]}"; do
-    digest=$(sha256sum <"$asset")
-    printf '%s  %s\n' "${digest%% *}" "${asset##*/}"
-  done | LC_ALL=C sort -k 2 >"$1"
-}
-
 if [ "${#assets[@]}" -gt 0 ]; then
+  printf '%s\0' "${assets[@]}" >"$inventory"
   if ! printf '%s\n' "${assets[@]##*/}" | grep -xF SHA256SUMS >/dev/null; then
     checksums="$RUNNER_TEMP/SHA256SUMS"
-    write_checksums "$checksums"
-    assets+=("$checksums")
+    "${BASH_SOURCE[0]%/*}/checksums.sh" "$inventory" | LC_ALL=C sort -k 2 >"$checksums"
+    printf '%s\0' "$checksums" >>"$inventory"
   fi
-  printf '%s\0' "${assets[@]}" >"$inventory"
 fi
 
 [ -n "${EXTRA_NOTES:-}" ] || exit 0
