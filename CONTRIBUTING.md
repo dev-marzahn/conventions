@@ -75,8 +75,8 @@ the consumer at `mavenLocal()` with version `dev`.
 
 | Part | How it is tested |
 | --- | --- |
-| Catalog | `./gradlew :catalog:check` publishes the catalog to Maven local, imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. |
-| Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published to Maven local. Others there build no project: for example, `ChangedFilesTest` reads a small git repository, `TestImpactTest` compiles Kotlin samples and `ChangeReachTest` checks which tests a changed file selects. Run them all with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
+| Catalog | `./gradlew :catalog:check` publishes the catalog [inside the checkout](#artifacts-the-tests-use), imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. |
+| Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published [inside the checkout](#artifacts-the-tests-use). Others there build no project: for example, `ChangedFilesTest` reads a small git repository, `TestImpactTest` compiles Kotlin samples and `ChangeReachTest` checks which tests a changed file selects. Run them all with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
 | The filter for selected tests | Unit tests in `testing/src/test` run sample JUnit 5 and JUnit 4 classes with and without a selection file. Run them with `./gradlew :testing:test`. |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
 | Workflows and the signing action | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease workflows, real canaries in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
@@ -84,6 +84,17 @@ the consumer at `mavenLocal()` with version `dev`.
 
 Before a release, run it against every consumer's checkout without
 committing there: each still builds and passes its own check.
+
+### Artifacts the tests use
+
+The catalog and plugin tests publish what they need to
+`build/checkout-repository` in the checkout and read it only from there, so two
+checkouts can run them at the same time. They never read Maven local.
+
+After you rename or remove a plugin or a module, run `./gradlew clean`.
+Publishing never deletes old files. A module's old artifact stays, so a test that
+still uses the module's old name passes in your checkout and fails in a fresh
+one. Of a plugin, the old marker files stay.
 
 ## Commits
 
