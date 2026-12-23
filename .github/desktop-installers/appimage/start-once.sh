@@ -2,6 +2,7 @@
 set -euo pipefail
 
 appimage=$1
+interval_seconds=${START_ONCE_INTERVAL_SECONDS:-1}
 work=$(mktemp -d)
 log="$work/app.log"
 mkdir "$work/home" "$work/tmp"
@@ -38,16 +39,16 @@ until pgrep --parent "$runtime" >/dev/null; do
   sleep 0.1
 done
 for _ in {1..10}; do
-  sleep 1
+  sleep "$interval_seconds"
   require_running
 done
 
-signal_all TERM
-for _ in {1..20}; do
+signal_all TERM || require_running
+for _ in {1..10}; do
   if ! signal_all 0; then
     echo 'The AppImage started, ran for 10 seconds and ended on SIGTERM'
     exit 0
   fi
-  sleep 0.5
+  sleep "$interval_seconds"
 done
 fail 'The app was still running 10 seconds after SIGTERM'

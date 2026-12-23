@@ -6,6 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 unset DISPLAY
+export TMPDIR=$work START_ONCE_INTERVAL_SECONDS=0.1
 
 failed=0
 check() {
@@ -41,12 +42,15 @@ only_an_executable_is_written() {
 }
 
 arguments_arrive() {
-  [ "$(dist/stand-in.AppImage --appimage-extract-and-run 'two words' '' --flag='$x')" = \
-    $'bundled file\n[two words]\n[]\n[--flag=$x]' ]
+  status=0
+  output=$(dist/stand-in.AppImage --appimage-extract-and-run 'two words' '' --flag='$x' 2>&1) || status=$?
+  [ "$status" -eq 0 ] && [ "$output" = $'bundled file\n[two words]\n[]\n[--flag=$x]' ]
 }
 
 nothing_left_running() {
-  ! pgrep --full appimage_extracted >/dev/null
+  status=0
+  output=$(pgrep --list-full --full "$work/.*/bin/Stand In") || status=$?
+  [ "$status" -eq 1 ]
 }
 
 cat >stand-in.desktop <<'ENTRY'
@@ -69,7 +73,7 @@ package
 check 'an app that runs on the virtual display becomes one executable AppImage' only_an_executable_is_written
 check 'the AppImage starts the app with its arguments' arguments_arrive
 
-make_app 'echo "cannot open settings"; sleep 3; exit 7'
+make_app 'echo "cannot open settings"; exit 7'
 package
 check 'an app that exits within 10 seconds fails with its status' refused_naming 'exited with status 7'
 check 'the log of an app that exits is printed' refused_naming 'cannot open settings'
