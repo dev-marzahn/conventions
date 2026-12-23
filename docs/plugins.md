@@ -1,8 +1,9 @@
 # Convention plugins
 
 The KMP library, Android app, JVM app and smoke plugins: their ids, what each sets, and the values a consumer sets.
-The detekt, test-tier and Android Lint plugins they apply are in [quality.md](quality.md), and
-`conventions.feature-flags`, which a module adds beside one of them, in [flags.md](flags.md).
+The detekt, test-tier and Android Lint plugins they apply are in [quality.md](quality.md), with
+`conventions.affected-check`, which the root project [adds](quality.md#adding-affectedcheck).
+`conventions.feature-flags`, which a module adds beside one of them, is in [flags.md](flags.md).
 
 | Id | For | Applies |
 | --- | --- | --- |
@@ -329,8 +330,9 @@ Most settings in `buildTypes { getByName("smoke") { ... } }` fail the build with
 without a message: `externalNativeBuild`, `shaders`, `javaCompileOptions`, `optimization`, `vcsInfo`, the test coverage
 switches and the legacy multidex files.
 
-`assemble` and `build` also build `smoke`; `check`, `fastCheck` and `lint` leave it out. `detektNonDebug` checks it and
-the walk, which it holds to the rules of test code. If the app has a detekt baseline per variant,
+`assemble` and `build` also build `smoke`; `check`, `fastCheck`, `lint` and
+[`affectedCheck`](quality.md#what-it-compiles) leave it out. `detektNonDebug` checks it and the walk, which it holds to
+the rules of test code. If the app has a detekt baseline per variant,
 [record one](quality.md#existing-findings) for `smoke` too.
 
 ## What adopting them breaks

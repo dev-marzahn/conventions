@@ -8,6 +8,8 @@ plugin on its own, use these pairings:
 - `conventions.test-tiers` with `org.jetbrains.kotlin.jvm`, `org.jetbrains.kotlin.multiplatform` or
   `com.android.application`.
 - `conventions.android-lint` with `com.android.application` or `com.android.kotlin.multiplatform.library`.
+- `conventions.affected-check` on the root project, for a build whose modules have `conventions.test-tiers`
+  ([adding it](#adding-affectedcheck)).
 
 Without a matching plugin, `conventions.test-tiers` skips tier registration and `conventions.android-lint` skips
 Lint configuration. `conventions.test-tiers` always configures every `Test` task to use the JUnit Platform.
@@ -15,6 +17,7 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 | Task | Runs | In CI |
 | --- | --- | --- |
 | `fastCheck` | [Compilation and fast tests](#test-tiers), [typed detekt on debug variants and JVM code](#which-tasks-run-where) and the [copy-paste check](#copy-paste-check) | [`gradle-check.yml`](workflows.md#check) |
+| `affectedCheck` | [Compilation and the fast tests a change can reach](#affected-check), once the app adds `conventions.affected-check` | |
 | `check` | The same typed detekt, the [copy-paste check](#copy-paste-check) and the unit tests not marked heavy, [Android host tests and other variants' unit tests](#test-tiers) included | |
 | `detektNonDebug` | [Typed detekt on the other variants and the device tests](#which-tasks-run-where) | [Release build](workflows.md#release-build) on pull requests, [nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
 | `heavyTest` | The [unit tests marked heavy](#test-tiers) | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#release) |
@@ -251,6 +254,8 @@ you turn them on, `check` runs their plain task, and their heavy tests get a tas
 The plugin leaves the selection of a `Test` task you register yourself alone. Such a task runs heavy tests too, unless
 you exclude them, and neither `check` nor `heavyTest` runs it unless you add it there.
 
+To keep tests out of every tier, give them [a tag of your own](#tests-with-a-tag-of-your-own).
+
 ### Android host tests
 
 Turn them on in the KMP library's `build.gradle.kts`. The plugin adds no dependencies to them, so declare what they
@@ -373,6 +378,176 @@ Check the name: if it matches no heavy test, `heavyTest` and the `...Heavy` task
 
 On a plain task such as `jvmTest`, a name that matches only heavy tests fails with `No tests found for given includes`.
 If you name a class that has both kinds, the plain task runs only the tests not marked heavy.
+
+### Tests with a tag of your own
+
+Some tests fit no tier, such as those that need a file only one machine has. Mark them with a tag of your own, for
+example `@Tag("rom")`, and name the tag in the module's `build.gradle.kts`:
+
+```kotlin
+testTiers { ownTags.add("rom") }
+```
+
+The plain task, `fastTest`, `affectedTest`, `heavyTest` and the `...Heavy` tasks then leave these tests out, even those
+also marked heavy. For a JUnit 4 category, add the full name of its class.
+
+**These tests run only in a task you register yourself.** Without one they never run, and no check tells you. This task
+runs the ones among the module's unit tests in the [tier table](#test-tiers):
+
+```kotlin
+tasks.register<Test>("romTest") {
+    val fastTest = tasks.named<Test>("fastTest").get()
+    testClassesDirs = fastTest.testClassesDirs
+    classpath = fastTest.classpath
+    useJUnitPlatform { includeTags("rom") }
+}
+```
+
+Run it by name, as in `./gradlew :shared:romTest`, or [add it to `affectedCheck`](#adding-a-check-of-your-own).
+
+## Affected check
+
+`affectedCheck` compiles every module and runs the fast tests your change can reach, in the module you changed and in
+those that depend on it:
+
+```sh
+./gradlew affectedCheck
+```
+
+Your change is each file that differs from the merge base with the [base branch](#adding-affectedcheck), whether
+committed, staged, unstaged or untracked.
+
+| | `affectedCheck` | `fastCheck` |
+| --- | --- | --- |
+| Tests | The fast tests your change can reach | Every fast test |
+| Compiles device tests | yes | no |
+| Runs detekt and the copy-paste check | no | yes |
+
+Run `affectedCheck` while you work. Run `fastCheck` before you open a pull request: it finds what the pull request's
+[check](workflows.md#check) would report, detekt findings and copies included. Some changes need another task:
+[What it can't see](#what-it-cant-see) names it for each.
+
+### What it compiles
+
+| Module | Compiled |
+| --- | --- |
+| JVM | Every source set |
+| Kotlin Multiplatform | The main and test code of every target, Android host and device tests included |
+| `com.android.application`, `com.android.library`, `com.android.test` | The `debug` build type, with its unit tests and device tests |
+
+`affectedCheck` doesn't compile the [smoke walk](plugins.md#the-smoke-build): the `conventions.android-smoke-test`
+module has no debug variant. After you change the walk, compile it yourself:
+
+```sh
+./gradlew :smoke-test:compileSmokeSources
+```
+
+### Which tests it runs
+
+Each module with [test tiers](#test-tiers) gets the task `affectedTest`, which selects from the tests of `fastTest`. A
+test class runs when you change its own file or a source file it reaches: one whose code it uses, directly or through
+other classes, in its module or in one it depends on. That includes the files of `inline` functions and Kotlin `const`s.
+If your change reaches no test, `affectedTest` passes without running any.
+
+For some files the classes don't show who uses them, so `affectedTest` falls back to more tests. A test reaches a module
+when it reaches a class in it, so a module's own tests always reach it.
+
+| You change | Tests that run |
+| --- | --- |
+| A build file: `*.gradle.kts`, `*.gradle`, `*.versions.toml`, `gradle.properties`, `gradlew`, `gradlew.bat`, or anything in the root's `gradle/` or `buildSrc/` or in an included build such as `build-logic` | Every fast test. The output names the build files and says that this may take over a minute |
+| A resource or another file in a module that is neither Kotlin nor Java | Every test that reaches the module |
+| A source file with no class to follow: one you deleted or moved, or one that holds only `typealias`es | Every test that reaches the module |
+| A file that declares a `typealias` beside other code | Every test that reaches the module or the file |
+| A file with an `expect` declaration | The tests that reach the file, or a file with an `actual` in the same package and module. If one of these files declares a `typealias`, every test that reaches the module |
+| Any Kotlin file | Also each test that uses Konsist, whatever else it reaches |
+| A test class, new or changed | That class, whatever else it reaches |
+
+To see what a run selected, open `build/affected-check/changed-files.txt` in the root project and
+`build/affected-check/selected-tests.txt` in a module. The second also lists helper classes and heavy test classes, from
+which `affectedTest` runs nothing.
+
+It runs more than your change needs in these cases:
+
+- **Source sets that no `affectedTest` compiles**, such as `iosMain`, `androidDeviceTest` and `androidHostTest`. A
+  changed file there runs every test that reaches its module.
+- **Files with the same name and package** count as one, even in different modules: a change to either runs the tests
+  that reach the other. A changed file in the source sets above counts as one only with a file in its own module.
+- **Constants with the same name**: `affectedTest` finds the users of a `const` by its name in the source, so it can
+  take a file that names another one for a user.
+
+### What it can't see
+
+`affectedCheck` can pass without running a test that your change breaks. It doesn't follow these changes to the fast
+tests they reach, so run `fastCheck` after one:
+
+- **Reflection.** If code finds a class only at run time, by reflection or through `ServiceLoader`, a change to that
+  class doesn't run the code's tests. A class name written out in full in one string does count as a use.
+- **Constants declared in Java.** The compiler copies a `static final` value into the code that uses it, and only Kotlin
+  `const`s are looked up by name.
+- **A module that holds only resources.** It has no class for a test to reach.
+- **Files outside the modules**, such as a root `README.md` or a folder beside the Gradle root, even if a test reads
+  them. If the root project has test tiers of its own, the files under it that no other module holds belong to it.
+- **Files git ignores**, such as a `local.properties` in `.gitignore`.
+
+For the last two, `fastCheck` can skip the tests too: Gradle takes `fastTest` as up to date unless the task declares the
+file as an input. Force the module's tests to run with `./gradlew :shared:fastTest --rerun`.
+
+Neither `affectedCheck` nor `fastCheck` runs **tests outside the fast tier**. Run them with the task that has them:
+
+| Tests | Task |
+| --- | --- |
+| Android host tests and unit tests of variants other than `debug`, not marked heavy | `check` |
+| Tests of a KMP library's other targets, such as `iosTest` | `check` |
+| Unit tests in a module without test tiers, such as `com.android.library` | `check` |
+| [Heavy tests](#marking-a-test-heavy) in a module with test tiers | `heavyTest` |
+| Device tests | `connectedDebugAndroidTest` in an Android app or `com.android.library`, `connectedAndroidDeviceTest` in a KMP library |
+| [Tests with a tag of your own](#tests-with-a-tag-of-your-own) | The task you register for them |
+
+### Adding affectedCheck
+
+Add the plugin to the root `build.gradle.kts`, without `apply false`. On any other project it fails the build:
+
+```kotlin
+plugins {
+    id("conventions.kmp-library") apply false
+    id("conventions.android-app") apply false
+    id("conventions.affected-check")
+}
+```
+
+The base branch is the default branch of the remote `origin`. To compare with another one, here `origin/develop`, name
+it in the same file:
+
+```kotlin
+affectedCheck {
+    baseBranch = "develop"
+}
+```
+
+`affectedCheck` reads the branch from your clone and fetches nothing. If the clone lacks the merge base, the task fails:
+run `git fetch --unshallow` in a shallow clone, or `git remote set-head origin --auto` if git doesn't know the remote's
+default branch.
+
+Settings a module puts on `fastTest` by name don't reach `affectedTest`. Put them on both:
+
+```kotlin
+tasks.withType<Test>().named { it == "fastTest" || it == "affectedTest" }.configureEach {
+    systemProperty("user.language", "de")
+}
+```
+
+### Adding a check of your own
+
+`affectedCheck` doesn't run a task you register yourself, such as an `archTest` for architecture tests. Add it in the
+root `build.gradle.kts`:
+
+```kotlin
+tasks.named("affectedCheck") {
+    dependsOn(":shared:archTest")
+}
+```
+
+The task runs all its tests, not only those your change can reach.
 
 ## Android Lint
 
