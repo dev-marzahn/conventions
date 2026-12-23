@@ -20,7 +20,7 @@ on:
         type: string
         default: release
       dry-run:
-        description: Make every check and write to the job summary what would be published, but publish nothing
+        description: Make every check and write to the job summary what would be published and as which identity, but publish nothing
         type: boolean
         default: false
 
@@ -53,6 +53,12 @@ jobs:
         with:
           name: npm-package
           path: ${{ runner.temp }}/npm-package
+      - name: Report the identity npm would check
+        if: inputs.dry-run
+        run: |
+          claims=$(.npm-publish/.github/npm/identity-claims.sh)
+          printf '%s\n' "Dry run: npm would check this job's identity token, with these claims:" '' "$claims" '' |
+            tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish the packed file
         env:
           GH_TOKEN: ${{ github.token }}
