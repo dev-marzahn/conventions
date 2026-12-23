@@ -28,11 +28,11 @@ jobs:
         command -v unar
         [ "$(command -v java)" = /usr/bin/java ]
         [[ $JAVA_HOME == /usr/lib/jvm/* ]]
-        .github/command-setup/fixture/check-surroundings.sh
+        .github/command-setup/tests/check-surroundings.sh
         cd .github/command-setup/fixture
         bunx vitest run --reporter=default --reporter="$FLAKY_TESTS_REPORTER"
       packages: .github/command-setup/fixture
-      run-after: .github/command-setup/fixture/check-surroundings.sh
+      run-after: .github/command-setup/tests/check-surroundings.sh
   reported:
     name: The check reported the required name
     needs: check

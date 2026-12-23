@@ -33,7 +33,7 @@ export PATH="$work/bin:$PATH" FAKE_GITHUB="$work/github.json" FAKE_GH_REFUSE='' 
 action() {
   local event
   event=$(jq -n --arg default_branch "${BRANCH:-main}" '{repository: {$default_branch}}')
-  python3 -I "$here/../command-setup/run-steps.py" "$work/action/flaky-tests" "$work/repo" "$event" "$@"
+  python3 -I "$here/../command-setup/tests/run-steps.py" "$work/action/flaky-tests" "$work/repo" "$event" "$@"
 }
 
 failed=0

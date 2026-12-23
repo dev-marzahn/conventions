@@ -25,7 +25,7 @@ jobs:
         [
           {
             "name": "Surroundings",
-            "run": "command -v unar\n[ -x /usr/games/sl ]\n[ \"$(bun --version)\" = 1.4.4 ]\n[ \"$(node --version)\" = v24.11.0 ]\n[ \"$(command -v java)\" = /usr/bin/java ]\n[[ $JAVA_HOME == /usr/lib/jvm/* ]]\n[ \"$PLANTED\" = 'a \"b\" $c' ]\ngit describe --tags\nBASE_SHA=$(git rev-parse HEAD^) .github/command-setup/fixture/check-surroundings.sh",
+            "run": "command -v unar\n[ -x /usr/games/sl ]\n[ \"$(bun --version)\" = 1.4.4 ]\n[ \"$(node --version)\" = v24.11.0 ]\n[ \"$(command -v java)\" = /usr/bin/java ]\n[[ $JAVA_HOME == /usr/lib/jvm/* ]]\n[ \"$PLANTED\" = 'a \"b\" $c' ]\ngit describe --tags\nBASE_SHA=$(git rev-parse HEAD^) .github/command-setup/tests/check-surroundings.sh",
             "system-packages": ["sl"],
             "env": {"PLANTED": "a \"b\" $c"}
           },

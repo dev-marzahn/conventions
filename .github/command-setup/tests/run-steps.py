@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-CONVENTIONS = Path(__file__).resolve().parents[2]
+CONVENTIONS = Path(__file__).resolve().parents[3]
 TOKEN = "ghs_secret"
 JOB_FAILED = 10
 SECONDS_BEFORE_THE_COMMANDS = 60

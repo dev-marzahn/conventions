@@ -10,6 +10,7 @@ from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
 HERE = Path(__file__).resolve().parent
+ACTION = HERE.parent
 RUN_START = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc).timestamp()
 GITHUB_SUMMARY_LIMIT = 1024 * 1024
 COMMAND_FAILED = "The test command failed or could not start. The job's log says why."
@@ -33,7 +34,7 @@ class TestReport(unittest.TestCase):
 
     def summary(self, reports: str = "**/*.xml", run_start: float = RUN_START, outcome: str = "success") -> str:
         result = subprocess.run(
-            [sys.executable, "-I", "-X", "utf8", HERE / "report.py", "Heavy tests", outcome, reports, str(run_start)],
+            [sys.executable, "-I", "-X", "utf8", ACTION / "report.py", "Heavy tests", outcome, reports, str(run_start)],
             cwd=self.repository, capture_output=True, encoding="utf-8", timeout=30,
         )
         self.assertEqual((result.returncode, result.stderr), (0, ""))
@@ -158,7 +159,7 @@ class ToSummaryAndLog(unittest.TestCase):
 
     def log_of(self, script: str, exit_status: int = 0) -> str:
         result = subprocess.run(
-            [HERE / "to-summary-and-log.sh", "bash", "-c", script],
+            [ACTION / "to-summary-and-log.sh", "bash", "-c", script],
             env=os.environ | {"GITHUB_STEP_SUMMARY": str(self.summary)},
             capture_output=True, encoding="utf-8", timeout=30,
         )

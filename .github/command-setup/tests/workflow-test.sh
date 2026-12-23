@@ -1,9 +1,9 @@
-command_setup=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+tests=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 
 mkdir "$work/bin" "$work/temp"
-for tool in sudo apt-get apt-cache bun; do ln -s "$command_setup/fake-tool.sh" "$work/bin/$tool"; done
+for tool in sudo apt-get apt-cache bun; do ln -s "$tests/fake-tool.sh" "$work/bin/$tool"; done
 export PATH="$work/bin:$PATH" CALLS="$work/calls" RUNNER_TEMP="$work/temp" GITHUB_WORKSPACE="$work/runner/repo" \
   GITHUB_STEP_SUMMARY="$work/summary" GITHUB_REPOSITORY=o/r
 
@@ -23,7 +23,7 @@ run_workflow() {
   start_case "$4"
   : >"$CALLS"
   : >"$GITHUB_STEP_SUMMARY"
-  python3 -I "$command_setup/run-steps.py" "$command_setup/../workflows/$file" "$GITHUB_WORKSPACE" \
+  python3 -I "$tests/run-steps.py" "$tests/../../workflows/$file" "$GITHUB_WORKSPACE" \
     "$event" "${@:5}" >"$work/out" 2>&1 || status=$?
   case $expected in
     passes) [ "$status" -eq 0 ] || complain "exit $status: $(<"$work/out")" ;;
