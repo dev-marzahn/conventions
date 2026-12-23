@@ -14,10 +14,10 @@ import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.withType
 
 internal const val HEAVY_TAG = "heavy"
+internal const val HEAVY_CATEGORY = "dev.marzahn.conventions.testing.Heavy"
 internal const val FAST_CHECK_TASK = "fastCheck"
 
 private const val HEAVY_TEST_TASK = "heavyTest"
-private const val HEAVY_CATEGORY = "dev.marzahn.conventions.testing.Heavy"
 private const val HEAVY_SELECTION = "tagged \"$HEAVY_TAG\" or in the JUnit 4 category $HEAVY_CATEGORY"
 
 internal class UnitTests(
