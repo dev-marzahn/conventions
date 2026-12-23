@@ -27,7 +27,7 @@ class TestImpactTaskTest {
 
         val otherCheckout = dir.newFolder("nested", "second")
         assertEquals(TaskOutcome.FROM_CACHE, twoModuleSample(otherCheckout, SCREEN).runTestImpact().outcome())
-        assertEquals(mapOf("SampleTest.kt" to 0, "Screen.kt" to 1, "Limit.kt" to 2), reachIn(checkout))
+        assertEquals(setOf("SampleTest.kt", "Screen.kt", "Limit.kt"), reachIn(checkout))
         assertEquals(reachIn(checkout), reachIn(otherCheckout))
     }
 
@@ -36,23 +36,22 @@ class TestImpactTaskTest {
         val checkout = dir.newFolder("checkout")
         val sample = twoModuleSample(checkout, SCREEN.replace("LIMIT * 2", "42"))
         sample.runTestImpact()
-        assertEquals(mapOf("SampleTest.kt" to 0, "Screen.kt" to 1), reachIn(checkout))
+        assertEquals(setOf("SampleTest.kt", "Screen.kt"), reachIn(checkout))
 
         sample.write(SCREEN_FILE, SCREEN)
         val result = sample.runTestImpact()
 
         assertContains(result.output, "Reusing configuration cache.")
         assertEquals(TaskOutcome.SUCCESS, result.outcome())
-        assertEquals(mapOf("SampleTest.kt" to 0, "Screen.kt" to 1, "Limit.kt" to 2), reachIn(checkout))
+        assertEquals(setOf("SampleTest.kt", "Screen.kt", "Limit.kt"), reachIn(checkout))
     }
 
     private fun SampleBuild.runTestImpact(): BuildResult = run("testImpact", "--build-cache")
 
     private fun BuildResult.outcome(): TaskOutcome? = task(":testImpact")?.outcome
 
-    private fun reachIn(checkout: File): Map<String, Int> =
-        TestImpact.read(checkout.resolve("build/affected-check/test-impact.txt"))
-            .testClasses.single().distanceBySourceFile
+    private fun reachIn(checkout: File): Set<String> =
+        TestImpact.read(checkout.resolve("build/affected-check/test-impact.txt")).testClasses.single().sourceFiles
 
     private fun twoModuleSample(checkout: File, screen: String): SampleBuild =
         SampleBuild(checkout, "conventions.kotlin-jvm", BUILD_SCRIPT).apply {

@@ -2,15 +2,11 @@ package dev.marzahn.conventions.gradle.selection
 
 import dev.marzahn.conventions.gradle.ChangedFiles
 import dev.marzahn.conventions.gradle.impact.TestImpact
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
-import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
-import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Nested
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
@@ -19,18 +15,12 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 
 interface ModuleSelection {
-    @get:Input
-    val modulePath: Property<String>
-
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     val impactFile: RegularFileProperty
 
     @get:OutputFile
     val selectionFile: RegularFileProperty
-
-    @get:OutputFile
-    val leftOutFile: RegularFileProperty
 }
 
 @DisableCachingByDefault(because = "Selecting tests is cheaper than fetching the selection from a cache.")
@@ -41,13 +31,6 @@ abstract class SelectTestsTask : DefaultTask() {
 
     @get:Nested
     abstract val changeReach: Property<ChangeReachInputs>
-
-    @get:Input
-    abstract val testBudgetMilliseconds: Property<Long>
-
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val testDurationsFile: RegularFileProperty
 
     @get:Nested
     abstract val modules: ListProperty<ModuleSelection>
@@ -60,19 +43,8 @@ abstract class SelectTestsTask : DefaultTask() {
         val changedPaths = ChangedFiles.read(changedFiles.get().asFile).map { it.path }
         val impactByModule = modules.get().associateWith { TestImpact.read(it.impactFile.get().asFile) }
         val reaches = changeReach.get().reachesOf(changedPaths, impactByModule.values)
-        val budget = if (Reach.EveryTest in reaches) Duration.INFINITE else testBudgetMilliseconds.get().milliseconds
-        val coveredByModule = impactByModule.mapValues { (module, impact) ->
-            impact.testsCoveredBy(reaches).associateBy { ModuleTest(module.modulePath.get(), it.testClass) }
-        }
-        val durations = TestDurations.readIfRecorded(testDurationsFile.get().asFile)
-        val leftOut = coveredByModule.values.flatMap { it.entries }
-            .filter { (_, reach) -> reach.holdsFastTests }
-            .map { (test, reach) -> CoveredTest(test, reach.distanceTo(reaches), durations[test]) }
-            .leftOutBy(budget)
-        coveredByModule.forEach { (module, covered) ->
-            val (leftOutHere, selected) = covered.keys.partition(leftOut::contains)
-            module.selectionFile.writeLines(selected.map { it.testClass })
-            module.leftOutFile.writeLines(leftOutHere.map { it.testClass })
+        impactByModule.forEach { (module, impact) ->
+            module.selectionFile.writeLines(impact.testsCoveredBy(reaches).map { it.testClass })
         }
         changedBuildFilesFile.writeLines(changedPaths.filter(changeReach.get().buildLayout()::configuresTheBuild))
     }
