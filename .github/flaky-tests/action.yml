@@ -3,7 +3,7 @@ description: Runs a repo's Vitest tests in place of its test step. A failure the
 
 inputs:
   run:
-    description: The command that runs the Vitest tests, passing on --reporter="$FLAKY_TESTS_REPORTER". It may run other checks too, and a failure of one always fails the job
+    description: The command that runs the Vitest tests, passing on --reporter="$FLAKY_TESTS_REPORTER". It may run other checks too, and a failure of one always fails the job. What it writes to GITHUB_ENV or GITHUB_PATH reaches no later step
     required: true
   packages:
     description: The folders Vitest runs in, one per line, relative to the repository root

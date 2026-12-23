@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,7 +9,6 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,7 +18,7 @@ import { after, describe, test } from "node:test";
 
 const HERE = import.meta.dirname;
 const INSTALLS = process.env.VITE_PLUS_INSTALLS;
-const VITEST_OF_VITE_PLUS = { "1.3.0": "5.0.5", "1.6.0": "5.1.0", "1.11.1": "5.1.2" };
+const VITEST_OF_VITE_PLUS = JSON.parse(readFileSync(join(HERE, "vitest-of-vite-plus.json"), "utf8"));
 const RUN_LIB = { folder: "packages/lib" };
 const RUN_APP = { folder: "packages/app" };
 
@@ -78,10 +76,7 @@ function commit(repo, message) {
 
 function repoWith(vitePlus, { base = {}, change = {} }) {
   const repo = mkdtempSync(join(scratch, "repo-"));
-  cpSync(join(HERE, "fixture"), repo, { recursive: true });
-  symlinkSync(join(INSTALLS, vitePlus, "node_modules"), join(repo, "node_modules"));
-  mkdirSync(join(repo, "packages/app/node_modules/@fixture"), { recursive: true });
-  symlinkSync("../../../lib", join(repo, "packages/app/node_modules/@fixture/lib"));
+  execFileSync(join(HERE, "copy-fixture.sh"), [join(INSTALLS, vitePlus), repo]);
   write(repo, { ".gitignore": "node_modules\n", "docs/guide.md": "Guide\n", "root.lock": "1\n", ...base });
   git(repo, "init", "-q");
   commit(repo, "base");

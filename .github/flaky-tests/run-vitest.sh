@@ -14,6 +14,7 @@ fi
 rm -f "$verdict"
 FLAKY_TESTS_RESULTS=$(mktemp -d "$RUNNER_TEMP/flaky-tests.XXXXXX")
 export FLAKY_TESTS_RESULTS FLAKY_TESTS_REPORTER="$vitest/reporter.mjs"
+export GITHUB_ENV=/dev/null GITHUB_PATH=/dev/null
 
 run_status=0
 bash -eo pipefail -c "$TEST_COMMAND" || run_status=$?
