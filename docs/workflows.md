@@ -557,7 +557,8 @@ Keep a `cliff.toml` at the root of the calling repository. You can publish befor
 A canary or nightly publishes nothing, leaves the channel as it is and still ends green when:
 
 - [a workflow change overtakes it](#when-a-workflow-change-overtakes-a-run)
-- [the channel is on a newer commit](#when-the-channel-is-on-a-newer-commit)
+- [the channel is on a newer commit](#when-the-channel-is-on-a-newer-commit) and the run has no `npm` job, which
+  [can fail then](#the-nightly-of-a-package)
 - [a signing secret of its APK is missing](#the-apks-secrets)
 
 Keep GitHub's immutable releases off in a repository that publishes `canary` or `nightly`. Each publish replaces the
@@ -1016,7 +1017,8 @@ commit for the second section. The caller's git-cliff configuration controls whi
 The workflow leaves the channel as it is when [a workflow change overtakes the
 run](#when-a-workflow-change-overtakes-a-run), when [the channel is on a newer
 commit](#when-the-channel-is-on-a-newer-commit), and when a file in `required-assets` is missing. Of the three, only a
-missing file fails the run, with `Required file missing:` and the name, once for each file.
+missing file fails the `publish` job, with `Required file missing:` and the name, once for each file. When the channel is
+on a newer commit, a nightly's `npm` job [can still fail the run](#the-nightly-of-a-package).
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -1029,8 +1031,10 @@ missing file fails the run, with `Required file missing:` and the name, once for
 
 ### When the channel is on a newer commit
 
-While the default branch has the channel's commit, the channel doesn't move back to an older one. If you rerun an old canary after a newer one was published, the run
-publishes nothing and ends green. Its `publish` job says so in a notice and in the run's summary:
+While the default branch has the channel's commit, the channel doesn't move back to an older one. If you rerun an old
+canary after a newer one was published, the run publishes nothing and ends green. So does an old nightly without an
+`npm` job; [with one, the run can fail](#the-nightly-of-a-package). The `publish` job passes either way and says so in a
+notice and in the run's summary:
 
 ```
 No canary published from <commit>: the canary channel stays on the newer commit <commit>.
@@ -1175,10 +1179,12 @@ gh run list --workflow nightly.yml --branch main --status success --json created
 The promotion then does this, while the default branch keeps merging:
 
 1. `promote-nightly.yml` checks the version and that a nightly passed on the commit. It publishes nothing.
-2. Your own job makes the release's image, or `android-apk.yml` builds [its APK](#promoting-a-signed-app).
+2. Your own job makes the release's image, `android-apk.yml` builds [its APK](#promoting-a-signed-app), or
+   `npm-package.yml` packs [its npm package](#the-release-of-a-package).
 3. `publish-promotion.yml` tags the nightly's commit `v1.2.3` and publishes the GitHub release, titled `1.2.3`. The notes
    list the commits between the last stable tag and the nightly.
-4. For an image, your own job moves the image's version tags.
+4. For an image, your own job moves the image's version tags. For an npm package, `npm-publish.yml` stages it on npm,
+   where [a maintainer approves it](#approving-a-release-on-npm).
 
 The version comes from the tag, so no bump commit goes in before a release, and the promotion commits nothing. If the
 repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordinary pull request after the release.
@@ -1465,7 +1471,8 @@ The `release` job can stop too:
 | `is already released, and that release stays as it is` | Someone released the version after the check. Choose a higher one. |
 | `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads or the `assets-artifact` pattern, then start a new run. |
 
-If the job `apk` fails, see [what fails](#what-fails) in signing. If a run fails with none of these messages, one of your
+If the job `apk` fails, see [what fails](#what-fails) in signing. If npm refuses the job `npm`, see
+[the package's settings on npm](#the-packages-settings-on-npm). If a run fails with none of these messages, one of your
 own jobs or a call to GitHub failed. The log names it.
 
 #### When GitHub refuses the tag
@@ -1516,8 +1523,8 @@ tag it is `100.0.0-nightly.N`, where `N` counts every commit. `npm install <pack
 - The root has a `bun.lock`, and its `package.json` names Bun's version in `packageManager` or
   `devEngines.packageManager`. You can pass `bun-version` instead.
 - `cliff.toml` sets [`tag_pattern`](#release).
-- The environment `release` [allows the default branch](#setting-them-up) and has no required reviewers, or every
-  nightly would wait for one too. It needs no secrets.
+- The environment `release` exists ([create it](#setting-them-up)), [allows the default branch](#opening-release) and has
+  no required reviewers, or every nightly would wait for one too. It needs no secrets.
 
 The version in `package.json` stays as it is in the repository. `npm-package.yml` writes the new one before it runs the
 build, so a build that compiles its version in gets the right one.
@@ -1570,6 +1577,11 @@ jobs:
 
 If [a workflow change overtakes the nightly](#when-a-workflow-change-overtakes-a-run), the `npm` job publishes nothing
 either and ends green with a notice.
+
+If [the nightly channel is on a newer commit](#when-the-channel-is-on-a-newer-commit), for example because you rerun an
+old nightly, the `npm` job publishes nothing. It fails with `Nothing published to npm: the nightly prerelease is on` and
+the newer commit, unless npm already has this version with the same content or the default branch now has other workflow
+files. You don't need to rerun it: the newer nightly publishes its own version.
 
 #### The release of a package
 
@@ -1986,10 +1998,10 @@ The action checks and masks all four secrets, decodes the keystore into the runn
 | Environment | Deploys from | Used by | Required reviewers |
 | --- | --- | --- | --- |
 | `canary` | the default branch | the canary's and nightly's APK build | never: canary and nightly publish without an approval |
-| `release` | the default branch if the app [promotes nightlies](#promoting-a-signed-app), otherwise release tags, `X.Y.Z` and `vX.Y.Z` | the release's APK build | optional, the only place one may go |
+| `release` | the default branch if the app [promotes nightlies](#promoting-a-signed-app) or the repo [publishes an npm package](#releasing-an-npm-package), otherwise release tags, `X.Y.Z` and `vX.Y.Z` | the release's APK build, and the `npm` job of [an npm package's](#what-the-repository-needs) nightly and release | optional, the only place one may go, but none if the repo publishes an npm package |
 
-Both hold secrets with the same four names. Two environments let `release` take its own key or reviewers without
-touching the prereleases.
+For a signed app, both hold secrets with the same four names. Two environments let `release` take its own key or
+reviewers without touching the prereleases.
 A pull request's jobs name neither environment, so they see no signing secret, even from a branch in the same
 repository. A repository-level secret would reach any branch that edits a workflow.
 
@@ -2030,7 +2042,8 @@ Then [open `release`](#opening-release) and [store the key](#storing-the-key) in
 
 #### Opening `release`
 
-If the app [promotes nightlies](#promoting-a-signed-app), open `release` to the default branch:
+If the app [promotes nightlies](#promoting-a-signed-app) or the repo
+[publishes an npm package](#releasing-an-npm-package), open `release` to the default branch:
 
 ```sh
 gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
