@@ -3,6 +3,7 @@ updates:
   - package-ecosystem: "github-actions"
     directories:
       - "/"
+      - "/.github/command-setup"
       - "/.github/release-gating/emulator"
       - "/.github/release-gating/tests"
     schedule:

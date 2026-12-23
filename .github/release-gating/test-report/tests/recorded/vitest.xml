@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="4" failures="2" errors="0" time="0.004022916">
+    <testsuite name="unit/total.test.js" timestamp="2026-12-23T20:14:23.923Z" hostname="runner" tests="4" failures="2" errors="0" skipped="1" time="0.004022916">
+        <testcase classname="unit/total.test.js" name="total &gt; of an empty cart &gt; is zero" time="0.003014083">
+            <failure message="expected &apos;secret-message&apos; to be &apos;0&apos; // Object.is equality" type="AssertionError">
+AssertionError: expected &apos;secret-message&apos; to be &apos;0&apos; // Object.is equality
+
+Expected: &quot;0&quot;
+Received: &quot;secret-message&quot;
+
+ ❯ unit/total.test.js:4:52
+            </failure>
+        </testcase>
+        <testcase classname="unit/total.test.js" name="total &gt; of an empty cart &gt; has no currency" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="unit/total.test.js" name="total &gt; throws a type error" time="0.000290208">
+            <failure message="Cannot read properties of null (reading &apos;price&apos;)" type="TypeError">
+TypeError: Cannot read properties of null (reading &apos;price&apos;)
+ ❯ unit/total.test.js:7:42
+            </failure>
+        </testcase>
+        <testcase classname="unit/total.test.js" name="total &gt; adds up" time="0.000081208">
+        </testcase>
+    </testsuite>
+</testsuites>

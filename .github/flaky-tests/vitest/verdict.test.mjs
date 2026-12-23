@@ -107,16 +107,17 @@ async function runTests(repo, { failing = [], commands = [RUN_LIB, RUN_APP], sta
 }
 
 async function judge(repo, { unreadFiles = ["**/*.md"] }, runStatus) {
+  const verdictFile = join(repo, "verdict.json");
   const { status, output } = await run(process.execPath, [join(HERE, "verdict.mjs")], {
     cwd: repo,
     env: {
+      FLAKY_TESTS_VERDICT: verdictFile,
       FLAKY_TESTS_RESULTS: join(repo, "results"),
       FLAKY_TESTS_PACKAGES: "packages/lib\npackages/app\n",
       FLAKY_TESTS_UNREAD_FILES: unreadFiles.join("\n"),
       FLAKY_TESTS_RUN_STATUS: String(runStatus),
     },
   });
-  const verdictFile = join(repo, "build/flaky-tests/verdict.json");
   if (status !== 0) return { refusal: output, wroteVerdict: existsSync(verdictFile) };
   return JSON.parse(readFileSync(verdictFile, "utf8"));
 }

@@ -27,12 +27,19 @@ runs:
         java-version: ${{ inputs.java-version }}
     - id: gradle
       uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-    - if: ${{ inputs.heavy-test-task != '' }}
+    - id: heavy-tests
+      if: ${{ inputs.heavy-test-task != '' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         HEAVY_TEST_TASK: ${{ inputs.heavy-test-task }}
       run: xvfb-run --auto-servernum ./gradlew "$HEAVY_TEST_TASK" --continue
+    - if: ${{ !cancelled() && steps.gradle.outcome == 'success' && inputs.heavy-test-task != '' }}
+      uses: ./.release-gating/.github/release-gating/test-report
+      with:
+        reports: ${{ inputs.working-directory }}/**/build/test-results/**/TEST-*.xml
+        title: Heavy tests
+        outcome: ${{ steps.heavy-tests.outcome }}
     - if: ${{ !cancelled() && steps.gradle.outcome == 'success' && inputs.lint-task != '' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
