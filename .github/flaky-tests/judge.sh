@@ -90,7 +90,8 @@ summarize() {
   printf '## %s\n\n%s\n\n' "$heading" "$(<"$work/$outcome")" >>"$GITHUB_STEP_SUMMARY"
 }
 
-jq -ce .failures "$verdict" | jq -c '.[]' >"$work/failures"
+jq -ce '.failures | if type == "array" then . else error("failures is not a list") end' "$verdict" |
+  jq -c '.[]' >"$work/failures"
 [ -s "$work/failures" ] || { echo 'No test failed.'; exit 0; }
 
 if open_issues=$(list_open_issues); then

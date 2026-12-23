@@ -125,6 +125,22 @@ class FailureVerdictTest {
     }
 
     @Test
+    fun `an app that builds into another directory still has its verdict where the check looks for it`() {
+        val sample = twoModules()
+        val rootBuild = sample.read("build.gradle.kts")
+        sample.write("build.gradle.kts", rootBuild + """layout.buildDirectory = file("out")""")
+        repository.commitAsRemoteDefaultBranch()
+        sample.writeStore(rows = 2)
+
+        sample.run(*judgedFastCheck)
+
+        assertEquals(
+            """{"failures":[{"test":"sample.StoreTest","reachable":true,"message":"works: lost rows"}]}""",
+            sample.verdict(),
+        )
+    }
+
+    @Test
     fun `a failed test fails the build when nothing tells what the change reaches, and an empty change reaches all`() {
         val sample = twoModules()
         repository.commit()

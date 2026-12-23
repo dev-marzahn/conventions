@@ -40,6 +40,7 @@ import org.gradle.kotlin.dsl.registerIfAbsent
 import org.gradle.kotlin.dsl.withType
 
 private const val FAILURE_VERDICT_PROPERTY = "conventions.failureVerdict"
+private const val VERDICT_PATH_THE_CHECK_READS = "build/flaky-tests/verdict.json"
 private const val LONGEST_MESSAGE = 2_000
 
 internal fun Project.registerFailureVerdict(changedFiles: TaskProvider<WriteTextFile>) {
@@ -59,7 +60,7 @@ internal fun Project.registerFailureVerdict(changedFiles: TaskProvider<WriteText
         sourceIndexFile.set(selection.sourceIndexFile)
         directoryByModule.set(selection.directoryByModule)
         includedBuildDirectories.set(selection.includedBuildDirectories)
-        verdictFile.set(layout.buildDirectory.file("flaky-tests/verdict.json"))
+        verdictFile.set(layout.projectDirectory.file(VERDICT_PATH_THE_CHECK_READS))
     }
     allprojects { leaveFastTestFailuresTo(failureVerdict, captureChange, fastTestRun) }
     gradle.taskGraph.whenReady {

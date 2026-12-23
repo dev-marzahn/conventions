@@ -134,7 +134,7 @@ judge passes
 case='a build without a verdict'
 "$here/judge.sh" "$work/missing.json" >"$work/out" 2>&1 || complain "exit $?: $(<"$work/out")"
 
-for broken in '' '{}' '{"failures": null}' '{"failures": [' '{"failures": [{"test": "a.FooTest"}]}'; do
+for broken in '' '{}' '{"failures": null}' '{"failures": {}}' '{"failures": [' '{"failures": [{"test": "a.FooTest"}]}'; do
   case="the broken verdict '$broken'"
   echo "$broken" >"$work/broken.json"
   ! FAKE_GH_REFUSE='' "$here/judge.sh" "$work/broken.json" >"$work/out" 2>&1 || complain "it passed: $(<"$work/out")"
