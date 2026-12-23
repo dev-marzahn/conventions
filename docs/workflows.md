@@ -22,7 +22,7 @@ in the table. `gradle-check.yml` and `command-check.yml` run with whatever the c
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `promote-nightly.yml` | Checks that a [nightly may become a release](#promoting-a-nightly) | `actions: read`, `contents: read` |
-| `publish-promotion.yml` | Tags the promoted nightly's commit and publishes the GitHub release | `contents: write` |
+| `publish-promotion.yml` | [Attests](#checking-a-releases-files) the release's files, tags the promoted nightly's commit and publishes the GitHub release | `contents: write`, `id-token: write`, `attestations: write` |
 | `npm-package.yml` | Builds and packs [an npm package](#releasing-an-npm-package) | `contents: read` |
 | `npm-publish.yml` | Publishes a nightly's packed npm package and stages a release's | `contents: read`, `id-token: write` |
 | `release.yml` | Checks a [tag pushed by hand](#pushing-a-tag-by-hand) and publishes the GitHub release | `actions: read`, `contents: write` |
@@ -1119,8 +1119,8 @@ The promotion then does this, while the default branch keeps merging:
 
 1. `promote-nightly.yml` checks the version and that a nightly passed on the commit. It publishes nothing.
 2. Your own job makes the release's image or files.
-3. `publish-promotion.yml` tags the nightly's commit `v1.2.3` and publishes the GitHub release, titled `1.2.3`. The notes
-   list the commits between the last stable tag and the nightly.
+3. `publish-promotion.yml` [attests the files](#checking-a-releases-files), tags the nightly's commit `v1.2.3` and
+   publishes the GitHub release, titled `1.2.3`. The notes list the commits between the last stable tag and the nightly.
 4. For an image, your own job moves the image's version tags.
 
 The version comes from the tag, so no bump commit goes in before a release, and the promotion commits nothing. If the
@@ -1149,8 +1149,15 @@ repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordi
 | --- | --- | --- |
 | `commit` | required | The `commit` output of `promote-nightly.yml` |
 | `version` | required | The `version` output of `promote-nightly.yml` |
-| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them. No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty attaches nothing. |
-| `dry-run` | `false` | Set to `true` to write the notes and check the files without creating a tag or a release |
+| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them, each with an [attestation](#checking-a-releases-files). No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty attaches nothing. |
+| `dry-run` | `false` | Set to `true` to write the notes and check the files without creating an attestation, a tag or a release |
+
+Grant the job that calls `publish-promotion.yml` all three permissions, even if it attaches no files:
+
+- `contents: write` creates the tag and the release.
+- `id-token: write` and `attestations: write` sign and store the attestations.
+
+If any of the three is missing, GitHub doesn't start the run.
 
 GitHub marks the release as the latest only if no published stable release has a higher version.
 
@@ -1236,6 +1243,8 @@ jobs:
     needs: [check, image]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
@@ -1359,6 +1368,8 @@ jobs:
     needs: [check, files]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
@@ -1369,6 +1380,29 @@ jobs:
 `appVersion` stands for the Gradle property your build takes its version from, and `path` for the file it builds. Pass no
 feature flag channel: the default is release's flags. The environment `release` must
 [allow the default branch](#setting-them-up), because the run starts there.
+
+#### Checking a release's files
+
+`publish-promotion.yml` signs a GitHub attestation for each file it attaches. Put this command in your app's README, with
+your repo filled in, so that users can check a download with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify <file> --repo <owner>/<repo> --signer-repo dev-marzahn/conventions
+```
+
+Tell users to run `gh auth login` first. Without a login, `gh` refuses the command, even for a public repo.
+
+`--signer-repo` is needed because the workflow that signs is in `dev-marzahn/conventions`, not in your repo. With `--repo`
+alone, `gh` expects a signer from your repo and refuses the file.
+
+The attestation shows which repository, workflow and run released the file. With `--format json`, `gh` prints them. The
+commit in it is the one the promotion was started from, the tip of the default branch at that moment, and not the
+nightly's. The release's tag points to the nightly's commit.
+
+Only files that a promotion attaches have an attestation. Canaries, nightlies, images and the files of a release from
+[a tag pushed by hand](#pushing-a-tag-by-hand) (`release.yml`) have none. An
+[npm package](#releasing-an-npm-package) has npm's provenance instead. A private repo can attest files only on GitHub
+Enterprise Cloud. On another plan, a promotion with files fails before it creates the tag.
 
 #### Moving an app to promotion
 
@@ -1384,12 +1418,16 @@ Do steps 2 to 5 in one pull request.
 5. Remove the workflow that releases on a tag push, in the same change as the check. Sometimes you have to
    [create the tag yourself](#when-github-refuses-the-tag), and that starts the tag-push workflow of the tagged commit.
    It can't tell your tag from one that asks for a release, so without the check it would publish the version a second
-   time.
+   time. Your own step that attests the files, such as `actions/attest-build-provenance`, goes with the workflow. Don't
+   copy it to the promotion workflow: `publish-promotion.yml` attests them.
 6. For a signed app, change the rules of the environment `release` after the merge and before the first promotion:
    [add the default branch, then delete the tag rules](#setting-them-up). Until the merge, the tag-push release needs the
    tag rules to sign.
 7. Wait for the first nightly after the merge and promote that one or a later one. The promotion takes `cliff.toml` and
    the app from the nightly's commit, and an earlier nightly has none of these changes.
+8. If your README tells users to run `gh attestation verify`, add
+   [`--signer-repo dev-marzahn/conventions`](#checking-a-releases-files) to the command after the first promotion. Files
+   that your own workflow attested pass only without it.
 
 #### When a promotion is refused
 
@@ -1417,7 +1455,7 @@ The `release` job can stop too:
 | Message | What to do |
 | --- | --- |
 | `GitHub does not let this run create the tag` | [Run the printed command](#when-github-refuses-the-tag), then rerun the failed job. |
-| `The tag ... could not be created on` | GitHub refused for another reason, such as a missing `contents: write`, a tag ruleset or an outage. Its error is in the log. Fix the cause, then run the promotion again. |
+| `The tag ... could not be created on` | GitHub refused for another reason, such as a tag ruleset or an outage. Its error is in the log. Fix the cause, then run the promotion again. |
 | `A tag is never moved` | Someone put the tag on another commit after the check. Choose a higher version. |
 | `but its release could not be published` | The tag exists and the release doesn't. Rerun the failed job. To promote another version instead, delete the tag first. Otherwise no release lists the commits before it. |
 | `is already released, and that release stays as it is` | Someone released the version after the check. Choose a higher one. |
@@ -1573,6 +1611,8 @@ jobs:
     needs: [check, package]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
