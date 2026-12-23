@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -146,6 +147,43 @@ class TestReport(unittest.TestCase):
         self.assertIn("Failed tests (5000)", summary)
         self.assertIn(f"\n{5000 - listed} more left out: the summary is at GitHub's size limit.", summary)
         self.assertIn("Skipped tests (1)\n\n\n1 more left out", summary)
+
+
+class ToSummaryAndLog(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.summary = Path(directory.name, "summary.md")
+        self.summary.write_text("## An earlier step\n", encoding="utf-8")
+
+    def log_of(self, script: str, exit_status: int = 0) -> str:
+        result = subprocess.run(
+            [HERE / "to-summary-and-log.sh", "bash", "-c", script],
+            env=os.environ | {"GITHUB_STEP_SUMMARY": str(self.summary)},
+            capture_output=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual((result.returncode, result.stderr), (exit_status, ""))
+        return result.stdout
+
+    def printed_while_commands_are_stopped(self, log: str) -> str:
+        stopped = re.fullmatch(r"::stop-commands::(?P<token>[\w-]{36})\n(?P<printed>.*)::(?P=token)::\n", log, re.DOTALL)
+        self.assertIsNotNone(stopped, log)
+        return stopped["printed"]
+
+    def test_the_log_shows_what_is_added_to_the_summary_and_runs_no_command_in_it(self):
+        report = "## Heavy tests\n::error::planted\n- ` ##[error]planted `\n"
+        log = self.log_of(f"printf %s '{report}'")
+        self.assertEqual(self.printed_while_commands_are_stopped(log), report)
+        self.assertEqual(self.summary.read_text(encoding="utf-8"), f"## An earlier step\n{report}")
+
+    def test_a_report_cannot_know_the_token_that_resumes_commands(self):
+        self.assertNotEqual(self.log_of("true"), self.log_of("true"))
+
+    def test_a_failing_report_keeps_what_it_wrote_and_its_error_runs_no_command(self):
+        log = self.log_of("echo '## Heavy tests'; echo '::error::planted' >&2; exit 3", exit_status=3)
+        printed = self.printed_while_commands_are_stopped(log)
+        self.assertCountEqual(printed.splitlines(), ["## Heavy tests", "::error::planted"])
+        self.assertEqual(self.summary.read_text(encoding="utf-8"), "## An earlier step\n## Heavy tests\n")
 
 
 unittest.main()

@@ -1,5 +1,5 @@
 name: Name the failed and skipped tests in the job summary
-description: Reads the JUnit reports this job's tests wrote and lists the failed and skipped tests in the job summary, with exception types and source lines but no messages or output. Never fails the job. Check out this action before the tests run, since older reports count as an earlier run's
+description: Reads the JUnit reports this job's tests wrote and lists the failed and skipped tests in the job summary and the job's log, with exception types and source lines but no messages or output. Never fails the job. Check out this action before the tests run, since older reports count as an earlier run's
 
 inputs:
   reports:
@@ -24,4 +24,5 @@ runs:
         OUTCOME: ${{ inputs.outcome }}
       run: |
         action_checked_out_at=$(stat --format=%Z "$GITHUB_ACTION_PATH/action.yml")
-        python3 -I -X utf8 "$GITHUB_ACTION_PATH/report.py" "$TITLE" "$OUTCOME" "$REPORTS" "$action_checked_out_at" >>"$GITHUB_STEP_SUMMARY"
+        "$GITHUB_ACTION_PATH/to-summary-and-log.sh" \
+          python3 -I -X utf8 "$GITHUB_ACTION_PATH/report.py" "$TITLE" "$OUTCOME" "$REPORTS" "$action_checked_out_at"
