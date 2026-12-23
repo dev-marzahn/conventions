@@ -15,7 +15,7 @@ install_app() {
   for workflow in android-canary android-nightly android-release; do
     sed "s/@TESTED_COMMIT$/@$tested/" "$app/.github/workflows/$workflow.yml" >"$checkout/.github/workflows/$workflow.yml"
   done
-  cp "$scripts/sandbox-promotion/cliff.toml" "$checkout/cliff.toml"
+  cp "$scripts/tests/sandbox-promotion/cliff.toml" "$checkout/cliff.toml"
   echo "$tested" >"$checkout/android/conventions-commit"
 }
 

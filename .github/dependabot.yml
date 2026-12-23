@@ -5,7 +5,7 @@ updates:
       - "/"
       - "/.github/android-apk/tests/sandbox/.github/workflows"
       - "/.github/command-setup"
-      - "/.github/prerelease/sandbox-promotion/.github/workflows"
+      - "/.github/prerelease/tests/sandbox-promotion/.github/workflows"
       - "/.github/release-gating/emulator"
       - "/.github/release-gating/tests"
     schedule:
