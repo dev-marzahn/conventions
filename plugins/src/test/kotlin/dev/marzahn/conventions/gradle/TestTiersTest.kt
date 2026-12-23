@@ -175,6 +175,59 @@ class TestTiersTest {
     }
 
     @Test
+    fun `a test with a tag of the app's own runs only in the app's own task, which affectedCheck can run too`() {
+        val sample = kmpLibraryWithHostTests(
+            """
+            apply(plugin = "conventions.affected-check")
+
+            val jvmTests = kotlin.jvm().compilations.getByName("test")
+            val romTest = tasks.register<Test>("romTest") {
+                testClassesDirs = jvmTests.output.classesDirs
+                classpath = files(jvmTests.output.allOutputs, jvmTests.runtimeDependencyFiles)
+                useJUnitPlatform { includeTags("rom") }
+            }
+            tasks.named("affectedCheck") { dependsOn(romTest) }
+            tasks.withType<Test>().toList()
+
+            testTiers { ownTags.add("rom") }
+            """,
+        )
+        SampleRepository(dir.root).commitAsRemoteDefaultBranch()
+        mapOf("src/jvmTest/kotlin" to "Jvm", "src/androidHostTest/kotlin" to "Host").forEach { (sources, suffix) ->
+            sample.writeTests(sources, suffix)
+            sample.write(
+                "$sources/sample/Rom${suffix}Test.kt",
+                """
+                package sample
+
+                import kotlin.test.Test
+                import org.junit.jupiter.api.Tag
+
+                @Tag("rom")
+                class Rom${suffix}Test {
+                    @Test
+                    fun rom$suffix() = Unit
+
+                    @Tag("heavy")
+                    @Test
+                    fun slowRom$suffix() = Unit
+                }
+                """,
+            )
+        }
+
+        sample.run("affectedCheck", "fastTest", "jvmTest", "testAndroidHostTest", "heavyTest")
+
+        listOf("affectedTest", "fastTest", "jvmTest").forEach { testTask ->
+            assertEquals(setOf("quickJvm", "legacyQuickJvm"), sample.testsRunBy(testTask), testTask)
+        }
+        assertEquals(setOf("quickHost", "legacyQuickHost"), sample.testsRunBy("testAndroidHostTest"))
+        assertEquals(setOf("slowJvm", "legacySlowJvm"), sample.testsRunBy("heavyTest"))
+        assertEquals(setOf("slowHost", "legacySlowHost"), sample.testsRunBy("testAndroidHostTestHeavy"))
+        assertEquals(setOf("romJvm", "slowRomJvm"), sample.testsRunBy("romTest"))
+    }
+
+    @Test
     fun `a module whose tests are all heavy passes check, and naming one on the plain task fails`() {
         val sample = SampleBuild(dir.root, "conventions.kotlin-jvm", "")
         sample.write(
@@ -221,10 +274,10 @@ class TestTiersTest {
         assertEquals(emptySet(), sample.testsRunBy("heavyTest"))
     }
 
-    private fun kmpLibraryWithHostTests() = SampleBuild(
+    private fun kmpLibraryWithHostTests(ownSetup: String = "") = SampleBuild(
         dir.root,
         "conventions.kmp-library",
-        """
+        ownSetup.trimIndent() + "\n" + """
         kotlin {
             android {
                 namespace = "sample.library"
@@ -249,7 +302,7 @@ class TestTiersTest {
                 }
             }
         }
-        """,
+        """.trimIndent(),
     )
 
     private fun SampleBuild.writeTests(sourceDirectory: String, suffix: String) {

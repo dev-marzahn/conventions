@@ -1,2 +1,5 @@
 gradlew	*
 gradlew.bat	*
+plugins/src/test/kotlin/dev/marzahn/conventions/gradle/impact/TestImpactTest.kt	/* the */
+plugins/src/test/kotlin/dev/marzahn/conventions/gradle/impact/TestImpactTest.kt	/* package notes here */
+plugins/src/test/kotlin/dev/marzahn/conventions/gradle/impact/TestImpactTest.kt	// package more notes

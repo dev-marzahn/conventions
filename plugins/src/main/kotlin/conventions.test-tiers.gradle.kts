@@ -1,6 +1,7 @@
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
+import dev.marzahn.conventions.gradle.TestTiersExtension
 import dev.marzahn.conventions.gradle.UnitTests
 import dev.marzahn.conventions.gradle.addHostTestsToHeavyTier
 import dev.marzahn.conventions.gradle.registerTestTiers
@@ -9,6 +10,8 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
+
+extensions.create<TestTiersExtension>("testTiers")
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()

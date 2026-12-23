@@ -63,8 +63,8 @@ class SampleBuild private constructor(
     fun runAndFail(vararg tasks: String, environment: Map<String, String?> = emptyMap()): BuildResult =
         runner(tasks, environment).buildAndFail()
 
-    fun testsRunBy(testTask: String): Set<String> =
-        dir.resolve("build/test-results/$testTask").walk()
+    fun testsRunBy(testTask: String, moduleDirectory: String = ""): Set<String> =
+        dir.resolve(moduleDirectory).resolve("build/test-results/$testTask").walk()
             .filter { it.isFile && it.extension == "xml" }
             .flatMap { TEST_CASE.findAll(it.readText()).map { match -> match.groupValues[1] } }
             .toSet()

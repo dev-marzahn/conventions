@@ -8,6 +8,20 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+dependencies {
+    compileOnly(platform(conventions.junit.bom))
+    compileOnly(conventions.junit.platform.launcher)
+    testImplementation(platform(conventions.junit.bom))
+    testImplementation(conventions.junit.platform.launcher)
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation("org.junit.vintage:junit-vintage-engine")
+}
+
+tasks.test {
+    useJUnitPlatform()
+    exclude("**/sample/**")
+}
+
 publishing {
     publications {
         create<MavenPublication>("testing") {
