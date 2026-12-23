@@ -45,14 +45,19 @@ delete_tag() {
 }
 
 fail_gh() {
-  printf '{"message":"simulated %s failure","status":"500"}\n' "$1"
+  printf '{"message":"simulated %s failure","status":"500"}' "$1"
   printf 'gh: simulated %s error (HTTP 500)\n' "$1" >&2
   exit 1
 }
 
-reject_403() {
-  printf '{"message":"Resource not accessible by integration","status":"403"}\n'
-  printf 'gh: Resource not accessible by integration (HTTP 403)\n' >&2
+refuse() {
+  local status=403 message='Resource not accessible by integration'
+  case ${FAKE_GH_REFUSAL:-403} in
+    404) status=404 message='Not Found' ;;
+    rate-limit) message='API rate limit exceeded for installation' ;;
+  esac
+  printf '{"message":"%s","status":"%s"}' "$message" "$status"
+  printf 'gh: %s (HTTP %s)\n' "$message" "$status" >&2
   exit 1
 }
 
@@ -62,10 +67,12 @@ case "$*" in
   'api graphql '*'owner=o -f name=r -f commit='*)
     [ "$failure" != lookup ] || fail_gh lookup
     built=$(field commit "$@")
+    workflows='built-workflows'
+    if [ "$built" = "${FAKE_GH_LOST_COMMIT:-}" ]; then workflows='lost-workflows'; fi
     newest="$built built-workflows"
     if [ -s default_branch ]; then newest=$(<default_branch); fi
-    printf '{"data":{"repository":{"built":{"oid":"%s","file":{"oid":"built-workflows"}},"defaultBranchRef":{"target":{"oid":"%s","file":{"oid":"%s"}}}}}}\n' \
-      "$built" "${newest% *}" "${newest#* }"
+    printf '{"data":{"repository":{"built":{"oid":"%s","file":{"oid":"%s"}},"defaultBranchRef":{"target":{"oid":"%s","file":{"oid":"%s"}}}}}}\n' \
+      "$built" "$workflows" "${newest% *}" "${newest#* }"
     exit 0 ;;
   "api --include repos/o/r/git/ref/tags/$channel")
     if sha=$(read_tag); then
@@ -105,10 +112,10 @@ case "$*" in
     exit 0 ;;
   'api --method POST repos/o/r/releases '*)
     [ "$failure" != first ] || fail_gh first
-    [ "$failure" != refused ] || reject_403
+    [ "$failure" != refused ] || refuse
     if [ "$failure" = overtaken-at-create ]; then
       push_to_default_branch "$FAKE_GH_NEWEST" changed-workflows
-      reject_403
+      refuse
     fi
     field tag_name "$@" >draft2_tag
     field target_commitish "$@" >draft2_sha
@@ -132,7 +139,7 @@ case "$*" in
     draft=$(field draft "$@")
     if [ "$id" = 1 ] && [ "$draft" = true ]; then
       if [ "$has_target" = true ] && [ "${FAKE_GH_REJECT_OLD_TARGET:-false}" = true ]; then
-        reject_403
+        refuse
       fi
       [ "$failure" != retire ] || fail_gh retire
       : >live
@@ -143,12 +150,13 @@ case "$*" in
     elif [ "$draft" = false ]; then
       if [ "$id" = 1 ]; then
         if [ "$has_target" = true ] && [ "${FAKE_GH_REJECT_OLD_TARGET:-false}" = true ] && read_tag >/dev/null; then
-          reject_403
+          refuse
         fi
         if [ "$has_target" = true ] && [ "${FAKE_GH_REJECT_RESTORE_TAG:-false}" = true ] && ! read_tag >/dev/null; then
-          reject_403
+          refuse
         fi
         [ "$failure" != restore ] || fail_gh restore
+        [ "$failure" != restore-refused ] || refuse
       else
         [[ $failure != promote && $failure != restore ]] || fail_gh promote
         if [ "$failure" = drafted ] && [ "$(<draft2_tag)" != "$channel" ]; then

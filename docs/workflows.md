@@ -586,7 +586,7 @@ if: needs.tests.outputs.tested == 'true' && github.event_name != 'pull_request'
 
 ### When the smoke job fails
 
-Nothing is published, and the channel's tag stays on its last published build. The job's summary, repeated in the log
+Nothing is published, and the channel's release and tag stay as they are. The job's summary, repeated in the log
 of its step `Judge the walk`, says what failed, with the stack trace of a crash. R8 renamed the app's code there.
 Translate it with `retrace` from the Android SDK's command-line tools, here for a canary of the module `app`:
 
@@ -598,7 +598,8 @@ retrace smoke-report/app/build/outputs/mapping/smoke/mapping.txt smoke-report/re
 The artifact also has the device's log (`logcat.txt`) and Gradle's (`walk.log`). Under `Suspect commits`, the summary
 lists every commit since the channel's last published build, those whose own canary was replaced included. If that
 build passed the walk, one of them broke the app or the walk. `None` means that build has the same commits: look for a
-cause outside the code. Before the channel's first publish, the summary names only the tested commit.
+cause outside the code. If the channel has no tag, as before its first publish, the summary names only the tested
+commit.
 
 ### Shared test inputs
 
@@ -663,13 +664,14 @@ The workflow leaves the channel as it is when
 ### When a workflow change overtakes a run
 
 If the files under `.github/workflows` on the default branch change while a canary or nightly runs, that run publishes
-nothing. The channel keeps its release, tag and files, except possibly after
+nothing and leaves the channel as it is, except possibly after
 [a change in the last seconds](#a-workflow-change-in-the-last-seconds). Other commits on the default branch don't stop
 a run.
 
 The run still ends green, its `publish` job included, so green alone doesn't mean published. A run that was overtaken
 says so in a notice that starts with `No canary published from` or `No nightly published from` and names its own commit
-and the newer one. You find the notice in:
+and the newer one. The notice also says that the channel's release is unchanged, or that the channel has no release. You
+find it in:
 
 - the annotations on the run's page
 - the run's summary, below the release notes
@@ -689,8 +691,24 @@ run, or one you start by hand.
 The `publish` job compares the workflow files before it creates the release and again after it uploads the files. Then
 it takes down the channel's old release and tag and publishes the new release. If the workflows change in those seconds,
 GitHub can refuse the new release, and the run fails. The job then tries to restore the old release and tag, which
-GitHub may refuse too. In that case the channel has no release and no tag. A later run of the channel tries to restore
-them before it publishes, and fails if GitHub refuses again.
+GitHub may refuse too. In that case the channel has no release and no tag, and the log says
+`the canary channel lost its release; the next canary run publishes a new one` (`nightly` for a nightly).
+
+The old release stays as a draft. Nobody needs to delete it: the next publish on the channel does.
+
+The channel's next run tries the restore again. If GitHub refuses it because of the workflow files, the run goes on
+without it and publishes its own build, unless a workflow change overtakes this run too. The notes still list the
+changes since the lost release. The refused restore is expected in the log of a green run: the step
+`Recover and read the previous canary release` shows the failed call, then a line that starts with
+`The canary channel has no release: GitHub refuses to restore the release of`.
+
+If the last step, making the uploaded release public, fails, the job tries the restore once more. When GitHub accepts it
+this time, the run still fails, but the channel has its old release and tag again, and nobody needs to do anything. The
+log says
+`nothing published, but the canary channel has its lost release of <commit> back; the next canary run replaces it`.
+
+If the restore fails for any other reason, such as a rate limit or a server error, the run fails and its log names the
+call.
 
 ### When GitHub has no runner
 

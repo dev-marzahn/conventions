@@ -13,7 +13,7 @@ status=0
 gh "$@" >"$out_file" || status=$?
 if [ "$status" -ne 0 ]; then
   printf '%s: %s failed (exit %d)\n' "$caller" "$label" "$status" >&2
-  if [ -s "$out_file" ]; then cat "$out_file" >&2; fi
+  if [ -s "$out_file" ]; then printf '%s\n' "$(<"$out_file")" >&2; fi
   exit "$status"
 fi
 cat "$out_file"

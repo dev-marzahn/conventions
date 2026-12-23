@@ -30,42 +30,37 @@ done
 
 releases="repos/$repository/releases"
 refs="repos/$repository/git/refs"
-snapshot=${CHANNEL_SNAPSHOT:?missing reconciled channel state}
+read -r snapshot lost <<<"${CHANNEL_SNAPSHOT:?missing reconciled channel state}"
 old_id=${snapshot%:*}
 previous=${snapshot#*:}
+superseded=${old_id:-${lost%:*}}
 
 end_as_overtaken() {
-  local newest=$1 notice
-  notice="No $channel published from $commit: the default branch is now at $newest, which has other workflow files, and GitHub refuses a release of the older commit. The $channel release is unchanged. The next $channel run on the default branch publishes the newer commit."
+  local newest=$1 notice channel_now="The $channel release is unchanged."
+  if [ -z "$old_id" ]; then channel_now="The $channel channel has no release."; fi
+  notice="No $channel published from $commit: the default branch is now at $newest, which has other workflow files, and GitHub refuses a release of the older commit. $channel_now The next $channel run on the default branch publishes the newer commit."
   echo "::notice::$notice"
   printf '\n%s\n' "$notice" >>"$GITHUB_STEP_SUMMARY"
   exit 0
 }
 
-end_if_overtaken() {
-  local newest
-  newest=$("$script_dir/overtaken-by.sh" "$repository" "$commit")
-  if [ -n "$newest" ]; then end_as_overtaken "$newest"; fi
-}
-
 create_draft() {
-  "$script_dir/gh-call.sh" publish "POST $releases (create draft)" api --method POST "$releases" \
+  "$script_dir/gh-call-at-commit.sh" "$repository" "$commit" publish "POST $releases (create draft)" \
+    api --method POST "$releases" \
     -f "tag_name=$stage" -f "target_commitish=$commit" \
     -F draft=true -F prerelease=true -f "name=$title" -F "body=@$notes_file" --jq '.id'
 }
 
-end_if_overtaken
+newest=$("$script_dir/overtaken-by.sh" "$repository" "$commit")
+if [ -n "$newest" ]; then end_as_overtaken "$newest"; fi
 stage="$channel-stage-$(uuidgen)"
-create_log=$(mktemp)
 create_status=0
-draft=$(create_draft 2>"$create_log") || create_status=$?
-create_errors=$(<"$create_log")
-rm "$create_log"
-if [ -n "$create_errors" ]; then echo "$create_errors" >&2; fi
-if [ "$create_status" -ne 0 ]; then
-  if [[ $create_errors == *'(HTTP 403)'* ]]; then end_if_overtaken; fi
-  exit "$create_status"
-fi
+answer=$(create_draft) || create_status=$?
+case $create_status in
+  0) draft=$answer ;;
+  3) end_as_overtaken "$answer" ;;
+  *) exit "$create_status" ;;
+esac
 [[ $draft =~ ^[0-9]+$ ]] || die 'missing draft id'
 
 promote() {
@@ -95,7 +90,9 @@ reconcile() {
   local actual
   actual=$("$script_dir/recover.sh" "$repository" "$channel" "$snapshot" "$draft:$commit") || die 'recovery incomplete; retry publication'
   if [ "$actual" = "$draft:$commit" ]; then exit 0; fi
-  [ "$actual" = "$snapshot" ] || die 'unexpected channel state after recovery'
+  [ "$actual" != ": $snapshot" ] || die "the $channel channel lost its release; the next $channel run publishes a new one"
+  [ "$actual" != "$lost" ] || die "nothing published, but the $channel channel has its lost release of ${lost#*:} back; the next $channel run replaces it"
+  [ "$actual" = "$CHANNEL_SNAPSHOT" ] || die 'unexpected channel state after recovery'
 }
 trap reconcile EXIT
 if [ -n "$old_id" ]; then
@@ -108,7 +105,7 @@ promote "$draft"
 trap - EXIT
 actual=$("$script_dir/snapshot.sh" "$repository" "$channel")
 [ "$actual" = "$draft:$commit" ] || die 'published channel does not match the build'
-if [ -n "$old_id" ]; then
-  "$script_dir/gh-call.sh" publish "DELETE $releases/$old_id (cleanup)" api --method DELETE "$releases/$old_id" >/dev/null ||
-    echo "::warning::Superseded draft $old_id remains"
+if [ -n "$superseded" ]; then
+  "$script_dir/gh-call.sh" publish "DELETE $releases/$superseded (cleanup)" api --method DELETE "$releases/$superseded" >/dev/null ||
+    echo "::warning::Superseded draft $superseded remains"
 fi

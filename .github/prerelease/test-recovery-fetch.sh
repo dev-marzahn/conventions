@@ -100,3 +100,16 @@ grep -Fq "::error::Restored canary tag points to $head, expected $previous" <<<"
   exit 1
 }
 [ ! -s "$GITHUB_OUTPUT" ] || { echo "expected empty GITHUB_OUTPUT on mismatch" >&2; exit 1; }
+
+reset_crash
+checkout_lost="$work/checkout-lost"
+git clone -q --no-local --branch main "$remote" "$checkout_lost"
+(
+  cd "$checkout_lost"
+  FAKE_GH_LOST_COMMIT="$previous" FAKE_GH_REJECT_RESTORE_TAG=true PATH="$bin_dir:$PATH" bash -euo pipefail -c "$previous_step"
+)
+grep -qx "commit=$previous" "$GITHUB_OUTPUT"
+grep -qx "CHANNEL_SNAPSHOT=: 1:$previous" "$GITHUB_ENV"
+lost_notes=$(cd "$checkout_lost" && "$scripts/notes.sh" canary "$head" "$previous" \
+  https://example.com/o/r https://example.com/o/r/actions/runs/1)
+[ "$lost_notes" = "$notes" ] || { echo "notes since a lost release differ: $lost_notes" >&2; exit 1; }

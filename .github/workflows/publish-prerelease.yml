@@ -77,7 +77,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           state=$("$SCRIPTS/recover.sh" "$GITHUB_REPOSITORY" "$CHANNEL")
-          previous=${state#*:}
+          read -r current lost <<<"$state"
+          previous=${lost:-$current}
+          previous=${previous#*:}
+          previous_ref=refs/tags/$CHANNEL
+          if [ -n "$lost" ]; then previous_ref=$previous; fi
           if [ -n "$previous" ] && ! git rev-parse --verify --quiet "$previous^{commit}" >/dev/null; then
             git_args=()
             if [ -n "${GH_TOKEN:-}" ]; then
@@ -85,8 +89,8 @@ jobs:
               basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
               git_args+=(-c "http.${server%/}/.extraheader=AUTHORIZATION: basic $basic")
             fi
-            git ${git_args[@]+"${git_args[@]}"} fetch --no-tags origin "+refs/tags/$CHANNEL:refs/tags/$CHANNEL"
-            fetched=$(git rev-parse --verify "refs/tags/$CHANNEL^{commit}")
+            git ${git_args[@]+"${git_args[@]}"} fetch --no-tags origin "$previous_ref"
+            fetched=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
             [ "$fetched" = "$previous" ] || { echo "::error::Restored $CHANNEL tag points to $fetched, expected $previous"; exit 2; }
           fi
           echo "commit=$previous" >>"$GITHUB_OUTPUT"
