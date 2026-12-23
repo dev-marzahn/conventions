@@ -1,5 +1,8 @@
 import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import dev.marzahn.conventions.gradle.UnitTests
+import dev.marzahn.conventions.gradle.addHostTestsToHeavyTier
 import dev.marzahn.conventions.gradle.registerTestTiers
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
@@ -42,6 +45,11 @@ pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
                 compileTasks = provider { targets.mainCompileTasks() },
             ),
         )
+        pluginManager.withPlugin("com.android.kotlin.multiplatform.library") {
+            project.extensions.getByType<KotlinMultiplatformAndroidComponentsExtension>().onVariants { variant ->
+                addHostTestsToHeavyTier(variant)
+            }
+        }
     }
 }
 
@@ -61,4 +69,9 @@ pluginManager.withPlugin("com.android.application") {
             compileTasks = provider { setOf("compileDebugKotlin") },
         ),
     )
+    extensions.getByType<ApplicationAndroidComponentsExtension>().onVariants { variant ->
+        if (variant.name != "debug") {
+            addHostTestsToHeavyTier(variant)
+        }
+    }
 }
