@@ -1,6 +1,7 @@
 package dev.marzahn.conventions.gradle
 
 import com.android.build.api.variant.AndroidComponentsExtension
+import dev.marzahn.conventions.gradle.selection.registerTestSelection
 import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.Task
@@ -17,7 +18,8 @@ import org.gradle.language.base.plugins.LifecycleBasePlugin
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
-private const val AFFECTED_CHECK = "affectedCheck"
+internal const val AFFECTED_CHECK = "affectedCheck"
+internal const val AFFECTED_CHECK_PLUGIN = "conventions.affected-check"
 
 interface AffectedCheckExtension {
     val baseBranch: Property<String>
@@ -25,14 +27,16 @@ interface AffectedCheckExtension {
 
 internal fun Project.registerAffectedCheck() {
     if (this != rootProject) {
-        throw GradleException("Apply conventions.affected-check to the root project, not to $displayName.")
+        throw GradleException("Apply $AFFECTED_CHECK_PLUGIN to the root project, not to $displayName.")
     }
     val extension = extensions.create<AffectedCheckExtension>(AFFECTED_CHECK)
     extension.baseBranch.convention(REMOTE_DEFAULT_BRANCH)
     val changedFiles = registerChangedFiles(extension.baseBranch)
+    registerTestSelection(changedFiles)
     val affectedCheck = tasks.register(AFFECTED_CHECK) {
         group = LifecycleBasePlugin.VERIFICATION_GROUP
-        description = "Lists what changed since the base branch and compiles every target of every module."
+        description = "Compiles every target of every module and runs the fast tests that a change since the base " +
+            "branch can reach."
         dependsOn(changedFiles)
     }
     allprojects { affectedCheck.dependOnCompileTasksOf(this) }

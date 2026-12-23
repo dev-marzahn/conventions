@@ -12,7 +12,7 @@ internal sealed interface Reached {
 
 internal class ClassGraph(
     classPath: List<ModuleClassFiles>,
-    private val constantsBySourceFile: Map<String, Set<String>>,
+    private val constantUses: ConstantUses,
 ) {
     private val classes: Map<String, ClassInModule> = buildMap {
         classPath.forEach { module ->
@@ -25,29 +25,19 @@ internal class ClassGraph(
     private val next: Map<Reached, Set<Reached>> =
         classes.values.flatMap { listOf(Reached.Code(it), Reached.Constants(it)) }.associateWith(::reachedDirectlyFrom)
 
-    val sourceFiles: Set<String> = classes.values.mapNotNullTo(sortedSetOf(), ::sourceFileOf)
+    val sourceFiles: Set<ModuleSource> =
+        classes.values.mapNotNullTo(sortedSetOf(compareBy({ it.module }, { it.name }))) { owner ->
+            sourceFileOf(owner)?.let { ModuleSource(owner.module, it) }
+        }
 
     operator fun get(className: String): ClassInModule? = classes[className]
-
-    fun classFilesNamed(classNames: List<String>): List<ClassFile> = classNames.mapNotNull { classes[it]?.classFile }
-
-    fun withSupertypes(classFile: ClassFile): Set<ClassFile> =
-        closure(listOf(classFile)) { classFilesNamed(it.supertypes) }
-
-    fun withMetaAnnotations(annotations: List<AnnotationUse>): List<AnnotationUse> =
-        annotations +
-            closure(annotationClasses(annotations)) { annotationClasses(it.annotations) }.flatMap { it.annotations }
-
-    private fun annotationClasses(annotations: List<AnnotationUse>): List<ClassFile> =
-        classFilesNamed(annotations.map { it.className })
 
     fun sourceFileOf(owner: ClassInModule): String? =
         generateSequence(owner) { it.classFile.enclosingName?.let(classes::get) }
             .firstNotNullOfOrNull { it.classFile.sourceFile }
 
-    fun distancesFrom(starts: List<ClassInModule>): Map<Reached, Int> {
-        val distances = mutableMapOf<Reached, Int>()
-        starts.associateTo(distances) { Reached.Code(it) to 0 }
+    fun distancesFrom(starts: List<Reached>): Map<Reached, Int> {
+        val distances = starts.associateWithTo(mutableMapOf()) { 0 }
         val queue = ArrayDeque(distances.keys)
         while (queue.isNotEmpty()) {
             val current = queue.removeFirst()
@@ -69,16 +59,6 @@ internal class ClassGraph(
     }
 
     private fun constantsNamedInFileOf(owner: ClassInModule): Set<Reached> =
-        constantsBySourceFile[sourceFileOf(owner)].orEmpty()
+        sourceFileOf(owner)?.let(constantUses::namedIn).orEmpty()
             .flatMapTo(mutableSetOf()) { ownersByConstant[it].orEmpty().map(Reached::Constants) }
-}
-
-internal fun closure(starts: List<ClassFile>, next: (ClassFile) -> List<ClassFile>): Set<ClassFile> {
-    val found = mutableSetOf<ClassFile>()
-    val queue = ArrayDeque(starts)
-    while (queue.isNotEmpty()) {
-        val current = queue.removeFirst()
-        if (found.add(current)) queue += next(current)
-    }
-    return found
 }

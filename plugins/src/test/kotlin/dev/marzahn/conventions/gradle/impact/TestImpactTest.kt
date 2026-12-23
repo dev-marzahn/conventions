@@ -29,11 +29,18 @@ class TestImpactTest {
 
         assertEquals(
             mapOf("SampleTest.kt" to 0, "app/Screen.kt" to 1, "data/Row.kt" to 1, "data/Store.kt" to 2),
-            impact.tests.single().distanceBySourceFile,
+            impact.testClasses.single().distanceBySourceFile,
         )
-        assertEquals(setOf(":app", ":data"), impact.tests.single().modules)
+        assertEquals(setOf(":app", ":data"), impact.testClasses.single().modules)
         assertEquals(
-            setOf("SampleTest.kt", "app/Screen.kt", "data/Row.kt", "data/Store.kt", "data/Unused.kt", "other/Other.kt"),
+            setOf(
+                ModuleSource(":app", "SampleTest.kt"),
+                ModuleSource(":app", "app/Screen.kt"),
+                ModuleSource(":data", "data/Row.kt"),
+                ModuleSource(":data", "data/Store.kt"),
+                ModuleSource(":data", "data/Unused.kt"),
+                ModuleSource(":unused", "other/Other.kt"),
+            ),
             impact.sourceFiles,
         )
     }
@@ -53,7 +60,7 @@ class TestImpactTest {
 
         assertEquals(
             mapOf("SampleTest.kt" to 0, "A.kt" to 1, "B.kt" to 2, "C.kt" to 2, "D.kt" to 3, "Shortcut.kt" to 1),
-            impact.tests.single().distanceBySourceFile,
+            impact.testClasses.single().distanceBySourceFile,
         )
     }
 
@@ -79,7 +86,7 @@ class TestImpactTest {
                 "data/Outer.kt" to 2,
                 "data/Inner.kt" to 2,
             ),
-            impact.tests.single().distanceBySourceFile,
+            impact.testClasses.single().distanceBySourceFile,
         )
     }
 
@@ -114,7 +121,7 @@ class TestImpactTest {
                 "data/Player.kt" to 2,
                 "data/Limits.kt" to 3,
             ),
-            impact.tests.single().distanceBySourceFile,
+            impact.testClasses.single().distanceBySourceFile,
         )
     }
 
@@ -142,7 +149,7 @@ class TestImpactTest {
                 "data/Spaced.kt" to 2,
                 "data/Annotated.kt" to 2,
             ),
-            impact.tests.single().distanceBySourceFile,
+            impact.testClasses.single().distanceBySourceFile,
         )
     }
 
@@ -175,7 +182,7 @@ class TestImpactTest {
 
         assertEquals(
             mapOf("SampleTest.kt" to 0, "app/Header.kt" to 1, "data/Commented.kt" to 2),
-            impact.tests.single().distanceBySourceFile,
+            impact.testClasses.single().distanceBySourceFile,
         )
     }
 
@@ -196,7 +203,7 @@ class TestImpactTest {
 
         assertEquals(
             listOf(mapOf("OneTest.kt" to 0, "app/Clock.kt" to 1), mapOf("TwoTest.kt" to 0, "app/Clock.kt" to 1)),
-            impact.tests.map { it.distanceBySourceFile },
+            impact.testClasses.map { it.distanceBySourceFile },
         )
     }
 
@@ -250,8 +257,8 @@ class TestImpactTest {
             "app/Lambdas.kt",
             "data/Later.kt",
         )
-        assertEquals(files, impact.sourceFiles)
-        assertEquals(files, impact.tests.single().distanceBySourceFile.keys)
+        assertEquals(files, impact.sourceFiles.mapTo(mutableSetOf()) { it.name })
+        assertEquals(files, impact.testClasses.single().distanceBySourceFile.keys)
     }
 
     @Test
@@ -266,133 +273,33 @@ class TestImpactTest {
 
         assertEquals(
             mapOf("SampleTest.kt" to 0, "Users.kt" to 1, "Id.kt" to 2),
-            impact.tests.single().distanceBySourceFile,
+            impact.testClasses.single().distanceBySourceFile,
         )
     }
 
     @Test
-    fun `a class is listed when JUnit finds a test in it that is not heavy`() {
+    fun `a class that shows no test is listed with all that it and its nested classes reach`() {
         sample.module(
-            ":testing",
-            "Heavy.kt" to "package dev.marzahn.conventions.testing\ninterface Heavy",
-            "Contract.kt" to "abstract class Contract { @org.junit.Test fun holds() {} }",
-            "Annotations.kt" to
-                """
-                import org.junit.jupiter.api.Tag
-                import org.junit.jupiter.api.Test
-
-                @Test annotation class FastTest
-                @Tag("heavy") @Test annotation class HeavyTest
-                """,
+            ":data",
+            "Store.kt" to "package data\nclass Store",
+            "Row.kt" to "package data\nclass Row",
         )
 
         val impact = sample.impactOfTests(
             ":app",
-            "Listed.kt" to
-                """
-                import org.junit.jupiter.api.Nested
-                import org.junit.jupiter.api.Tag
-                import org.junit.jupiter.api.Test
-
-                class InheritedTest : Contract()
-                class MetaAnnotatedTest { @FastTest fun runs() {} }
-                class NestedTest { @Nested inner class Inner { @Test fun runs() {} } }
-                class PartlyHeavyTest {
-                    @Test fun runs() {}
-                    @Tag("heavy") @Test fun heavy() {}
-                }
-                """,
-            "Left.kt" to
-                """
-                import dev.marzahn.conventions.testing.Heavy
-                import org.junit.experimental.categories.Category
-                import org.junit.jupiter.api.Nested
-                import org.junit.jupiter.api.Tag
-                import org.junit.jupiter.api.Tags
-                import org.junit.jupiter.api.Test
-
-                class Helper { fun help() {} }
-                abstract class Base { @Test fun runs() {} }
-                @Category(Heavy::class) class CategoryTest { @org.junit.Test fun heavy() {} }
-                @Tag("heavy") open class TaggedTest { @Test fun heavy() {} }
-                class TaggedChildTest : TaggedTest() { @Test fun alsoHeavy() {} }
-                @Tags(Tag("slow"), Tag("heavy")) class TagsTest { @Nested inner class Inner { @Test fun heavy() {} } }
-                class HeavyMethodsTest { @HeavyTest fun heavy() {} }
-                """,
+            "Rules.kt" to "class Rules { val store = data.Store(); class Nested { val row = data.Row() } }",
         )
 
         assertEquals(
-            listOf("InheritedTest", "MetaAnnotatedTest", "NestedTest", "PartlyHeavyTest"),
-            impact.tests.map { it.testClass },
-        )
-    }
-
-    @Test
-    fun `only a heavy tag or category that JUnit applies to a test makes it heavy`() {
-        val impact = sample.impactOfTests(
-            ":app",
-            "Listed.kt" to
-                """
-                import org.junit.jupiter.api.DisplayName
-                import org.junit.jupiter.api.Tag
-                import org.junit.jupiter.api.Test
-
-                @DisplayName("heavy") class NamedHeavyTest { @DisplayName("heavy") @Test fun runs() {} }
-                @Tag("heavy") class HeavyOuter {
-                    @Test fun heavy() {}
-                    class PlainNestedTest { @Test fun runs() {} }
-                }
-                """,
-        )
-
-        assertEquals(listOf("HeavyOuter", "NamedHeavyTest"), impact.tests.map { it.testClass })
-    }
-
-    @Test
-    fun `a class is listed when its tests may come from a base class or a library`() {
-        sample.library(
-            "retrying",
-            "Library.kt" to
-                """
-                package retrying
-
-                @org.junit.jupiter.api.Test annotation class RetryingTest
-                abstract class LibraryContract { @org.junit.jupiter.api.Test fun holds() {} }
-                """,
-        )
-
-        val impact = sample.impactOfTests(
-            ":app",
-            "Listed.kt" to
-                """
-                import org.junit.jupiter.api.Nested
-                import org.junit.jupiter.api.Test
-
-                class JUnit3Test : junit.framework.TestCase() { fun testRuns() {} }
-                class LibraryAnnotatedTest { @retrying.RetryingTest fun runs() {} }
-                class LibraryBaseTest : retrying.LibraryContract()
-                abstract class NestedContract { @Nested inner class Inner { @Test fun runs() {} } }
-                class NestedContractTest : NestedContract()
-                """,
-            "Left.kt" to
-                """
-                import org.junit.jupiter.api.Nested
-                import org.junit.jupiter.api.Tag
-                import org.junit.jupiter.api.Test
-
-                annotation class Marker
-                class Helper : Runnable, () -> Unit {
-                    @Marker @Deprecated("") override fun run() {}
-                    override fun invoke() {}
-                }
-                @Tag("heavy") class HeavyBaseTest : retrying.LibraryContract()
-                class HeavyNestedTest { @Tag("heavy") @Nested inner class Inner { @Test fun heavy() {} } }
-                """,
-        )
-
-        assertEquals(
-            listOf("JUnit3Test", "LibraryAnnotatedTest", "LibraryBaseTest", "NestedContract", "NestedContractTest"),
-            impact.tests.map { it.testClass },
+            listOf(
+                TestReach(
+                    testClass = "Rules",
+                    distanceBySourceFile = mapOf("Rules.kt" to 0, "data/Store.kt" to 1, "data/Row.kt" to 1),
+                    modules = setOf(":app", ":data"),
+                    usesKonsist = false,
+                ),
+            ),
+            impact.testClasses,
         )
     }
 
@@ -409,7 +316,7 @@ class TestImpactTest {
 
         assertEquals(
             mapOf("ArchitectureTest" to true, "PlainTest" to false),
-            impact.tests.associate { it.testClass to it.usesKonsist },
+            impact.testClasses.associate { it.testClass to it.usesKonsist },
         )
     }
 
@@ -425,7 +332,7 @@ class TestImpactTest {
 
         impact.writeTo(file)
 
-        assertEquals(listOf("app.AloneTest", "app.StoreTest"), impact.tests.map { it.testClass })
+        assertEquals(listOf("app.AloneTest", "app.StoreTest"), impact.testClasses.map { it.testClass })
         assertEquals(impact, TestImpact.read(file))
     }
 

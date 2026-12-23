@@ -51,7 +51,8 @@ class TestImpactTaskTest {
     private fun BuildResult.outcome(): TaskOutcome? = task(":testImpact")?.outcome
 
     private fun reachIn(checkout: File): Map<String, Int> =
-        TestImpact.read(checkout.resolve("build/impact.txt")).tests.single().distanceBySourceFile
+        TestImpact.read(checkout.resolve("build/affected-check/test-impact.txt"))
+            .testClasses.single().distanceBySourceFile
 
     private fun twoModuleSample(checkout: File, screen: String): SampleBuild =
         SampleBuild(checkout, "conventions.kotlin-jvm", BUILD_SCRIPT).apply {
@@ -72,35 +73,10 @@ class TestImpactTaskTest {
         const val SCREEN_FILE = "src/main/kotlin/Screen.kt"
         const val SCREEN = "class Screen { fun rows() = LIMIT * 2 }"
         const val BUILD_SCRIPT = """
-            apply(plugin = "conventions.test-tiers")
+            apply(plugin = "conventions.affected-check")
 
             dependencies {
                 implementation(project(":data"))
-            }
-
-            val dependencyClasses = configurations.testRuntimeClasspath.get().incoming.artifactView {
-                componentFilter { it is ProjectComponentIdentifier }
-            }.artifacts
-
-            tasks.register<dev.marzahn.conventions.gradle.impact.TestImpactTask>("testImpact") {
-                val objects = project.objects
-                fun moduleClasses(path: String, classes: Any) =
-                    objects.newInstance<dev.marzahn.conventions.gradle.impact.ModuleClasses>().apply {
-                        projectPath = path
-                        this.classes.from(classes)
-                    }
-                testClasses.projectPath = project.path
-                testClasses.classes.from(sourceSets.test.map { it.output.classesDirs })
-                mainClassesInClassPathOrder.add(moduleClasses(project.path, sourceSets.main.map { it.output.classesDirs }))
-                mainClassesInClassPathOrder.addAll(
-                    dependencyClasses.resolvedArtifacts.map { artifacts ->
-                        artifacts.map { artifact ->
-                            moduleClasses((artifact.id.componentIdentifier as ProjectComponentIdentifier).projectPath, artifact.file)
-                        }
-                    },
-                )
-                sourcesOfAllModules.from("src", "data/src")
-                impactFile = layout.buildDirectory.file("impact.txt")
             }
             """
     }

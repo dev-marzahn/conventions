@@ -8,9 +8,11 @@ import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Nested
 import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 
 interface ModuleClasses {
@@ -29,14 +31,9 @@ abstract class TestImpactTask : DefaultTask() {
     @get:Nested
     abstract val mainClassesInClassPathOrder: ListProperty<ModuleClasses>
 
-    @get:Internal
-    abstract val sourcesOfAllModules: ConfigurableFileCollection
-
-    @get:Input
-    val constantsBySourceFile: Map<String, Set<String>>
-        get() = constantsNamedIn(
-            sourcesOfAllModules.asFileTree.matching { include("**/*.kt", "**/*.java") }.map(SourceFile::read),
-        )
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val constantUsesFile: RegularFileProperty
 
     @get:OutputFile
     abstract val impactFile: RegularFileProperty
@@ -46,7 +43,7 @@ abstract class TestImpactTask : DefaultTask() {
         TestImpact.of(
             testClasses = testClasses.read(),
             mainClasses = mainClassesInClassPathOrder.get().map { it.read() },
-            constantsBySourceFile = constantsBySourceFile,
+            constantUses = ConstantUses.read(constantUsesFile.get().asFile),
         ).writeTo(impactFile.get().asFile)
     }
 }

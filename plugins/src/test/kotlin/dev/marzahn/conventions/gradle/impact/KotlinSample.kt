@@ -8,12 +8,7 @@ import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 
 internal class KotlinSample(private val dir: File) {
     private val classDirectories = linkedMapOf<String, File>()
-    private val libraries = mutableListOf<File>()
     private val sourceFiles = mutableListOf<File>()
-
-    fun library(name: String, vararg sources: Pair<String, String>) {
-        libraries += compile(name, sources.toMap())
-    }
 
     fun module(path: String, vararg sources: Pair<String, String>) {
         classDirectories[path] = compile("$path/main", sources.toMap())
@@ -24,7 +19,7 @@ internal class KotlinSample(private val dir: File) {
         return TestImpact.of(
             testClasses = ModuleClassFiles.read(path, listOf(testClasses)),
             mainClasses = classDirectories.map { (module, classes) -> ModuleClassFiles.read(module, listOf(classes)) },
-            constantsBySourceFile = constantsNamedIn(sourceFiles.map(SourceFile::read)),
+            constantUses = ConstantUses.of(sourceFiles.map(SourceFile::read)),
         )
     }
 
@@ -38,7 +33,7 @@ internal class KotlinSample(private val dir: File) {
         }
         sourceFiles += files
         val classes = root.resolve("classes").apply { mkdirs() }
-        val classPath = (classDirectories.values + libraries).map { it.path } + System.getProperty("java.class.path")
+        val classPath = classDirectories.values.map { it.path } + System.getProperty("java.class.path")
         val messages = ByteArrayOutputStream()
         val exitCode = K2JVMCompiler().exec(
             PrintStream(messages),
