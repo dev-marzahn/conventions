@@ -19,6 +19,7 @@ runs:
   using: composite
   steps:
     - name: Run the device tests
+      id: device-tests
       uses: ./.release-gating/.github/release-gating/emulator
       env:
         DEVICE_TEST_TASK: ${{ inputs.device-test-task }}
@@ -27,3 +28,9 @@ runs:
         api-level: ${{ inputs.api-level }}
         java-version: ${{ inputs.java-version }}
         working-directory: ${{ inputs.working-directory }}
+    - if: ${{ !cancelled() }}
+      uses: ./.release-gating/.github/release-gating/test-report
+      with:
+        reports: ${{ inputs.working-directory }}/**/build/outputs/androidTest-results/**/TEST-*.xml
+        title: Device tests on API ${{ inputs.api-level }}
+        outcome: ${{ steps.device-tests.outcome }}
