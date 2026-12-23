@@ -219,8 +219,7 @@ A blank variable counts as unset.
 
 - **All four set**: the plugin creates the `release` signing config from them and signs the `release` build type
   with it.
-- **None set**: the release APK is built unsigned (`*-release-unsigned.apk`), as on a developer's machine or in a
-  pull request's check.
+- **None set**: the release APK is built unsigned (`*-release-unsigned.apk`), as on a developer's machine.
 - **Some set**: every release build fails before it starts, with
   `Incomplete Android release signing configuration; missing environment variables:` and each missing name.
 
