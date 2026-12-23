@@ -17,4 +17,4 @@ jobs:
           repository: dev-marzahn/conventions
           path: .conventions
           fetch-depth: 0
-      - run: git -C .conventions tag | node .conventions/keeping-up/drift.mjs .
+      - run: node .conventions/keeping-up/drift.mjs .

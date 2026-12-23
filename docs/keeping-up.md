@@ -1,12 +1,12 @@
 # Keeping up
 
-The Renovate preset that opens a bump pull request in each consumer, and the drift check that fails a consumer more than one release behind.
+The Renovate preset that opens a bump pull request in each consumer, and the drift check that fails a consumer whose oldest pin has been superseded for more than 7 days.
 
 ## The Renovate preset
 
 Install [Mend's hosted Renovate GitHub app](https://github.com/apps/renovate). Grant it access to each repo that extends the preset. It needs no access to other repos for this setup.
 
-Without the app, Renovate opens no bump pull request. Update the pins by hand or the [drift check](#the-drift-check) fails on the consumer's pull requests once the oldest pin falls two releases behind.
+Without the app, Renovate opens no bump pull request. Update the pins by hand, or the consumer's nightly [drift check](#the-drift-check) fails once the oldest pin has been superseded for more than 7 days.
 
 Look for the **Configure Renovate** onboarding pull request or, after a release, a bump pull request from `renovate/conventions`.
 
@@ -43,31 +43,75 @@ The hosted app runs on its own schedule and caches tag lookups, so the bump pull
 
 ## The drift check
 
-A consumer calls the drift job from its pull request workflow, at the same tag as the rest:
+A consumer runs the drift job every night in a workflow file of its own, `.github/workflows/drift.yml`, at the same tag as its other pins:
 
 ```yaml
+name: Drift
+on:
+  schedule:
+    - cron: '45 2 * * *'
+  workflow_dispatch:
 jobs:
   drift:
+    permissions:
+      contents: read
     uses: dev-marzahn/conventions/.github/workflows/drift.yml@X.Y.Z
 ```
 
-It checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow or the signing action from this repo. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored). It passes at the latest release or one behind, and fails two or more behind, on a version that is no release, and when nothing is pinned. Its log names the file and version that decided:
+Keep the job out of two other workflows:
+
+- **The pull request workflow.** A pin becomes too old as time passes, so the job would fail pull requests that never touched it.
+- **The nightly workflow.** A nightly skips its tests only on a commit where [an earlier nightly run succeeded](workflows.md#nightly-tests), and so does [a release](workflows.md#with-gradle). A failed drift job fails the whole run, so until the pin moves the heavy tests would run again every night and at a release, even on a commit they already passed on.
+
+The job checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow or the signing action from this repo. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored).
+
+| Oldest pin | Result |
+| --- | --- |
+| The newest release, however old | Passes |
+| Superseded for 7 days or less, however many releases behind | Passes |
+| Superseded for more than 7 days | Fails |
+
+The 7 days start at the date of the first release newer than the pin, patch releases included. A release's date is the commit date of the tagged commit, or the tag's own date if the tag is annotated. Later releases don't restart the 7 days. The job also fails if any pin is a version that is no release, or if nothing is pinned.
+
+For a superseded pin, the log names the file, the pinned release, the days since it was superseded (rounded up to a tenth) and the newest release:
 
 ```text
-settings.gradle.kts pins 100.9.0, 2 of 1 allowed releases behind 101.0.0.
+settings.gradle.kts pins 100.0.0, superseded for 8 of 7 allowed days; the newest release is 101.0.0.
 ```
 
-The script is `keeping-up/drift.mjs`, always run from this repo's default branch. To try it on a checkout:
+The script is `keeping-up/drift.mjs`, always run from this repo's default branch, whichever tag the consumer pins. To try it on an app's checkout, run this at the root of a checkout of this repo:
 
 ```sh
-git ls-remote --tags --refs https://github.com/dev-marzahn/conventions | cut -d/ -f3- | node keeping-up/drift.mjs ../my-app
+git fetch --tags
+node keeping-up/drift.mjs ../my-app
 ```
+
+### Moving the job to its own workflow
+
+If your pull request or nightly workflow already calls the job:
+
+1. Find the call:
+
+   ```sh
+   grep -rn 'conventions/.github/workflows/drift.yml' .github/workflows
+   ```
+
+2. In the workflow it names, delete the whole job that holds that `uses:` line, usually `drift`.
+3. In the same workflow, remove that job's id from every `needs:`, and delete a `needs:` that named only this job. Remove any `needs.<job id>` from expressions too.
+4. If a branch rule requires the job's status check, remove that requirement. A required check that no job reports blocks every pull request.
+5. Add `.github/workflows/drift.yml` as shown above, with the tag your other pins use.
+6. Correct any doc in your repo that says the drift check runs on pull requests or in the nightly.
+7. After the merge, start the workflow once and read its log. GitHub runs the schedule and accepts a manual run only once the file is on the default branch:
+
+   ```sh
+   gh workflow run drift.yml
+   ```
 
 ## Tests
 
 Use Node.js 26.15.1 as in CI, with `npm` and `npx` on the `PATH`. The check reads `engines.node` from the pinned Renovate package on npm and reports the supported range if your version falls outside it. Run `:keeping-up:nodeTest` through Gradle or `node keeping-up/check.mjs` directly:
 
-- the drift check on a consumer at the latest release, one and two behind, with disagreeing pins, an unreleased pin and no pin, against a fixed tag list;
+- the drift check on a consumer at the newest release, and with a pin superseded for less than, exactly and more than 7 days, disagreeing pins, an unreleased pin and no pin, against tags with fixed dates;
 - Renovate's validator on the preset, and Renovate run offline on a consumer extending it, with local Git tags and an HTTP server that advertises a newer Gradle version on the default branch than at the latest tag: every conventions pin and the wrapper land on the one branch, the wrapper stops at the published Gradle version, and the Gradle manager leaves the conventions coordinates to the preset.
 
 The Renovate version is pinned in `keeping-up/runtime.mjs`. The local server tests the tag path, not jsDelivr's cache. After publishing, compare the [live alias](https://cdn.jsdelivr.net/gh/dev-marzahn/conventions@latest/gradle-version.txt) with the tagged file before checking the wrapper update.
