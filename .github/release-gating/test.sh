@@ -16,7 +16,7 @@ if [[ ${0##*/} == gh ]]; then
     printf 'HTTP/2.0 200 OK\r\n\r\n{"status":"%s"}' "${compare_status:-identical}"
     exit 0
   fi
-  pattern='^repos/o/r/actions/workflows/([^/]+)/runs\?head_sha=([^&]+)(&status=([a-z]+))?&per_page=1$'
+  pattern='^repos/o/r/actions/workflows/([^/]+)/runs\?head_sha=([^&]+)(&status=([a-z]+))?&per_page=100&page=1$'
   [[ $3 =~ $pattern ]] || exit 2
   workflow=${BASH_REMATCH[1]}
   commit=${BASH_REMATCH[2]}
@@ -227,5 +227,7 @@ gate_usage 'an unknown lookup choice' push nightly.yml abc1234 skip
 gate_usage 'five arguments' push nightly.yml abc1234 fail main
 gate_usage 'empty default branch' push nightly.yml abc1234 fail '' 100.2.0
 gate_usage 'empty tag' push nightly.yml abc1234 fail main ''
+
+"$here/test-promote.sh" || failed=1
 
 exit "$failed"

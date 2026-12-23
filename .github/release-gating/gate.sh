@@ -35,11 +35,9 @@ fi
 green_run=''
 if [ "$event" != workflow_dispatch ] && [ -n "$nightly" ]; then
   lookup=0
-  runs=$("$(dirname "$0")/../prerelease/gh-get.sh" \
-    "repos/$GITHUB_REPOSITORY/actions/workflows/$nightly/runs?head_sha=$commit&status=success&per_page=1") ||
-    lookup=$?
+  green_runs=$("$(dirname "$0")/green-nightlies.sh" "$nightly" "$commit") || lookup=$?
   case $lookup in
-    0) green_run=$(jq -r '.workflow_runs[0].html_url // empty' <<<"$runs") ;;
+    0) green_run=$(jq -rs '.[0].html_url // empty' <<<"$green_runs") ;;
     1) ;;
     *)
       [ "$on_lookup_error" = run-tests ] || exit "$lookup"
