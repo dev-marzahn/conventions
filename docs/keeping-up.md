@@ -61,7 +61,10 @@ jobs:
 Keep the job out of two other workflows:
 
 - **The pull request workflow.** A pin becomes too old as time passes, so the job would fail pull requests that never touched it.
-- **The nightly workflow.** A nightly skips its tests only on a commit where [an earlier nightly run succeeded](workflows.md#nightly-tests), and so does [a release](workflows.md#with-gradle). A failed drift job fails the whole run, so until the pin moves the heavy tests would run again every night and at a release, even on a commit they already passed on.
+- **The nightly workflow.** A failed drift job fails the whole nightly run, even when its tests passed. Until the pin moves:
+  - A repo that [promotes nightlies](workflows.md#promoting-a-nightly) can't release those commits. The promotion refuses a commit without a successful nightly run, with `No nightly passed on`.
+  - In a Gradle repo that releases from [a tag pushed by hand](workflows.md#pushing-a-tag-by-hand), the heavy tests run again at the release, even on a commit they already passed on.
+  - The scheduled nightly runs its tests again every night, even on the same commit, because it skips them only after [a successful run](workflows.md#nightly-tests).
 
 The job checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow or an action from this repo. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored).
 
