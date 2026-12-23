@@ -64,9 +64,17 @@ elif [ -n "$backup" ]; then
     fi
     restore_args+=(-f "target_commitish=$previous")
   fi
-  "$scripts/gh-call.sh" recover "PATCH $releases/$backup (restore)" api --method PATCH "$releases/$backup" \
-    "${restore_args[@]}" >/dev/null
-  state="$backup:$previous"
+  restore_status=0
+  "$scripts/gh-call-at-commit.sh" "$1" "$previous" recover "PATCH $releases/$backup (restore)" \
+    api --method PATCH "$releases/$backup" "${restore_args[@]}" >/dev/null || restore_status=$?
+  if [ "$restore_status" -eq 0 ]; then
+    state="$backup:$previous"
+  elif [ "$restore_status" -eq 3 ] && [ "$tag" != "$previous" ]; then
+    echo "The $channel channel has no release: GitHub refuses to restore the release of $previous, because the default branch has other workflow files. Its draft $backup stays until the next $channel is published." >&2
+    state=": $backup:$previous"
+  else
+    exit "$restore_status"
+  fi
 elif "$matched"; then
   "$scripts/gh-call.sh" recover "DELETE $ref (orphan tag)" api --method DELETE "$ref" >/dev/null
   state=:

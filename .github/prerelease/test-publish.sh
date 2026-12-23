@@ -233,13 +233,16 @@ grep -Fq "app.zip#app.zip ($commit)" "$work/calls"
 
 newest=3333333333333333333333333333333333333333
 export FAKE_GH_NEWEST="$newest" GITHUB_STEP_SUMMARY="$work/summary"
-publish_with_default_branch_at() {
-  reset_channel
+run_with_default_branch_at() {
   echo "$1" >"$work/default_branch"
   : >"$work/calls"
   : >"$GITHUB_STEP_SUMMARY"
   result=0
   run "$work/linux/app.zip" >"$work/out" 2>"$work/err" || result=$?
+}
+publish_with_default_branch_at() {
+  reset_channel
+  run_with_default_branch_at "$1"
 }
 expect_channel_kept() {
   [[ $(<"$work/live") == 1 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$old" && ! -s $work/draft1_tag && ! -s $work/draft2_tag ]] ||
@@ -284,6 +287,104 @@ FAKE_GH_FAIL=lookup publish_with_default_branch_at "$newest changed-workflows"
 [ "$result" != 0 ] || fail 'a failed lookup of the default branch did not fail the run'
 expect_channel_kept 'a failed lookup of the default branch'
 assert_err lookup 'overtaken-by: POST graphql (workflow files of the default branch) failed' 'simulated lookup failure' "$work/err"
+
+FAKE_GH_REFUSAL=404 FAKE_GH_FAIL=overtaken-at-create publish_with_default_branch_at "$commit built-workflows"
+expect_ended_as_overtaken 'a run overtaken as it creates the draft, told by a 404'
+
+FAKE_GH_REFUSAL=404 FAKE_GH_FAIL=refused publish_with_default_branch_at "$newest built-workflows"
+[ "$result" != 0 ] || fail 'a 404 with the same workflow files did not fail the run'
+expect_channel_kept 'a 404 with the same workflow files'
+assert_err refused-404 'publish: POST repos/o/r/releases (create draft) failed' 'Not Found' "$work/err"
+
+export FAKE_GH_LOST_COMMIT="$old" FAKE_GH_REJECT_RESTORE_TAG=true
+lose_release() {
+  reset_channel
+  : >"$work/live"
+  : >"$work/live_tag"
+  : >"$work/tag"
+  echo "$stage-old-$old" >"$work/draft1_tag"
+  echo main >"$work/draft1_sha"
+}
+expect_published_without_restore() {
+  [[ $result == 0 && $(<"$work/live") == 2 && $(<"$work/live_tag") == nightly && $(<"$work/tag") == "$commit" && ! -s $work/draft1_tag ]] ||
+    fail "$1 did not publish the build: $(<"$work/err")"
+  grep -Fq "app.zip#app.zip ($commit)" "$work/calls" || fail "$1 published without its files"
+}
+expect_release_still_lost() {
+  [[ ! -s $work/live && ! -s $work/tag && $(<"$work/draft1_tag") == *"-old-$old" ]] || fail "$1 did not leave the lost release's draft in place"
+  FAKE_GH_FAIL=none run_with_default_branch_at "$commit built-workflows"
+  expect_published_without_restore "the run after $1"
+}
+
+for FAKE_GH_REFUSAL in 403 404; do
+  export FAKE_GH_REFUSAL
+  lose_release
+  FAKE_GH_FAIL=none run_with_default_branch_at "$commit built-workflows"
+  expect_published_without_restore "a run whose restore was refused with a $FAKE_GH_REFUSAL"
+done
+unset FAKE_GH_REFUSAL
+
+lose_release
+echo "$commit" >"$work/tag"
+echo "$stage" >"$work/draft2_tag"
+echo "$commit" >"$work/draft2_sha"
+FAKE_GH_FAIL=none run_with_default_branch_at "$commit built-workflows"
+expect_published_without_restore 'a run after an interrupted promotion'
+
+expect_restore_failure() {
+  local label=$1 call=$2 body=$3
+  [ "$result" != 0 ] || fail "$label did not fail the run"
+  [ -s "$work/draft1_tag" ] || fail "$label lost the retired draft"
+  assert_err "$label" "$call" "$body" "$work/err"
+  if grep -Fq 'api --method POST' "$work/calls"; then fail "$label went on to publish"; fi
+}
+restore_call='recover: PATCH repos/o/r/releases/1 (restore) failed'
+
+lose_release
+FAKE_GH_REJECT_RESTORE_TAG=false FAKE_GH_FAIL=restore run_with_default_branch_at "$commit built-workflows"
+expect_restore_failure 'a restore that hit a server error' "$restore_call" 'simulated restore failure'
+
+lose_release
+FAKE_GH_LOST_COMMIT='' FAKE_GH_FAIL=none run_with_default_branch_at "$commit built-workflows"
+expect_restore_failure 'a refused restore with the same workflow files' "$restore_call" 'Resource not accessible by integration'
+
+lose_release
+echo "$old" >"$work/tag"
+FAKE_GH_FAIL=restore-refused run_with_default_branch_at "$commit built-workflows"
+expect_restore_failure 'a refused restore whose tag still exists' "$restore_call" 'Resource not accessible by integration'
+
+lose_release
+FAKE_GH_FAIL=lookup run_with_default_branch_at "$commit built-workflows"
+expect_restore_failure 'a refused restore with a failed lookup' \
+  'overtaken-by: POST graphql (workflow files of the default branch) failed' 'simulated lookup failure'
+
+for moment in none overtaken-at-create overtaken-at-upload; do
+  lose_release
+  default_branch="$commit built-workflows"
+  if [ "$moment" = none ]; then default_branch="$newest changed-workflows"; fi
+  FAKE_GH_FAIL=$moment run_with_default_branch_at "$default_branch"
+  label="a run without a release to restore, overtaken at '$moment'"
+  [ "$result" = 0 ] || fail "$label failed: $(<"$work/err")"
+  for file in "$work/out" "$GITHUB_STEP_SUMMARY"; do
+    grep -Fq 'The nightly channel has no release.' "$file" || fail "$label did not say so in ${file##*/}: $(<"$file")"
+    if grep -Fq unchanged "$file"; then fail "$label called the missing release unchanged"; fi
+  done
+  [ ! -s "$work/draft2_tag" ] || fail "$label left its own draft"
+  expect_release_still_lost "$label"
+done
+
+for moment in first upload inventory promote; do
+  lose_release
+  FAKE_GH_FAIL=$moment run_with_default_branch_at "$commit built-workflows"
+  [ "$result" != 0 ] || fail "a run without a release to restore passed despite a failure at '$moment'"
+  expect_release_still_lost "a run without a release to restore, failed at '$moment'"
+done
+
+FAKE_GH_FAIL=promote publish_with_default_branch_at "$commit built-workflows"
+[ "$result" != 0 ] || fail 'a run that lost the release passed'
+grep -Fqx 'publish: the nightly channel lost its release; the next nightly run publishes a new one' "$work/err" ||
+  fail "a run that lost the release did not say so: $(<"$work/err")"
+expect_release_still_lost 'the run that lost the release'
 
 if [ -s "$work/unexpected" ]; then cat "$work/unexpected" >&2; exit 1; fi
 exit "$failed"
