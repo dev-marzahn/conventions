@@ -6,24 +6,30 @@ inputs a consumer passes, and two actions, for [flaky tests in a Vitest repo](#i
 release](../README.md#pinning-a-release)).
 
 No workflow takes a secret; the signing action reads the ones its job passes it. Grant the calling job the permissions
-in the table. `gradle-check.yml` runs with whatever the caller grants ([its permissions](#the-checks-permissions)); the
-jobs of the other workflows ask for the least they need.
+in the table. `gradle-check.yml` and `command-check.yml` run with whatever the caller grants
+([their permissions](#the-checks-permissions)); the jobs of the other workflows ask for the least they need.
 
 | File | Runs | Caller grants |
 | --- | --- | --- |
 | `gradle-check.yml` | `./gradlew fastCheck`, then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
+| `command-check.yml` | The check command of [a repo without Gradle](#a-check-without-gradle), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `release-build.yml` | Builds an Android app's release variant on a pull request, signed with a throwaway key | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
+| `command-nightly.yml` | The heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `release.yml` | Checks the tagged commit and publishes the GitHub release | `actions: read`, `contents: write` |
 
 ## Check
 
-`gradle-check.yml` runs the consumer's `fastCheck` task on Temurin with Gradle's own cache.
+`gradle-check.yml` runs the consumer's `fastCheck` task on Temurin with Gradle's own cache. A repo without Gradle calls
+[`command-check.yml`](#a-check-without-gradle) instead.
+
+End-to-end tests and other heavy suites run in the nightly, never on a pull request, in a Gradle build
+([nightly tests](#nightly-tests)) and in any other repo ([a nightly without Gradle](#a-nightly-without-gradle)).
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -52,19 +58,129 @@ jobs:
 
 ### The check's permissions
 
-Set exactly `contents: read` and `issues: write` on the calling job, as above. `gradle-check.yml` doesn't limit the
-token itself: a caller that names no permissions passes on its repository's default, which can include write access to
-the code, to a job that runs the pull request's code.
+Set exactly `contents: read` and `issues: write` on the job that calls `gradle-check.yml` or `command-check.yml`, as in
+their examples. Neither limits the token itself: a caller that names no permissions passes on its repository's default,
+which can include write access to the code, to a job that runs the pull request's code.
 
 - `contents: read` checks out the code.
 - `issues: write` opens the issues for [flaky tests](#flaky-tests) and comments on them. Without it, any failed test
   fails the check.
 
+### A check without Gradle
+
+`command-check.yml` sets up Bun and Node.js, installs the repo's Ubuntu packages and dependencies, and runs the repo's
+own commands in one job with a limit of 45 minutes. For a repo with Vitest tests and a Biome lint:
+
+```yaml
+name: Check
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    permissions:
+      contents: read
+      issues: write
+    uses: dev-marzahn/conventions/.github/workflows/command-check.yml@X.Y.Z
+    with:
+      bun-version: '1.5.0'
+      node-version: '26.15.1'
+      system-packages: ffmpeg
+      run: bunx vitest run --reporter=default --reporter="$FLAKY_TESTS_REPORTER"
+      packages: .
+      run-after: bunx biome ci .
+```
+
+Require the status check `check / Run fastCheck` in your `main` ruleset. It is the same name as in a Gradle repo.
+GitHub builds it from the calling job, so call that job `check` and give it no `name:`.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `run` | required | The command that checks the repo. Pass Vitest [the two reporters](#in-a-vitest-repo), or its failed tests are not judged as flaky. Any other command that fails, `bun test` included, fails the check. |
+| `bun-version` | required | The version of Bun |
+| `node-version` | required | The version of Node.js, 22 or later |
+| `system-packages` | empty | The names of the Ubuntu packages to install, separated by spaces or lines. A name that is no Ubuntu package fails the job. |
+| `install` | `bun install --frozen-lockfile` | The command that installs the dependencies. An empty string installs none. |
+| `packages` | empty | The folders Vitest has to leave a result for, one per line, from the repository root: `.` for the root itself. A listed folder without a result fails the check. Leave it empty only in a repo without Vitest. |
+| `unread-files` | `**/*.md` | Globs of [files no test reads](#files-no-test-reads), one per line |
+| `run-after` | empty | Commands for a step of their own after `run`, also when `run` failed, such as a lint or a coverage limit. If one fails, the check fails, but flaky tests are still set aside. |
+
+It has no outputs. Bash runs each command from the repository root and stops at the first line that fails. The checkout
+has the whole history, and the runner's own Java stays in place. What a command writes to `GITHUB_ENV` or
+`GITHUB_PATH` reaches no later step.
+
+`run` and `run-after` get `BASE_SHA`, the commit to compare the change with:
+
+| The run | `BASE_SHA` |
+| --- | --- |
+| A pull request | The commit of the base branch that GitHub merged the pull request into for this run |
+| A merge queue | The commit the queued change is built on |
+| A push | The commit the branch was on before |
+| The first push of a branch, a push that rewrote it, or any other event | The commit where the branch left the default branch; on the default branch itself, the parent commit |
+
+#### Reading a pull request's labels
+
+The commands find the pull request's labels in the event file, whose path is in `GITHUB_EVENT_PATH`. To let a label
+waive a rule, add the label events to the example's `pull_request` trigger:
+
+```yaml
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+```
+
+Then read the label before the rule runs, here in place of the example's `run-after`:
+
+```yaml
+      run-after: |
+        if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+          ! jq -e 'any(.pull_request.labels[]; .name == "coverage-exempt")' "$GITHUB_EVENT_PATH" >/dev/null; then
+          bun run coverage-limit
+        fi
+```
+
+- The run that the label starts sees it. Rerunning an older run doesn't help: it reuses the event it first ran for.
+- The event of a merge queue or a push has no labels. The example therefore applies the rule only on a pull request.
+
+#### Moving your own check job
+
+If your repo uses the [`flaky-tests` action](#in-a-vitest-repo) in a job of its own, move to the workflow when that job
+only sets up Bun and Node.js, installs packages and runs commands. Keep your own job as long as it needs something the
+workflow doesn't have: a cache between runs, an uploaded artifact, a secret, a service container, a runner other than
+`ubuntu-latest`, more than 45 minutes, or a commit other than the run's own.
+
+1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `command-check.yml`.
+2. In your check workflow, replace the whole job with the `check` job of [the example](#a-check-without-gradle). Keep
+   the file's other jobs and its triggers, and add `merge_group:` if it is missing. If the old job had another id than
+   `check`, change that id to `check` in the `needs` of the jobs you keep, and in expressions such as
+   `needs.test.result`: GitHub rejects a file whose `needs` names a job that doesn't exist.
+3. Carry over what the old job's steps did, and leave the steps out:
+
+   | In the old job | In the `check` job |
+   | --- | --- |
+   | `actions/checkout` | Nothing: the workflow checks out the whole history |
+   | `oven-sh/setup-bun`, `actions/setup-node` | `bun-version` and `node-version` |
+   | A step that installs Ubuntu packages | `system-packages` |
+   | `bun install --frozen-lockfile` | Nothing. Set `install` for any other command. |
+   | The `flaky-tests` action | Its `run`, `packages` and `unread-files`, under the same names. If it had no `packages`, set `packages: .`, the action's default. |
+   | A step between the installation and the action | The first lines of `run` |
+   | Steps after the action | `run-after` |
+   | `working-directory` on a step or under `defaults.run` | A `cd` at the start of each command that needs it, in `install`, `run` and `run-after`: each starts at the repository root. For the default installation in `apps/web`, set `install: cd apps/web && bun install --frozen-lockfile`. The folders in `packages` stay relative to the repository root. |
+   | `env` of the job or the workflow | `export` lines in `run` and `run-after`: a called workflow doesn't get the caller's `env` |
+
+4. Open the pull request. When `check / Run fastCheck` has passed on it, replace the old job's name with that one in the
+   required status checks of your `main` ruleset, then merge. Any other open pull request reports the check after its
+   next push.
+
 ## Flaky tests
 
 A failed test doesn't always fail the check [in a Gradle build](#in-a-gradle-build) with `conventions.affected-check`,
-or [in a Vitest repo](#in-a-vitest-repo) that runs its tests through the `flaky-tests` action. It depends on whether the
-test has an open issue and whether the change can reach it:
+or [in a Vitest repo](#in-a-vitest-repo) that runs its tests through `command-check.yml` or the `flaky-tests` action. It
+depends on whether the test has an open issue and whether the change can reach it:
 
 | The failed test | The check |
 | --- | --- |
@@ -111,7 +227,11 @@ process that crashed or timed out.
 ### In a Vitest repo
 
 The action `dev-marzahn/conventions/.github/flaky-tests` runs the tests and decides whether the job passes. Vitest
-itself says which tests a changed file reaches. The action needs Node.js 22 or later on the `PATH`.
+itself says which tests a changed file reaches. [`command-check.yml`](#a-check-without-gradle) runs your `run` command
+through the action, with the same `packages` and `unread-files`: what this section says about them holds there too.
+
+Use the action in a job of your own only if that job needs
+[something the workflow doesn't have](#moving-your-own-check-job). The action needs Node.js 22 or later on the `PATH`.
 
 1. If the repo already pins this repo, bring [every pin](../README.md#pinning-a-release) to one release that has the
    action.
@@ -199,8 +319,8 @@ in `reference/` and whose Bun tests are in `test/`:
 Without a folder, `bun test` also runs the Vitest test files, and a flaky one that fails there fails the check. Name the
 folder with its `./`, or set it as `root` under `[test]` in `bunfig.toml`.
 
-What `run` writes to `GITHUB_ENV` or `GITHUB_PATH` doesn't reach later steps. Set variables and paths they need in a
-step of its own.
+What `run` writes to `GITHUB_ENV` or `GITHUB_PATH` doesn't reach later steps. In a job of your own, set variables and
+paths they need in a step of its own.
 
 #### When failures count
 
@@ -242,10 +362,10 @@ that file can pass as flaky.
   through a plugin's virtual module, or reads the file without importing it, while another test imports that file.
 - **A test with an import that leads nowhere always counts as reachable,** whatever the change, also when the import is
   in a file it loads. An optional `import()` of a file that doesn't exist is enough.
-- **A coverage limit belongs in a step of its own,** after the action. With a failed test, Vitest skips its coverage
-  limits unless `coverage.reportOnFailure` is on, so a forgiven test hides a missed limit. With the option on, a missed
-  limit fails the check and nothing is forgiven. Turn it on without limits in Vitest, and let the later step check the
-  report.
+- **A coverage limit belongs in a step of its own,** after the action, or in `run-after` of `command-check.yml`. With a
+  failed test, Vitest skips its coverage limits unless `coverage.reportOnFailure` is on, so a forgiven test hides a
+  missed limit. With the option on, a missed limit fails the check and nothing is forgiven. Turn it on without limits in
+  Vitest, and let the later step check the report.
 - **A limit on import times belongs in a step of its own,** too. With `experimental.importDurations.failOnDanger` on,
   slow imports fail the check only if every test passes: a forgiven test hides them. In the later step, run
   `bunx vitest run -t '^$'`, which loads the test files and runs no test, so a flaky one can't fail it.
@@ -417,8 +537,8 @@ the pull request. Add the trigger before you turn the queue on; without a queue 
      merge_group:
    ```
 
-`gradle-check.yml` and `release-build.yml` run on the queue's commit. `pr-size.yml` skips its count there, since each
-pull request was counted before it was queued, and GitHub counts a skipped job as passed.
+`gradle-check.yml`, `command-check.yml` and `release-build.yml` run on the queue's commit. `pr-size.yml` skips its count
+there, since each pull request was counted before it was queued, and GitHub counts a skipped job as passed.
 
 ## Canary and nightly
 
@@ -540,9 +660,192 @@ jobs:
       built-version: ${{ needs.version.outputs.version }}
 ```
 
+### A nightly without Gradle
+
+`command-nightly.yml` runs a repo's heavy suites, each in a job of its own, side by side. It sets each job up like
+[`command-check.yml`](#a-check-without-gradle) and skips the suites on the same terms as
+[`nightly.yml`](#nightly-tests). A failed suite doesn't stop the others, but it stops publication.
+
+```yaml
+name: Nightly
+on:
+  schedule:
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+jobs:
+  tests:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/command-nightly.yml@X.Y.Z
+    with:
+      bun-version: '1.5.0'
+      node-version: '26.15.1'
+      jobs: |
+        [
+          {
+            "name": "Heavy tests",
+            "run": "bun test ./heavy --reporter=junit --reporter-outfile=junit.xml",
+            "system-packages": ["ffmpeg"],
+            "junit": ["junit.xml"]
+          },
+          {
+            "name": "End-to-end tests",
+            "run": "bunx playwright install --with-deps chromium\nbunx playwright test e2e --reporter=list,junit",
+            "env": {"PLAYWRIGHT_JUNIT_OUTPUT_FILE": "junit.xml"},
+            "timeout-minutes": 90,
+            "junit": ["junit.xml"],
+            "failure-artifacts": ["test-results"]
+          }
+        ]
+  version:
+    needs: tests
+    if: needs.tests.outputs.tested == 'true'
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  publish:
+    needs: version
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
+    with:
+      channel: nightly
+      built-version: ${{ needs.version.outputs.version }}
+```
+
+If the repo also has Vitest tests, leave the nightly's folders out of the `bunx vitest run` in
+[the check](#a-check-without-gradle) with `--exclude 'e2e/**' --exclude 'heavy/**'`. By default Vitest runs every
+`*.test.*` and `*.spec.*` file in the repo, so the check would run the heavy suites' files on each pull request.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `jobs` | empty | The suites as [a JSON list](#the-list-of-jobs). Set either this or `jobs-command`. |
+| `jobs-command` | empty | A command of the repo that [prints the list](#a-list-that-a-command-prints). Set either this or `jobs`. |
+| `bun-version` | required | The version of Bun |
+| `node-version` | required | The version of Node.js |
+| `system-packages` | empty | The names of the Ubuntu packages to install in every job, separated by spaces or lines |
+| `install` | `bun install --frozen-lockfile` | The command that installs the dependencies in every job. An empty string installs none. |
+
+| Output | Meaning |
+| --- | --- |
+| `tested` | `true` when this run tested the commit, `false` when it skipped a commit that a nightly has already passed on |
+
+#### The list of jobs
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `name` | required | The job's name, on one line without any of `" : < > \| * ? \ /`. It is also the heading in the job summary and the name of the artifact with the job's files, so use each name once in the whole run, also if you call the workflow twice. |
+| `run` | required | The suite's command. Bash runs it from the repository root and stops at the first line that fails. |
+| `system-packages` | none | A list of Ubuntu packages for this job, on top of the input's |
+| `env` | none | An object of environment variables for `run`, with texts as values: `"1"`, not `1` |
+| `timeout-minutes` | `45` | The limit for `run`, a whole number up to `300` |
+| `junit` | none | A list of globs of [the JUnit files](#writing-the-junit-file) the command writes, from the repository root |
+| `failure-artifacts` | none | A list of paths to keep in an artifact when the job fails, from the repository root, hidden files included |
+
+A mistake in the list, such as an unknown key, fails the job `Read the list of jobs` before any suite starts. Its log
+names each mistake.
+
+In each suite's job, the setup before `run` has a limit of its own: 30 minutes for Bun, Node.js, the Ubuntu packages and
+the dependencies together. No input changes it.
+
+The checkout has the whole history and the tags. `BASE_SHA` is not set, and what the command writes to `GITHUB_ENV`,
+`GITHUB_PATH` or `GITHUB_STEP_SUMMARY` is dropped.
+
+#### A list that a command prints
+
+To get one job per scenario without listing them in the workflow, let a script of your repo print the list. In the
+example above, replace the `tests` job and keep the others:
+
+```yaml
+  tests:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/command-nightly.yml@X.Y.Z
+    with:
+      bun-version: '1.5.0'
+      node-version: '26.15.1'
+      jobs-command: node e2e/list-jobs.mjs
+```
+
+This `e2e/list-jobs.mjs` prints one job for each Playwright file in `e2e/`:
+
+```js
+import { readdirSync } from "node:fs";
+
+const jobs = readdirSync("e2e")
+  .filter((file) => file.endsWith(".spec.js"))
+  .map((file) => ({
+    name: `End-to-end ${file.replace(".spec.js", "")}`,
+    run: `bunx playwright install --with-deps chromium\nbunx playwright test e2e/${file} --reporter=list,junit`,
+    env: { PLAYWRIGHT_JUNIT_OUTPUT_FILE: "junit.xml" },
+    junit: ["junit.xml"],
+    "failure-artifacts": ["test-results"],
+  }));
+
+console.log(JSON.stringify(jobs));
+```
+
+The command runs after the same setup as the suites and must print nothing but the list to its standard output. Send any
+other output to standard error. The setup and the command together have 30 minutes, which no input changes. If the
+command fails or runs out of time, no suite starts and nothing is published.
+
+### Failed and skipped tests
+
+The job summary of a nightly names its failed and skipped tests, and the job's log has the same text. `release.yml`
+does the same when it runs the tests itself. Each job has its own heading: `Heavy tests` or `Device tests on API 26` in
+a Gradle build, and the job's `name` in `command-nightly.yml`. A failed test comes with its exception type and source
+line, if the report has them:
+
+```markdown
+## End-to-end tests
+
+### Failed tests (2)
+
+- ` e2e/total.spec.js#total › of an empty cart › is zero `: ` expect.toBe ` at ` total.spec.js:4 `
+- ` e2e/total.spec.js#total › throws a type error `: ` TypeError ` at ` total.spec.js:7 `
+
+### Skipped tests (1)
+
+- ` e2e/total.spec.js#total › of an empty cart › has no currency `
+```
+
+The summary is on the run's page. To read the text in a terminal, search the log for the heading once the run has ended.
+Use `--log`: `--log-failed` prints only failed steps, and the step that writes this text doesn't fail.
+
+```sh
+gh run view RUN_ID --log
+```
+
+**The summary leaves out failure messages and test output.** They can contain the data a test worked with, and anyone
+can open the runs of a public repository. The job's log still has them, as far as the test command prints them, so keep
+secrets and personal data out of your tests.
+
+A job of `command-nightly.yml` gets a summary if it has `junit` or fails. When it fails without a report, the summary
+says that the command failed and that no test report was found.
+
+#### Writing the JUnit file
+
+A Gradle build writes its reports itself. In `command-nightly.yml`, let the test command write one and name it in the
+job's `junit`:
+
+| Test runner | Command |
+| --- | --- |
+| Vitest | `bunx vitest run --reporter=default --reporter=junit --outputFile.junit=junit.xml` |
+| `bun test` | `bun test --reporter=junit --reporter-outfile=junit.xml` |
+| Playwright | `PLAYWRIGHT_JUNIT_OUTPUT_FILE=junit.xml bunx playwright test --reporter=list,junit` |
+
+Each also keeps its normal output in the log. The globs in `junit` start at the repository root, so a command that first
+changes to `apps/web` needs `apps/web/junit.xml` there. If a job runs several test commands, give each its own file.
+
 ### What each channel checks
 
-With the examples on this page, these run on a pull request, and a channel publishes only after its own passed:
+With the examples on this page, these run on a pull request, and a channel publishes only after its own passed. In a
+Gradle build:
 
 | Check | Pull request | Canary | Nightly | Release |
 | --- | --- | --- | --- | --- |
@@ -554,7 +857,15 @@ With the examples on this page, these run on a pull request, and a channel publi
 | Heavy tests, device tests | no | no | yes | yes, unless a nightly passed on the commit |
 | [The walk](#the-smoke-job) on the shrunk app | no | yes | yes, then random events | only as part of a nightly that passed on the commit |
 
-`fastCheck` also runs on pushes to `main`, but no channel waits for it.
+In a repo without Gradle:
+
+| Check | Pull request | Canary | Nightly | Release |
+| --- | --- | --- | --- | --- |
+| [The check command](#a-check-without-gradle) | yes | no | no | yes, in [the release's own `check` job](#without-gradle) |
+| [Changed lines](#pull-request-size) | yes | no | no | no |
+| [End-to-end tests and other heavy suites](#a-nightly-without-gradle) | no | no | yes | no: tag a commit whose nightly passed |
+
+`fastCheck` and the check command also run on pushes to `main`, but no channel waits for that run.
 
 ### The smoke job
 
@@ -997,10 +1308,17 @@ the version with or without a stable tag.
 
 On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint`, the
 `test-*.sh` scripts in `.github/prerelease/` and the `test.sh` in each of `.github/pr-size/`,
-`.github/release-this-repo/`, `.github/release-gating/`, `.github/runner-retry/`, `.github/flaky-tests/`,
+`.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
+`.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
 `.github/smoke/` and `.github/android-signing/`. `.github/smoke/test.sh` judges recorded device logs.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
+`.github/release-gating/test-report/test.sh` checks [the list of failed and skipped tests](#failed-and-skipped-tests)
+against recorded reports of Gradle, Vitest, `bun test` and Playwright, and a handwritten one for device tests.
+
+`.github/command-setup/test.sh` runs the steps of `command-check.yml` in a scratch repository, and
+`.github/command-nightly/test.sh` those of `command-nightly.yml`. Checkouts, the setup of Bun and Node.js, `apt-get`,
+`bun` and the GitHub API are simulated. Both need `jq` and Python with PyYAML, and the first also needs Node.js.
 
 `Workflow tests` also runs two scripts for the [Vitest action](#in-a-vitest-repo). Both install Vite+ from npm and need
 Node.js, `npm` and `jq`:
@@ -1020,6 +1338,18 @@ run uses `dry-run: true`.
   skips its `publish` job.
 - `release-non-gradle-self-test`: check that a release [without Gradle](#without-gradle) skips the `tests` and
   `device-tests` jobs and lists its asset in the `publish` job's log.
+
+To run `command-check.yml` and `command-nightly.yml` on a pull request, add one of these labels, then remove it:
+
+- `command-check-self-test`: check that the versions, a system package, the Vitest test in
+  `.github/command-setup/fixture` and the name `check / Run fastCheck` are right. The run must be green.
+- `command-check-failure`: plant a failed test, a failed command and a failed command in `run-after`. The run always
+  ends red: it is right when its last job, `Only the planted failures failed, each in its own step`, passes.
+- `command-nightly-self-test`: run a list of two jobs, one of them with a skipped test for the summary, and a list that
+  a command prints. The run must be green. Reapplied on the same commit after a green run, the label skips the jobs.
+- `command-nightly-failure`: plant a failed test, a job without a report, a job over its time limit and a mistake in
+  the list. The run always ends red: it is right when its last job,
+  `Only the planted failures failed, and their files were kept`, passes.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.
