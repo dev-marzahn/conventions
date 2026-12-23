@@ -27,4 +27,4 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-      run: '"$GITHUB_ACTION_PATH/judge.sh" build/flaky-tests/verdict.json'
+      run: '"$GITHUB_ACTION_PATH/judge.sh" "$RUNNER_TEMP/flaky-tests-verdict.json"'
