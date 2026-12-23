@@ -3,6 +3,7 @@ import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import dev.detekt.gradle.Detekt
+import dev.marzahn.conventions.gradle.AFFECTED_CHECK_PLUGIN
 import dev.marzahn.conventions.gradle.CONVENTIONS_GROUP
 import dev.marzahn.conventions.gradle.CONVENTIONS_VERSION
 import dev.marzahn.conventions.gradle.FAST_CHECK_TASK
@@ -14,6 +15,7 @@ import dev.marzahn.conventions.gradle.deferNonDebugDetektTasks
 import dev.marzahn.conventions.gradle.detektTaskName
 import dev.marzahn.conventions.gradle.detektTaskOf
 import dev.marzahn.conventions.gradle.isTypedDetektTask
+import dev.marzahn.conventions.gradle.registerChangedDetekt
 import dev.marzahn.conventions.gradle.registerCopyPasteCheck
 import dev.marzahn.conventions.gradle.registerSharedDetektConfig
 import dev.marzahn.conventions.gradle.removeFromCheck
@@ -25,10 +27,11 @@ plugins {
     id("dev.detekt")
 }
 
+private val sharedDetektConfig = registerSharedDetektConfig()
+
 detekt {
     buildUponDefaultConfig.convention(true)
-    parallel.convention(true)
-    config.setFrom(registerSharedDetektConfig(), config.from.toList())
+    config.setFrom(sharedDetektConfig, config.from.toList())
 }
 
 dependencies {
@@ -44,9 +47,14 @@ typedDetektTasks.configureEach {
 removeFromCheck(UNTYPED_DETEKT_TASK)
 private val copyPasteCheck = registerCopyPasteCheck()
 private val nonDebugDetektTaskNames = mutableSetOf<String>()
+private val checkedDetektTasks = typedDetektTasks.named { it !in nonDebugDetektTaskNames }
 
 tasks.named { it == LifecycleBasePlugin.CHECK_TASK_NAME || it == FAST_CHECK_TASK }.configureEach {
-    dependsOn(typedDetektTasks.named { it !in nonDebugDetektTaskNames }, copyPasteCheck)
+    dependsOn(checkedDetektTasks, copyPasteCheck)
+}
+
+rootProject.pluginManager.withPlugin(AFFECTED_CHECK_PLUGIN) {
+    registerChangedDetekt(checkedDetektTasks, sharedDetektConfig)
 }
 
 tasks.register(NON_DEBUG_DETEKT_TASK) {

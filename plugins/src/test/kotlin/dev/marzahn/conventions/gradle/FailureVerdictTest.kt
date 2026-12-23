@@ -141,6 +141,52 @@ class FailureVerdictTest {
     }
 
     @Test
+    fun `a failed test that the time budget left out is still one the change reaches`() {
+        val sample = twoModules()
+        val rootBuild = sample.read("build.gradle.kts")
+        sample.write("build.gradle.kts", rootBuild + "affectedCheck { testBudget = kotlin.time.Duration.ZERO }")
+        sample.writeTest("app", "PagerTest", """check(Store().rows == 1) { "no page" }""")
+        repository.commitAsRemoteDefaultBranch()
+        sample.writeStore(rows = 2)
+
+        sample.run("selectAffectedTests", *judgedFastCheck)
+
+        assertEquals("sample.PagerTest\n", sample.read("app/build/affected-check/tests-left-out.txt"))
+        assertEquals(
+            """{"failures":[""" +
+                """{"test":"sample.PagerTest","reachable":true,"message":"works: no page"},""" +
+                """{"test":"sample.StoreTest","reachable":true,"message":"works: lost rows"}]}""",
+            sample.verdict(),
+        )
+    }
+
+    @Test
+    fun `a changed device test and copy-paste baseline reach no failed test`() {
+        val sample = SampleBuild(dir.root, "conventions.affected-check", "")
+        sample.include(":app")
+        sample.write(
+            "app/build.gradle.kts",
+            """
+            plugins { id("conventions.android-app") }
+
+            android { namespace = "sample.app" }
+            """,
+        )
+        sample.write("app/src/main/AndroidManifest.xml", "<manifest />")
+        sample.writeTest("app", "WakeTest", """error("late")""")
+        repository.commitAsRemoteDefaultBranch()
+        sample.writeKotlinClass("app/src/androidTest/kotlin", "WakeDeviceTest")
+        sample.write("app/config/cpd/baseline.txt", "")
+
+        sample.run(*judgedFastCheck)
+
+        assertEquals(
+            """{"failures":[{"test":"sample.WakeTest","reachable":false,"message":"works: late"}]}""",
+            sample.verdict(),
+        )
+    }
+
+    @Test
     fun `a failed test fails the build when nothing tells what the change reaches, and an empty change reaches all`() {
         val sample = twoModules()
         repository.commit()

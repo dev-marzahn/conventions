@@ -2,6 +2,8 @@ package dev.marzahn.conventions.gradle
 
 import com.android.build.api.variant.AndroidComponentsExtension
 import dev.marzahn.conventions.gradle.selection.registerTestSelection
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.Task
@@ -23,6 +25,7 @@ internal const val AFFECTED_CHECK_PLUGIN = "conventions.affected-check"
 
 interface AffectedCheckExtension {
     val baseBranch: Property<String>
+    val testBudget: Property<Duration>
 }
 
 internal fun Project.registerAffectedCheck(): TaskProvider<WriteTextFile> {
@@ -31,12 +34,13 @@ internal fun Project.registerAffectedCheck(): TaskProvider<WriteTextFile> {
     }
     val extension = extensions.create<AffectedCheckExtension>(AFFECTED_CHECK)
     extension.baseBranch.convention(REMOTE_DEFAULT_BRANCH)
+    extension.testBudget.convention(20.seconds)
     val changedFiles = registerChangedFiles(extension.baseBranch)
-    registerTestSelection(changedFiles)
+    registerTestSelection(changedFiles, extension.testBudget)
     val affectedCheck = tasks.register(AFFECTED_CHECK) {
         group = LifecycleBasePlugin.VERIFICATION_GROUP
-        description = "Compiles every target of every module and runs the fast tests that a change since the base " +
-            "branch can reach."
+        description = "Compiles every target of every module, runs detekt on the files changed since the base branch " +
+            "and runs the fast tests that the change can reach, nearest first, within the test budget."
         dependsOn(changedFiles)
     }
     allprojects { affectedCheck.dependOnCompileTasksOf(this) }
@@ -44,7 +48,7 @@ internal fun Project.registerAffectedCheck(): TaskProvider<WriteTextFile> {
 }
 
 private fun Project.registerChangedFiles(baseBranch: Property<String>): TaskProvider<WriteTextFile> =
-    tasks.register<WriteTextFile>("changedFiles") {
+    tasks.register<WriteTextFile>(CHANGED_FILES_TASK) {
         description = "Lists the files that differ from the merge base with the base branch."
         text.set(
             providers.of(ChangedFilesSource::class) {

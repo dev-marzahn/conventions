@@ -88,4 +88,75 @@ class KmpLibraryPluginTest {
         assertContains(result.output, "compileSdk=36 minSdk=31")
         assertEquals(setOf(21), sample.classFileJavaVersions("Sample"))
     }
+
+    @Test
+    fun `a body edit in common code recompiles only its file for the JVM and Android`() {
+        assertEquals(
+            mapOf("compileKotlinJvm" to setOf(GREETING), "compileAndroidMain" to setOf(GREETING)),
+            sample("").filesRecompiledAfterCommonBodyEdit(),
+        )
+    }
+
+    @Test
+    fun `common code compiles in full when gradle properties turn incremental compilation off`() {
+        val sample = sample("")
+        dir.root.resolve("gradle.properties").appendText("$INCREMENTAL_COMMON_CODE=false\n")
+
+        assertEquals(FULL_REBUILD, sample.filesRecompiledAfterCommonBodyEdit())
+    }
+
+    @Test
+    fun `common code compiles in full when local properties turn incremental compilation off`() {
+        val sample = sample("").apply { write("local.properties", "$INCREMENTAL_COMMON_CODE=false") }
+
+        assertEquals(FULL_REBUILD, sample.filesRecompiledAfterCommonBodyEdit())
+    }
+
+    @Test
+    fun `common code compiles in full when the build script turns incremental compilation off`() {
+        val sample = sample("""extra["$INCREMENTAL_COMMON_CODE"] = "false"""")
+
+        assertEquals(FULL_REBUILD, sample.filesRecompiledAfterCommonBodyEdit())
+    }
+
+    @Test
+    fun `a common edit that breaks its JVM and Android callers fails both compiles`() {
+        val sample = sample("").apply {
+            writeFunction(GREETING, """fun greeting(): String = "hello"""")
+            writeFunction("src/jvmMain/kotlin/sample/JvmCaller.kt", "fun onJvm(): Int = greeting().length")
+            writeFunction("src/androidMain/kotlin/sample/AndroidCaller.kt", "fun onAndroid(): Int = greeting().length")
+            run("compileKotlinJvm", "compileAndroidMain")
+        }
+
+        sample.writeFunction(GREETING, "fun greeting(): Int = 1")
+        val result = sample.runAndFail("compileKotlinJvm", "compileAndroidMain", "--continue")
+
+        assertContains(result.output, "JvmCaller.kt:3")
+        assertContains(result.output, "AndroidCaller.kt:3")
+    }
+
+    private fun SampleBuild.writeFunction(path: String, function: String) {
+        write(path, "package sample\n\n$function")
+    }
+
+    private fun SampleBuild.filesRecompiledAfterCommonBodyEdit(): Map<String, Set<String>> {
+        writeFunction(GREETING, """fun greeting(): String = "hello"""")
+        run("compileKotlinJvm", "compileAndroidMain")
+        writeFunction(GREETING, """fun greeting(): String = "goodbye"""")
+        run("compileKotlinJvm", "compileAndroidMain", "-Pkotlin.build.report.output=file")
+
+        val report = dir.root.resolve("build/reports/kotlin-build").listFiles().orEmpty().single().readText()
+        return COMPILE_TASK.findAll(report).associate { task ->
+            val (name, log) = task.destructured
+            name to INCREMENTALLY_COMPILED_FILE.findAll(log).map { it.groupValues[1] }.toSet()
+        }
+    }
+
+    private companion object {
+        const val INCREMENTAL_COMMON_CODE = "kotlin.jvm.enableIncrementalCompilationOfCommonSources"
+        const val GREETING = "src/commonMain/kotlin/sample/Greeting.kt"
+        val FULL_REBUILD = mapOf("compileKotlinJvm" to emptySet<String>(), "compileAndroidMain" to emptySet())
+        val COMPILE_TASK = Regex("""Task ':(compile\w+)' finished(.*?)(?=\nTask '|\z)""", RegexOption.DOT_MATCHES_ALL)
+        val INCREMENTALLY_COMPILED_FILE = Regex("""(\S+\.kt) <- """)
+    }
 }

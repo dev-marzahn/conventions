@@ -26,7 +26,7 @@ internal const val UNTYPED_DETEKT_TASK = "detekt"
 private val TYPED_KMP_PLATFORMS = setOf(KotlinPlatformType.jvm, KotlinPlatformType.androidJvm)
 
 internal fun isTypedDetektTask(name: String): Boolean =
-    name != UNTYPED_DETEKT_TASK && !name.endsWith("SourceSet")
+    name != UNTYPED_DETEKT_TASK && !name.endsWith("SourceSet") && !name.endsWith(CHANGED_ONLY_SUFFIX)
 
 internal fun Detekt.skipSourcesUnder(buildDirectory: Provider<Directory>) {
     val buildRoot = buildDirectory.get().asFile
@@ -34,6 +34,8 @@ internal fun Detekt.skipSourcesUnder(buildDirectory: Provider<Directory>) {
 }
 
 internal fun String.capitalized(): String = replaceFirstChar(Char::uppercase)
+
+internal fun String.yamlQuoted(): String = "'${replace("'", "''")}'"
 
 internal fun kmpCompilationSuffix(compilationName: String, targetName: String): String =
     "$compilationName${targetName.capitalized()}"
@@ -82,7 +84,7 @@ private fun Project.registerKmpSharedSourceRootsConfig(
             .map { normalizedBase.relativize(it.toPath().toAbsolutePath().normalize()).invariantSeparatorsPathString }
             .distinct()
             .sorted()
-        val items = roots.joinToString(", ") { "'${it.replace("'", "''")}'" }
+        val items = roots.joinToString(", ") { it.yamlQuoted() }
         """
         |conventions:
         |  kmpSharedSourceRoots: [$items]
@@ -92,7 +94,7 @@ private fun Project.registerKmpSharedSourceRootsConfig(
     return tasks.register<WriteTextFile>("writeKmpSharedSourceRootsConfig") {
         description = "Writes the shared KMP source roots for UnusedImport filtering on typed detekt tasks."
         text.set(sharedRootsYaml)
-        file.set(layout.buildDirectory.file("conventions/detekt/kmp-shared-source-roots.yml"))
+        file.set(conventionsDetektDirectory.map { it.file("kmp-shared-source-roots.yml") })
     }
 }
 

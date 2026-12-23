@@ -10,6 +10,7 @@ import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
 import org.gradle.process.ExecOperations
 
+internal const val CHANGED_FILES_TASK = "changedFiles"
 internal const val REMOTE_DEFAULT_BRANCH = "HEAD"
 
 private const val NUL = '\u0000'

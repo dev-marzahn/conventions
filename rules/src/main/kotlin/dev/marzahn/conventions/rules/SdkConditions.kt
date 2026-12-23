@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaKotlinPropertySymbol
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
@@ -31,10 +32,11 @@ internal data class Bounds(val whenTrue: Int, val whenFalse: Int) {
 
     companion object {
         val UNKNOWN = Bounds(0, 0)
+        val ASSUMED_GUARD = Bounds(Int.MAX_VALUE, Int.MAX_VALUE)
     }
 }
 
-internal class SdkConditions(private val session: KaSession) {
+internal class SdkConditions(private val session: KaSession, private val unchangedClasses: UnchangedClasses) {
     private val resolving = mutableSetOf<KtProperty>()
 
     fun of(expression: KtExpression?): Bounds = when (val bare = expression?.let(KtPsiUtil::safeDeparenthesize)) {
@@ -71,9 +73,13 @@ internal class SdkConditions(private val session: KaSession) {
         val check = symbol.annotations.firstOrNull { it.classId?.asFqNameString() == CHECKS_SDK_INT }
         return when {
             check != null -> Bounds(checkedLevel(check, symbol, expression) ?: 0, 0)
+            symbol.isUnchangedVal() -> Bounds.ASSUMED_GUARD
             else -> propertyBounds(symbol.psi as? KtProperty)
         }
     }
+
+    private fun KaCallableSymbol.isUnchangedVal(): Boolean =
+        this is KaKotlinPropertySymbol && isVal && with(session) { unchangedClasses.declare(this@isUnchangedVal) }
 
     private fun checkedLevel(check: KaAnnotation, symbol: KaCallableSymbol, expression: KtExpression): Int? {
         val arguments = check.arguments.associate { it.name.asString() to it.expression.intValue() }

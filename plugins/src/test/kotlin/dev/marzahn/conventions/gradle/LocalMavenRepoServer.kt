@@ -39,9 +39,9 @@ internal class LocalMavenRepoServer(
         get() = requests.toList()
 
     fun stageVersion(sourceVersion: String, targetVersion: String = sourceVersion) {
-        val mavenLocalRoot = File(mavenLocalRepository(), GROUP_PATH)
+        val publishedGroup = checkoutRepository.resolve(GROUP_PATH)
         MODULES.forEach { (module, extension) ->
-            val sourceDir = mavenLocalRoot.resolve("$module/$sourceVersion")
+            val sourceDir = publishedGroup.resolve("$module/$sourceVersion")
             check(sourceDir.isDirectory) { "Missing published module $module:$sourceVersion at $sourceDir" }
             val targetDir = repoRoot.resolve("$GROUP_PATH/$module/$targetVersion").apply { mkdirs() }
             val files = listOf(
@@ -114,12 +114,5 @@ internal class LocalMavenRepoServer(
             "rules" to "jar",
             "testing" to "jar",
         )
-
-        private fun mavenLocalRepository(): File =
-            File(
-                requireNotNull(System.getProperty("conventions.mavenLocal")) {
-                    "System property conventions.mavenLocal is unset: run through ./gradlew :plugins:test."
-                },
-            )
     }
 }

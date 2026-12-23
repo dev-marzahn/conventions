@@ -1,6 +1,7 @@
 import dev.marzahn.conventions.gradle.SHARED_JVM_TARGET
 import dev.marzahn.conventions.gradle.SHARED_MIN_SDK
 import dev.marzahn.conventions.gradle.compileAgainstJdkOfJvmTarget
+import dev.marzahn.conventions.gradle.compileCommonCodeIncrementallyByDefault
 import dev.marzahn.conventions.gradle.failOnWarnings
 import dev.marzahn.conventions.gradle.sharedCompileSdk
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
@@ -13,6 +14,8 @@ plugins {
     id("conventions.test-tiers")
     id("conventions.android-lint")
 }
+
+compileCommonCodeIncrementallyByDefault()
 
 kotlin {
     @OptIn(ExperimentalKotlinGradlePluginApi::class)

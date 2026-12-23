@@ -5,6 +5,7 @@ import dev.detekt.api.Entity
 import dev.detekt.api.Finding
 import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
+import dev.detekt.api.config
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
@@ -25,6 +26,8 @@ import org.jetbrains.kotlin.psi.KtPsiUtil
 
 class RestatedDesignValue(config: Config) :
     Rule(config, "Assert behaviour instead of repeating a design value in a test."), RequiresAnalysisApi {
+    private val unchangedClasses: UnchangedClasses by config(emptyList<String>()) { UnchangedClasses(it) }
+
     override fun visit(root: KtFile) {
         if (root.isTestSource()) super.visit(root)
     }
@@ -32,13 +35,15 @@ class RestatedDesignValue(config: Config) :
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
         if (expression.valueArguments.isEmpty() || !expression.mayBeEquality()) return
-        val comparison = analyze(expression) { expression.equality()?.takeIf { it.restatesDesign() } } ?: return
+        val comparison = analyze(expression) {
+            expression.equality()?.takeIf { it.restatesDesign(unchangedClasses) }
+        } ?: return
         report(Finding(Entity.from(comparison.expected), description))
     }
 }
 
 context(_: KaSession)
-private fun Equality.restatesDesign(): Boolean {
+private fun Equality.restatesDesign(unchangedClasses: UnchangedClasses): Boolean {
     val value = KtPsiUtil.deparenthesize(expected) ?: expected
     val literal = if (value is KtPrefixExpression && value.operationToken == KtTokens.MINUS) {
         KtPsiUtil.deparenthesize(value.baseExpression)
@@ -49,7 +54,7 @@ private fun Equality.restatesDesign(): Boolean {
     }
     return when (val selector = (value as? KtDotQualifiedExpression)?.selectorExpression ?: value) {
         is KtCallExpression -> selector.isLiteralColor()
-        is KtNameReferenceExpression -> selector.isProductionToken(actual)
+        is KtNameReferenceExpression -> selector.isProductionToken(actual, unchangedClasses)
         else -> value.isNumber() && actual.isMotionTime()
     }
 }
@@ -118,12 +123,16 @@ private fun KaKotlinPropertySymbol.isNumericDesignToken(owner: KaNamedClassSymbo
 
 @OptIn(KaExperimentalApi::class)
 context(session: KaSession)
-private fun KtNameReferenceExpression.isProductionToken(actual: KtExpression) = with(session) {
+private fun KtNameReferenceExpression.isProductionToken(
+    actual: KtExpression,
+    unchangedClasses: UnchangedClasses,
+) = with(session) {
     val property = resolveSymbol() as? KaKotlinPropertySymbol ?: return@with false
     if (!property.isVal || property.getter?.isNotDefault == true) return@with false
     val owner = property.containingDeclaration as? KaNamedClassSymbol
     if (owner != null && !owner.classKind.isObject) return@with false
     if ((property.psi?.containingFile as? KtFile)?.isTestSource() == true) return@with false
+    if (unchangedClasses.declare(property)) return@with false
     when ((property.returnType as? KaClassType)?.classId?.shortClassName?.asString()) {
         "Dp", "TextUnit", "Color", "Px" -> true
         "Duration" -> actual.isMotionTime()
