@@ -19,7 +19,7 @@ internal sealed interface Reach {
     }
 
     data class CompiledSource(val name: String) : Reach {
-        override fun covers(test: TestReach): Boolean = name in test.distanceBySourceFile
+        override fun covers(test: TestReach): Boolean = name in test.sourceFiles
     }
 }
 
