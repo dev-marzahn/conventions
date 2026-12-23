@@ -4,12 +4,13 @@ The check, pull request size, release build, canary, nightly, smoke, retry and r
 inputs a consumer passes, and the Android signing action. Call each one at the release tag the consumer pins
 ([pinning a release](../README.md#pinning-a-release)).
 
-No workflow takes a secret; the signing action reads the ones its job passes it ([signing](#signing)). Each job
-asks for the least permission it needs, so the caller grants that much to the calling job.
+No workflow takes a secret; the signing action reads the ones its job passes it ([signing](#signing)). Grant the
+calling job the permissions in the table. `gradle-check.yml` runs with whatever the caller grants
+([its permissions](#the-checks-permissions)); the jobs of the other workflows ask for the least they need.
 
 | File | Runs | Caller grants |
 | --- | --- | --- |
-| `gradle-check.yml` | `./gradlew fastCheck` | `contents: read` |
+| `gradle-check.yml` | `./gradlew fastCheck`, then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `release-build.yml` | Builds an Android app's release variant on a pull request, signed with a throwaway key | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
@@ -44,8 +45,56 @@ jobs:
   check:
     permissions:
       contents: read
+      issues: write
     uses: dev-marzahn/conventions/.github/workflows/gradle-check.yml@X.Y.Z
 ```
+
+### The check's permissions
+
+Set exactly `contents: read` and `issues: write` on the calling job, as above. `gradle-check.yml` doesn't limit the
+token itself: a caller that names no permissions passes on its repository's default, which can include write access to
+the code, to a job that runs the pull request's code.
+
+- `contents: read` checks out the code.
+- `issues: write` opens the issues for [flaky tests](#flaky-tests) and comments on them. Without it the check still
+  runs, but forgives nothing: any failed test fails it. That is also the case for a pull request from a fork whose token
+  GitHub limits to reading, and in a repository with issues turned off.
+
+### Flaky tests
+
+In a build with [`conventions.affected-check`](quality.md#adding-affectedcheck), a failed fast test doesn't always fail
+the check. It depends on whether the test has an open issue and whether
+[the change can reach it](quality.md#which-tests-it-runs):
+
+| The failed test | The check |
+| --- | --- |
+| Has an open `flaky-test` issue | Passes, and adds the failure to the issue as a comment |
+| Has none, and the change can reach it | Fails |
+| Has none, and the change can't reach it | Takes the test for flaky: passes, and opens an issue for it |
+
+The job summary lists the failed tests under the same three outcomes. Anything else that fails `fastCheck` fails the
+check: a compile error, a detekt finding, a copied block, or a test process that crashed or timed out. Without the
+plugin, so does every failed test. With it, each run of the check runs every fast test and takes no result from Gradle's
+cache.
+
+The issue has the label `flaky-test` and the title `Flaky test: <test class>`. While it is open, the test class is
+quarantined: it still runs, but no failure in it fails the check, on any pull request or on `main`, even if the change
+can reach it. On your machine, `fastCheck` reads no issues and still fails. The check finds the issue by its label and
+exact title, so leave both as they are.
+
+**To bring the test back, close the issue** once the test is fixed. From the next run on, its failures count again:
+one the change can reach fails the check, and one it can't reach opens a new issue. If two runs reported the test at the
+same moment, it can have two issues: close both.
+
+Read the failure in the issue before you call the test flaky. The change may have broken it in a way
+[the plugin can't see](quality.md#what-it-cant-see), such as through reflection.
+
+A push to `main` changes nothing compared with the base branch, so there every failed test without an open issue fails
+the check.
+
+**If CI can't tell what the change reaches, any failed test fails the check**, a quarantined one included, and no issue
+is opened. This happens when git finds no merge base with the base branch, or when the failed test's module has no
+result on what its tests use. If all tests pass, the check doesn't need to know and passes.
 
 ## Pull request size
 
@@ -736,9 +785,10 @@ the version with or without a stable tag.
 
 On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint`, the
 `test-*.sh` scripts in `.github/prerelease/` and the `test.sh` in each of `.github/pr-size/`,
-`.github/release-this-repo/`, `.github/release-gating/`, `.github/runner-retry/`, `.github/smoke/` and
-`.github/android-signing/`. `.github/smoke/test.sh` judges recorded device logs.
+`.github/release-this-repo/`, `.github/release-gating/`, `.github/runner-retry/`, `.github/flaky-tests/`,
+`.github/smoke/` and `.github/android-signing/`. `.github/smoke/test.sh` judges recorded device logs.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
+`.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
 
 To check the nightly and release on a pull request, add one of these labels, then remove it. Every release they
 run uses `dry-run: true`.

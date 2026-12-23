@@ -1,3 +1,5 @@
 import dev.marzahn.conventions.gradle.registerAffectedCheck
+import dev.marzahn.conventions.gradle.registerFailureVerdict
 
-registerAffectedCheck()
+private val changedFiles = registerAffectedCheck()
+registerFailureVerdict(changedFiles)
