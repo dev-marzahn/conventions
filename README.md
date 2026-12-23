@@ -17,7 +17,7 @@ It is internal: built for those apps alone, with no promise of support or stabil
 | The plugin `conventions.feature-flags` | `com.github.dev-marzahn.conventions:plugins` | [Feature flags](docs/flags.md) |
 | The JUnit 4 category `Heavy`, the time limit on fast tests with its `@TimeLimit`, and the test filter behind `affectedTest`, which `conventions.test-tiers` adds to the unit tests | `com.github.dev-marzahn.conventions:testing` | [Test tiers](docs/quality.md#test-tiers) |
 | The detekt rule set `conventions` | `com.github.dev-marzahn.conventions:rules` | [Detekt rules](docs/rules.md) |
-| The workflows `gradle-check.yml`, `command-check.yml`, `pr-size.yml`, `release-build.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `nightly.yml`, `command-nightly.yml`, `smoke.yml`, `retry-unacquired-jobs.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
+| The workflows `gradle-check.yml`, `command-check.yml`, `pr-size.yml`, `release-build.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `nightly.yml`, `command-nightly.yml`, `smoke.yml`, `retry-unacquired-jobs.yml`, `promote-nightly.yml`, `publish-promotion.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
 | The action that sets flaky tests aside in a Vitest repo | `dev-marzahn/conventions/.github/flaky-tests` | [Flaky tests in a Vitest repo](docs/workflows.md#in-a-vitest-repo) |
 | The Android signing action | `dev-marzahn/conventions/.github/android-signing` | [Signing](docs/workflows.md#signing) |
 | The drift check `drift.yml` | `dev-marzahn/conventions/.github/workflows/drift.yml` | [The drift check](docs/keeping-up.md#the-drift-check) |

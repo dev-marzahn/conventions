@@ -16,3 +16,7 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/pr-size.yml
+    with:
+      exclude: |
+        test.sh
+        test-*.sh
