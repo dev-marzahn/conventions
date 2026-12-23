@@ -1,0 +1,195 @@
+name: Docker images
+
+on:
+  workflow_call:
+    inputs:
+      images:
+        description: 'A JSON list of the images to build. Keys of an image: name (required), context, dockerfile (from the repository root; by default Dockerfile in the context), target, build-args, port with health-path, tag-suffix, build-secret-id'
+        type: string
+        required: true
+      version:
+        description: The version the images report, from prerelease-version.yml
+        type: string
+        required: true
+      channel:
+        description: canary or nightly
+        type: string
+        required: true
+    secrets:
+      build-secret:
+        description: 'Mounted in the build of each image that names a build-secret-id, under that id. It must be a long random token, never a password: part of its unsalted hash shows in the build log and in the name of the layer cache, where a guess can be checked against it'
+        required: false
+    outputs:
+      images:
+        description: 'A JSON list with the image, tag-suffix and digest of each image, as in the docker-images artifact'
+        value: ${{ jobs.record.outputs.images }}
+
+permissions: {}
+
+jobs:
+  plan:
+    name: Check the images list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.plan.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .docker-images
+          sparse-checkout: .github/docker-images
+          persist-credentials: false
+      - name: Check the inputs
+        id: plan
+        env:
+          IMAGES: ${{ inputs.images }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          images=$(.docker-images/.github/docker-images/plan.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" \
+            "$VERSION" "$CHANNEL" "$IMAGES")
+          echo "images=$images" >>"$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.image.name }}${{ matrix.image.tag-suffix }} for ${{ matrix.platform.arch }}
+    needs: plan
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
+        platform:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      PLANNED: ${{ toJSON(matrix.image) }}
+      IMAGE: ${{ matrix.image.image }}
+      ARCH: ${{ matrix.platform.arch }}
+      SCRIPTS: ${{ github.workspace }}/.docker-images/.github/docker-images
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .docker-images
+          sparse-checkout: .github/docker-images
+          persist-credentials: false
+      - name: Install regctl
+        run: |
+          "$SCRIPTS/install-regctl.sh" "$RUNNER_TEMP/regctl"
+          echo "$RUNNER_TEMP/regctl" >>"$GITHUB_PATH"
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: Create a builder that can use the Actions cache
+        run: docker buildx create --use --driver docker-container
+      - name: Give the build access to the Actions cache
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN)
+            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL)
+      - name: Build and push by digest
+        id: build
+        working-directory: source
+        env:
+          ACTIONS_CACHE_SERVICE_V2: 'true'
+          BUILD_SECRET: ${{ matrix.image.build-secret-id != '' && secrets.build-secret || '' }}
+        run: |
+          digest=$("$SCRIPTS/build.sh" "$PLANNED" "$ARCH" type=gha,scope=)
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+      - name: Set the version and the channel
+        id: stamp
+        env:
+          BUILT: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          digest=$("$SCRIPTS/stamp.sh" "$IMAGE" "$BUILT" "$VERSION" "$CHANNEL" "$GITHUB_SHA" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY")
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+      - name: Start the image and wait for its health path
+        if: matrix.image.port != 0
+        env:
+          DIGEST: ${{ steps.stamp.outputs.digest }}
+          PORT: ${{ matrix.image.port }}
+          HEALTH_PATH: ${{ matrix.image.health-path }}
+        run: '"$SCRIPTS/check-health.sh" "$IMAGE@$DIGEST" "$ARCH" "$PORT" "$HEALTH_PATH" 90'
+      - name: Save the digest
+        env:
+          DIGEST: ${{ steps.stamp.outputs.digest }}
+          DIGEST_FILE: ${{ runner.temp }}/${{ matrix.image.id }}-${{ matrix.platform.arch }}
+        run: echo "$DIGEST" >"$DIGEST_FILE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: docker-image-digest-${{ matrix.image.id }}-${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/${{ matrix.image.id }}-${{ matrix.platform.arch }}
+          if-no-files-found: error
+          overwrite: true
+
+  record:
+    name: Join the platforms and record the digests
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      images: ${{ steps.record.outputs.images }}
+    env:
+      SCRIPTS: .docker-images/.github/docker-images
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .docker-images
+          sparse-checkout: .github/docker-images
+          persist-credentials: false
+      - name: Install regctl
+        run: |
+          "$SCRIPTS/install-regctl.sh" "$RUNNER_TEMP/regctl"
+          echo "$RUNNER_TEMP/regctl" >>"$GITHUB_PATH"
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: docker-image-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - name: Push one digest per image for both platforms
+        id: record
+        env:
+          PLANNED: ${{ needs.plan.outputs.images }}
+          DIGESTS: ${{ runner.temp }}/digests
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          RECORD: ${{ runner.temp }}/docker-images.json
+        run: |
+          "$SCRIPTS/record.sh" "$PLANNED" "$DIGESTS" "$GITHUB_SHA" "$VERSION" "$CHANNEL" >"$RECORD"
+          jq --compact-output --raw-output '"images=\(.images)"' "$RECORD" >>"$GITHUB_OUTPUT"
+          jq --raw-output '.images[] | "- `\(.image)@\(.digest)`"' "$RECORD" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: docker-images
+          path: ${{ runner.temp }}/docker-images.json
+          if-no-files-found: error
+          overwrite: true

@@ -19,7 +19,7 @@ fi
 
 work=$(mktemp -d)
 REAL_DOCKER=$(command -v docker)
-container=$("$REAL_DOCKER" run --detach --rm --publish 127.0.0.1::5000 registry:3.0.0)
+container=$("$REAL_DOCKER" run --detach --rm --publish 127.0.0.1::5000 mirror.gcr.io/library/registry:3.0.0)
 trap '"$REAL_DOCKER" stop "$container" >/dev/null; rm -rf "$work"' EXIT
 registry=$("$REAL_DOCKER" port "$container" 5000/tcp)
 mkdir "$work/bin"
