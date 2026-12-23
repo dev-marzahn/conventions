@@ -24,15 +24,15 @@ Append `github>dev-marzahn/conventions` to `extends` unless it's already there. 
 Renovate reads `default.json` at the root of this repo's default branch and groups these updates in one pull request. If you restrict `enabledManagers`, include the manager for each pin you use:
 
 - `custom.regex` for full `com.github.dev-marzahn.conventions:<artifact>:X.Y.Z` coordinates in `*.gradle.kts` files and `*.versions.toml` catalogs (catalog, plugins and rules);
-- `github-actions` for workflows called as `dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z` and steps that run the signing action as `dev-marzahn/conventions/.github/android-signing@X.Y.Z`;
+- `github-actions` for workflows called as `dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z` and steps that run an action as `dev-marzahn/conventions/.github/<action>@X.Y.Z`;
 - `gradle-wrapper` for the Gradle wrapper, up to the Gradle version this repo publishes.
 
-If Dependabot also updates GitHub Actions, you can get a second pull request for the same workflow refs. In `.github/dependabot.yml`, remove the `github-actions` entry to stop Dependabot version updates for GitHub Actions. To keep updates for other repos, keep the entry and add these `ignore` items for the repo and its workflow paths:
+If Dependabot also updates GitHub Actions, you can get a second pull request for the same workflow refs. In `.github/dependabot.yml`, remove the `github-actions` entry to stop Dependabot version updates for GitHub Actions. To keep updates for other repos, keep the entry and add these `ignore` items for the repo, its workflows and its actions:
 
 ```yaml
 ignore:
   - dependency-name: "dev-marzahn/conventions"
-  - dependency-name: "dev-marzahn/conventions/.github/workflows/*"
+  - dependency-name: "dev-marzahn/conventions/.github/*"
 ```
 
 Write the whole coordinate in one quoted string. The preset disables Renovate's Gradle manager for this group and uses a regex that cannot match a coordinate split across `module` and `version.ref`. For each match, Renovate looks up releases in this repo's tags. Because [signature verification](catalog.md#verifying-signatures) trusts the release signing key rather than per-version checksums, bump pull requests need no edits to `gradle/verification-metadata.xml`.
@@ -63,7 +63,7 @@ Keep the job out of two other workflows:
 - **The pull request workflow.** A pin becomes too old as time passes, so the job would fail pull requests that never touched it.
 - **The nightly workflow.** A nightly skips its tests only on a commit where [an earlier nightly run succeeded](workflows.md#nightly-tests), and so does [a release](workflows.md#with-gradle). A failed drift job fails the whole run, so until the pin moves the heavy tests would run again every night and at a release, even on a commit they already passed on.
 
-The job checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow or the signing action from this repo. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored).
+The job checks full coordinate strings in tracked Gradle Kotlin scripts and version catalogs, and the `uses:` lines in `.github/workflows/*.yml` and `.yaml` that call a workflow or an action from this repo. It compares the oldest pin with this repo's release tags (`X.Y.Z`, other tags ignored).
 
 | Oldest pin | Result |
 | --- | --- |
