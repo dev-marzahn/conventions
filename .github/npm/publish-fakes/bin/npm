@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "$*" >>"$NPM_CALLS"
+if [ "$1" = stage ]; then shift; fi
+[ "$1" = publish ] || { echo "unexpected npm: $*" >&2; exit 2; }
+approved_without_provenance=()
+for arg in "$@"; do
+  [ "$arg" = --provenance ] || approved_without_provenance+=("$arg")
+done
+if [ -z "${NPM_REFUSAL:-}" ] || [ "${LIVE_DESPITE_REFUSAL:-false}" = true ]; then
+  "$REAL_NPM" "${approved_without_provenance[@]}"
+fi
+if [ -n "${NPM_REFUSAL:-}" ]; then
+  echo "$NPM_REFUSAL" >&2
+  exit 1
+fi

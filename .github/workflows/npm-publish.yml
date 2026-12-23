@@ -1,0 +1,65 @@
+name: Publish npm package
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: nightly or release
+        type: string
+        required: true
+      version:
+        description: The version output of npm-package.yml
+        type: string
+        required: true
+      commit:
+        description: The full SHA the nightly prerelease or the GitHub release must be on; empty is the run's commit
+        type: string
+        default: ''
+      environment:
+        description: The caller's GitHub environment that the package's trusted publisher on npm names
+        type: string
+        default: release
+      dry-run:
+        description: Make every check and write to the job summary what would be published, but publish nothing
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish the ${{ inputs.channel }} to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .npm-publish
+          sparse-checkout: |
+            .github/npm
+            .github/prerelease
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package
+      - name: Publish the packed file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          PACKAGE_DIR: ${{ runner.temp }}/npm-package
+        run: .npm-publish/.github/npm/publish.sh
