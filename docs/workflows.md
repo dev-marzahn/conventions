@@ -1400,7 +1400,8 @@ commit in it is the one the promotion was started from, the tip of the default b
 nightly's. The release's tag points to the nightly's commit.
 
 Only files that a promotion attaches have an attestation. Canaries, nightlies, images and the files of a release from
-[a tag pushed by hand](#pushing-a-tag-by-hand) (`release.yml`) have none. A private repo can attest files only on GitHub
+[a tag pushed by hand](#pushing-a-tag-by-hand) (`release.yml`) have none. An
+[npm package](#releasing-an-npm-package) has npm's provenance instead. A private repo can attest files only on GitHub
 Enterprise Cloud. On another plan, a promotion with files fails before it creates the tag.
 
 #### Moving an app to promotion
@@ -1610,6 +1611,8 @@ jobs:
     needs: [check, package]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
