@@ -7,6 +7,10 @@ on:
         description: The Gradle task that builds the signed release APK
         type: string
         default: assembleRelease
+      detekt-task:
+        description: The Gradle task that runs typed detekt on non-debug variants and device tests; empty runs no detekt
+        type: string
+        default: detektNonDebug
       java-version:
         description: The JDK the build runs on, Temurin
         type: string
@@ -39,7 +43,8 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ inputs.java-version }}
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - id: gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - name: Build with a throwaway signing key
         env:
           GRADLE_TASK: ${{ inputs.gradle-task }}
@@ -62,3 +67,8 @@ jobs:
             [[ $certificates = *"$THROWAWAY_CERTIFICATE_NAME"* ]] ||
               { echo "::error::$apk is not signed with the key in ANDROID_KEYSTORE_FILE"; exit 1; }
           done
+      - name: Run detekt on what the pull request check leaves out
+        if: ${{ !cancelled() && steps.gradle.outcome == 'success' && inputs.detekt-task != '' }}
+        env:
+          DETEKT_TASK: ${{ inputs.detekt-task }}
+        run: ./gradlew "$DETEKT_TASK" --continue

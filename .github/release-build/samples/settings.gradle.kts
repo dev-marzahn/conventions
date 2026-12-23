@@ -21,4 +21,14 @@ dependencyResolutionManagement {
 
 rootProject.name = "release-build-samples"
 
-include(":healthy", ":r8-break", ":new-api", ":lint-warning", ":missing-variable", ":unsigned")
+includeBuild("../../..")
+
+include(
+    ":healthy",
+    ":r8-break",
+    ":new-api",
+    ":lint-warning",
+    ":release-only-finding",
+    ":missing-variable",
+    ":unsigned",
+)

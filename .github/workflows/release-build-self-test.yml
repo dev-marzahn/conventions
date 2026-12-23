@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [r8-break, new-api, lint-warning, missing-variable, unsigned]
+        sample: [r8-break, new-api, lint-warning, release-only-finding, missing-variable, unsigned]
     uses: ./.github/workflows/release-build.yml
     with:
       working-directory: .github/release-build/samples/${{ matrix.sample }}
@@ -54,6 +54,8 @@ jobs:
           }
           failed_with r8-break 'R8: Missing class java.awt.event.ActionListener'
           failed_with new-api 'Call requires API level 28 (current min is 26): android.content.Context#getMainExecutor [NewApi]'
+          failed_with new-api 'getMainExecutor()Ljava/util/concurrent/Executor; requires API 28 (minSdk 26) [NewApi]'
           failed_with lint-warning '[SdCardPath]'
+          failed_with release-only-finding '[UnsafeCallOnNullableType]'
           failed_with missing-variable "environment variable 'RELEASE_STORE_PASSWORD'"
           failed_with unsigned 'unsigned-release-unsigned.apk is not signed with the key in ANDROID_KEYSTORE_FILE'
