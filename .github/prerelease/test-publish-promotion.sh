@@ -89,20 +89,20 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/steps" "$work/runner" "$work/artifacts" "$work/origin/.github/workflows"
 ln -s "$here/test-publish-promotion.sh" "$work/bin/gh"
 export work PATH="$work/bin:$PATH" GITHUB_REPOSITORY=o/r RUNNER_TEMP="$work/runner" SCRIPTS="$here"
-export GITHUB_ENV="$work/env" GITHUB_STEP_SUMMARY="$work/summary"
+export GITHUB_ENV="$work/env" GITHUB_OUTPUT="$work/output" GITHUB_STEP_SUMMARY="$work/summary"
 
 python3 -I - "$here/../workflows/publish-promotion.yml" "$work/steps" <<'PYTHON'
 import sys, yaml
 from pathlib import Path
 
 _, workflow, directory = sys.argv
-has_files = '[ -n "$ASSETS_ARTIFACT" ]'
 is_real_run = '[ "${dry_run:-false}" = false ]'
 guards = {
     None: "true",
-    "inputs.assets-artifact != ''": has_files,
+    "inputs.assets-artifact != ''": '[ -n "$ASSETS_ARTIFACT" ]',
+    "inputs.repo-files != ''": '[ -n "${REPO_FILES:-}" ]',
     "${{ !inputs.dry-run }}": is_real_run,
-    "${{ !inputs.dry-run && inputs.assets-artifact != '' }}": f"{is_real_run} && {has_files}",
+    "${{ !inputs.dry-run && steps.checksums.outputs.any == 'true' }}": f'{is_real_run} && grep -qx any=true "$GITHUB_OUTPUT"',
 }
 fake_actions = {
     "actions/checkout": "true",
@@ -196,6 +196,7 @@ promote() {
   status=0
   : >"$work/log"
   : >"$GITHUB_ENV"
+  : >"$GITHUB_OUTPUT"
   : >"$GITHUB_STEP_SUMMARY"
   rm -rf "$work/checkout"
   git clone --quiet "$work/origin" "$work/checkout"
@@ -273,6 +274,18 @@ start 'every file is attached and attested'
 build_two_files
 promote "$nightly" 1.10.0 'build-*'
 publishes_two_attested_files
+
+start 'files of the commit are attached and attested without an artifact'
+REPO_FILES=.github/workflows/check.yml promote "$nightly" 1.10.0
+publishes "$nightly" 1.10.0
+expect 'the file' released_file "$work/checkout/.github/workflows/check.yml"
+expect 'the attestation has it' attested_all_released
+
+start 'a blank list of files attaches and attests nothing'
+REPO_FILES=$'\n' promote "$nightly" 1.10.0
+publishes "$nightly" 1.10.0
+expect 'attaches nothing' created 'notes.md --'
+expect 'attests nothing' attested_nothing
 
 start 'a failed attestation publishes nothing, and a second run finishes the promotion'
 build_two_files
