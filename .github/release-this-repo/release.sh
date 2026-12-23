@@ -24,7 +24,7 @@ notes=$(printf '%s\n\n%s\n' "$changes" "$jitpack")
 printf '# %s\n\n%s\n' "$title" "$notes"
 "$publish" || exit 0
 
-"$scripts/../prerelease/tag-unmoved.sh" "$tag" "$commit" 'the JitPack build' >&2
+"$scripts/../prerelease/tag-unmoved.sh" "$tag" "$commit" 'Release tag moved since the JitPack build.' >&2
 if gh release view "$tag" --repo "$repository" >/dev/null 2>&1; then
   exit 0
 fi

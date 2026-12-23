@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+field() {
+  local prefix="$1=" arg
+  shift
+  for arg in "$@"; do
+    if [[ $arg == "$prefix"* ]]; then printf '%s\n' "${arg#"$prefix"}"; fi
+  done
+}
+http_error() {
+  printf '{"message":"%s"}' "$1"
+  printf 'gh: %s (HTTP %s)\n' "$1" "$2" >&2
+  exit 1
+}
+break_if_down() { [ "${down:-}" != "$1" ] || http_error "simulated $1 failure" 500; }
+origin() { git -C "$work/origin" "$@"; }
+add_release() {
+  local state=${2:-'{}'}
+  jq --arg tag "$1" --argjson state "$state" '. + [{tag_name: $tag, draft: false, prerelease: false} + $state]' \
+    "$work/releases.json" >"$work/releases.new"
+  mv "$work/releases.new" "$work/releases.json"
+}
+workflow_files() {
+  origin ls-tree "$1:.github/workflows" | jq -Rn --arg oid "$1" '
+    [inputs | split("\t") | {name: .[1], oid: (.[0] | split(" ")[2])}] |
+    {oid: $oid, file: {oid: (map(.oid) | join("-")), object: {entries: .}}}'
+}
+
+if [[ ${0##*/} == gh ]]; then
+  case "$*" in
+    'api --paginate --slurp repos/o/r/releases?per_page=100')
+      break_if_down releases
+      jq '[[], .]' "$work/releases.json" ;;
+    'api --include repos/o/r/git/ref/tags/'*)
+      break_if_down tag-lookup
+      if origin rev-parse --verify --quiet "refs/tags/${3##*/}" >/dev/null; then
+        printf 'HTTP/2.0 200 OK\r\n\r\n{}'
+      else
+        printf 'HTTP/2.0 404 Not Found\r\n\r\n{}'
+        exit 1
+      fi ;;
+    'api repos/o/r/commits/refs/tags/'*' --jq .sha')
+      origin rev-parse "refs/tags/${2##*/}^{commit}" ;;
+    'api graphql '*)
+      commit=$(field commit "$@")
+      newer=$(field newer "$@")
+      if [ -n "$newer" ]; then
+        jq -n --argjson commit "$(workflow_files "$commit")" --argjson newer "$(workflow_files "$newer")" \
+          '{data: {repository: {commit: $commit, newer: $newer}}}'
+      else
+        jq -n --argjson built "$(workflow_files "$commit")" --argjson newest "$(workflow_files "$(origin rev-parse main)")" \
+          '{data: {repository: {built: $built, defaultBranchRef: {target: $newest}}}}'
+      fi ;;
+    'api --method POST repos/o/r/git/refs '* | 'api repos/o/r/git/refs '*)
+      sha=$(field sha "$@")
+      echo "$*" >>"$work/tag-calls"
+      break_if_down tag
+      [ "${token:-allowed}" = allowed ] || http_error 'Resource not accessible by integration' 403
+      if [ "$2" = --method ] &&
+        [ -n "$(origin diff --name-only --no-renames --diff-filter=MD "$sha" main -- .github/workflows)" ]; then
+        http_error 'Resource not accessible by integration' 403
+      fi
+      origin update-ref "$(field ref "$@")" "$sha" '' ;;
+    'release create '*)
+      echo "$*" >>"$work/release-calls"
+      break_if_down release
+      [[ " $* " == *' --verify-tag '* && " $* " != *' --target'* ]] || exit 2
+      origin rev-parse --verify --quiet "refs/tags/$3" >/dev/null || exit 2
+      tag=$3
+      while [ "$1" != -- ]; do shift; done
+      shift
+      for asset in "$@"; do
+        [ -f "$asset" ] || { echo "no such file: $asset" >&2; exit 1; }
+      done
+      add_release "$tag" ;;
+    *)
+      echo "unexpected gh: $*" >&2
+      exit 2 ;;
+  esac
+  exit 0
+fi
+
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/steps" "$work/runner" "$work/artifacts" "$work/origin/.github/workflows"
+ln -s "$here/test-publish-promotion.sh" "$work/bin/gh"
+export work PATH="$work/bin:$PATH" GITHUB_REPOSITORY=o/r RUNNER_TEMP="$work/runner" SCRIPTS="$here"
+export GITHUB_ENV="$work/env" GITHUB_STEP_SUMMARY="$work/summary"
+
+python3 -I -c '
+import sys, yaml
+from pathlib import Path
+
+_, workflow, directory = sys.argv
+steps = yaml.safe_load(Path(workflow).read_text())["jobs"]["publish"]["steps"]
+for index, step in enumerate(steps):
+    writes = "GH_TOKEN" in step.get("env", {})
+    if writes != (step.get("if") == "${{ !inputs.dry-run }}"):
+        sys.exit(f"FAIL: a step holds the token exactly when a dry run skips it: {step}")
+    if "run" in step:
+        name = f"{index:02}" + ("-writes.sh" if writes else ".sh")
+        (Path(directory) / name).write_text(step["run"])
+' "$here/../workflows/publish-promotion.yml" "$work/steps"
+
+cd "$work/origin"
+git init --quiet --initial-branch=main
+git config user.name test
+git config user.email test@example.com
+git config commit.gpgsign false
+git config tag.gpgsign false
+commit() {
+  git add --all
+  git commit --quiet --allow-empty -m "$1"
+  git rev-parse HEAD
+}
+sed 's/^tag_pattern = .*/tag_pattern = "^v[0-9]+[.][0-9]+[.][0-9]+$"/' "$here/../../cliff.toml" >cliff.toml
+for workflow in check release nightly; do echo "name: $workflow" >".github/workflows/$workflow.yml"; done
+commit 'feat: long released' >/dev/null
+released=$(commit 'feat: last released')
+git tag v1.9.0
+before_workflow_change=$(commit 'feat: before the workflow change')
+echo 'name: changed' >.github/workflows/check.yml
+git rm --quiet .github/workflows/release.yml
+commit 'ci: change the workflows' >/dev/null
+nightly=$(commit 'fix: in the nightly')
+echo 'name: added' >.github/workflows/added.yml
+newest=$(commit 'feat: after the nightly')
+cd "$work"
+export GITHUB_SHA=$newest
+
+failed=0
+fail() {
+  echo "FAIL: $case: $1: exit $status" >&2
+  cat "$work/log" >&2
+  failed=1
+}
+expect() {
+  local what=$1
+  shift
+  "$@" || fail "$what"
+}
+
+start() {
+  case=$1
+  echo "case: $case"
+  origin for-each-ref --format='delete %(refname)' refs/tags | origin update-ref --stdin
+  origin tag v1.9.0 "$released"
+  echo '[]' >"$work/releases.json"
+  add_release v1.9.0
+  add_release nightly '{"prerelease": true}'
+  rm -rf "$work/artifacts"
+  mkdir "$work/artifacts"
+  : >"$work/release-calls"
+  : >"$work/tag-calls"
+}
+
+run_step() { bash --noprofile --norc -eo pipefail "$1" >>"$work/log" 2>&1; }
+
+promote() {
+  local step setting
+  status=0
+  : >"$work/log"
+  : >"$GITHUB_ENV"
+  : >"$GITHUB_STEP_SUMMARY"
+  rm -rf "$work/checkout"
+  git clone --quiet "$work/origin" "$work/checkout"
+  cd "$work/checkout"
+  git checkout --quiet --detach "$1"
+  export COMMIT=$1 VERSION=$2 ASSETS_ARTIFACT=${3:-}
+  for step in "$work"/steps/*.sh; do
+    if [ "${dry_run:-false}" = true ] && [[ $step == *-writes.sh ]]; then continue; fi
+    run_step "$step" || { status=$?; break; }
+    while IFS= read -r setting; do export "${setting?}"; done <"$GITHUB_ENV"
+    if [ -s "$GITHUB_ENV" ]; then cp -R "$work/artifacts/." "$ASSETS_DIR/"; fi
+    : >"$GITHUB_ENV"
+  done
+  cd "$work"
+}
+
+no_tag() { ! origin rev-parse --verify --quiet "refs/tags/$1" >/dev/null; }
+tag_is_on() { [ "$(origin rev-parse "refs/tags/$1^{commit}")" = "$2" ]; }
+shown_log() { awk '{ gsub(/%0A/, "\n"); print }' "$work/log"; }
+says() { shown_log | grep -F -- "$1" >/dev/null; }
+never_says() { ! says "$1"; }
+notes_have() { grep -qF -- "$1" "$NOTES_FILE"; }
+notes_lack() { ! notes_have "$1"; }
+created() { grep -qF -- "$1" "$work/release-calls"; }
+not_created() { [ ! -s "$work/release-calls" ]; }
+no_tag_call() { [ ! -s "$work/tag-calls" ]; }
+passed() { [ "$status" -eq 0 ]; }
+stopped() { [ "$status" -ne 0 ]; }
+publishes() {
+  expect 'passes' passed
+  expect 'the tag is on the commit' tag_is_on "v$2" "$1"
+  expect 'the release has the tag and the version as its title' created "release create v$2 --repo o/r --verify-tag --latest=${3:-true} --title $2 "
+}
+publishes_nothing() {
+  expect 'stops' stopped
+  expect 'creates no release' not_created
+}
+
+start 'the tag is on the given commit, not on the one the run started from'
+promote "$nightly" 1.10.0
+publishes "$nightly" 1.10.0
+expect 'names the version' notes_have '## v1.10.0 ('
+expect 'has the commits since the last release' notes_have 'Before the workflow change'
+expect 'has the promoted commit' notes_have 'Fix: In the nightly'
+expect 'leaves out later commits' notes_lack 'After the nightly'
+expect 'leaves out released commits' notes_lack 'released'
+expect 'attaches nothing' created 'notes.md --'
+
+start 'a version below the highest stable release is not the latest'
+add_release v1.20.0
+promote "$nightly" 1.10.0
+publishes "$nightly" 1.10.0 false
+
+start 'higher prereleases and drafts do not count for the latest'
+add_release v2.0.0 '{"prerelease": true}'
+add_release v3.0.0 '{"draft": true}'
+promote "$nightly" 1.10.0
+publishes "$nightly" 1.10.0 true
+
+start 'every file is attached'
+mkdir -p "$work/artifacts/apk" "$work/artifacts/desktop"
+echo apk >"$work/artifacts/apk/app.apk"
+echo zip >"$work/artifacts/desktop/the app.zip"
+promote "$nightly" 1.10.0 'build-*'
+publishes "$nightly" 1.10.0
+expect 'the first file' created apk/app.apk
+expect 'the second file' created 'desktop/the app.zip'
+
+start 'an artifact pattern without files is refused before the tag'
+promote "$nightly" 1.10.0 'build-*'
+publishes_nothing
+expect 'no tag' no_tag v1.10.0
+expect 'says why' says 'No files downloaded for assets-artifact'
+
+start 'two files with one name are refused before the tag'
+mkdir -p "$work/artifacts/arm" "$work/artifacts/x86"
+touch "$work/artifacts/arm/app.apk" "$work/artifacts/x86/app.apk"
+promote "$nightly" 1.10.0 'build-*'
+publishes_nothing
+expect 'no tag' no_tag v1.10.0
+expect 'says why' says 'Duplicate asset: app.apk'
+
+start 'a second run finishes a release that stopped after the tag'
+down=release promote "$nightly" 1.10.0
+expect 'the first run stops' stopped
+expect 'the tag is there' tag_is_on v1.10.0 "$nightly"
+expect 'shows the error' says 'simulated release failure (HTTP 500)'
+expect 'says to finish the release' says 'Re-run the failed job to finish the release.'
+expect 'says what to do before another version' says 'Before you promote another version instead, delete the tag v1.10.0'
+: >"$work/release-calls"
+promote "$nightly" 1.10.0
+publishes "$nightly" 1.10.0
+expect 'the notes still start at the last release' notes_have 'Before the workflow change'
+expect 'the notes still end at the commit' notes_lack 'After the nightly'
+
+start 'an annotated tag on the commit counts as the tag'
+git -C "$work/origin" tag -a -m annotated v1.10.0 "$nightly"
+promote "$nightly" 1.10.0
+publishes "$nightly" 1.10.0
+expect 'creates no second tag' no_tag_call
+
+start 'a tag on another commit is never moved'
+git -C "$work/origin" tag v1.10.0 "$newest"
+promote "$nightly" 1.10.0
+publishes_nothing
+expect 'the tag stays' tag_is_on v1.10.0 "$newest"
+expect 'names both commits' says "The tag v1.10.0 is on $newest, not on $nightly. A tag is never moved: choose a higher version."
+
+start 'a tag refused for changed workflow files is made by hand, then the job finishes'
+promote "$before_workflow_change" 1.10.0
+publishes_nothing
+expect 'no tag' no_tag v1.10.0
+expect 'names the modified file' says .github/workflows/check.yml
+expect 'names the removed file' says .github/workflows/release.yml
+expect 'leaves out the kept file' never_says .github/workflows/nightly.yml
+expect 'leaves out the added file' never_says .github/workflows/added.yml
+expect 'warns of the tag-push workflow' says 'A tag made by hand starts the workflow that runs on a tag push, if the tagged commit still has one.'
+expect 'expects a red version check' says 'may end red in its version check'
+expect 'says to cancel a run that gets further' says 'If it gets further, cancel it: this job publishes the release.'
+command=$(shown_log | grep '^gh api ')
+expect 'gives one command' [ "$(wc -l <<<"$command")" -eq 1 ]
+bash -c "$command"
+promote "$before_workflow_change" 1.10.0
+publishes "$before_workflow_change" 1.10.0
+
+start 'a run without the permission shows the error of GitHub and blames no workflow file'
+token=read-only promote "$nightly" 1.10.0
+publishes_nothing
+expect 'no tag' no_tag v1.10.0
+expect 'shows the error' says 'Resource not accessible by integration (HTTP 403)'
+expect 'gives no command' never_says 'gh api repos'
+
+start 'a server error on a commit with changed workflow files blames no workflow file'
+down=tag promote "$before_workflow_change" 1.10.0
+publishes_nothing
+expect 'no tag' no_tag v1.10.0
+expect 'shows the error' says 'simulated tag failure (HTTP 500)'
+expect 'gives no command' never_says 'gh api repos'
+
+for lookup in releases tag-lookup; do
+  start "a failed lookup ($lookup) stops before the tag"
+  down=$lookup promote "$nightly" 1.10.0
+  publishes_nothing
+  expect 'no tag' no_tag_call
+done
+
+start 'a released version is refused and its release stays'
+promote "$nightly" 1.10.0
+: >"$work/release-calls"
+cp "$work/releases.json" "$work/releases.before"
+promote "$nightly" 1.10.0
+publishes_nothing
+expect 'says why' says 'v1.10.0 is already released, and that release stays as it is'
+expect 'the release stays' cmp -s "$work/releases.json" "$work/releases.before"
+
+start 'a dry run writes the notes and creates nothing'
+dry_run=true promote "$nightly" 1.10.0
+expect 'passes' passed
+expect 'writes the notes' notes_have 'Fix: In the nightly'
+expect 'shows the notes in the summary' cmp -s "$NOTES_FILE" "$GITHUB_STEP_SUMMARY"
+expect 'no tag' no_tag_call
+expect 'no release' not_created
+
+start 'inputs that are no full SHA and no X.Y.Z are refused'
+for inputs in "${nightly:0:9} 1.10.0" "main 1.10.0" "$nightly v1.10.0" "$nightly 1.10" "$nightly 1.10.0-rc.1"; do
+  promote "${inputs% *}" "${inputs#* }"
+  publishes_nothing
+  expect "no tag for $inputs" no_tag_call
+done
+
+start 'a first release has every commit up to the promoted one'
+origin tag -d v1.9.0 >/dev/null
+promote "$nightly" 1.10.0
+publishes "$nightly" 1.10.0
+expect 'has the first commit' notes_have 'Long released'
+expect 'leaves out later commits' notes_lack 'After the nightly'
+
+exit "$failed"
