@@ -1,0 +1,174 @@
+name: Command nightly
+
+on:
+  workflow_call:
+    inputs:
+      jobs:
+        description: The heavy suites as a JSON list, one job each. An entry has a name, unique in the run since a failed job's files are kept under it, and run, its command. It may have system-packages (names, added to the input's), env (variables), timeout-minutes (for the command, 45 by default and 300 at most), junit (globs of its JUnit files) and failure-artifacts (paths to keep when the job fails). Give this or jobs-command
+        type: string
+        default: ''
+      jobs-command:
+        description: A command of the repo that prints the list of jobs, run from its root after the setup. Give this or jobs
+        type: string
+        default: ''
+      bun-version:
+        description: The version of Bun
+        type: string
+        required: true
+      node-version:
+        description: The version of Node.js
+        type: string
+        required: true
+      system-packages:
+        description: The names of the Ubuntu packages to install in every job, separated by spaces or lines
+        type: string
+        default: ''
+      install:
+        description: The command that installs the dependencies; empty installs none
+        type: string
+        default: bun install --frozen-lockfile
+    outputs:
+      tested:
+        description: true when this run tested the commit; false when it skipped a commit a nightly already passed on
+        value: ${{ jobs.gate.outputs.run-tests }}
+
+permissions: {}
+
+jobs:
+  gate:
+    name: Find a green nightly on the commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run-tests: ${{ steps.gate.outputs.run-tests }}
+      commit: ${{ steps.gate.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: |
+            .github/prerelease
+            .github/release-gating
+          persist-credentials: false
+      - id: gate
+        uses: ./.release-gating/.github/release-gating/gate
+        with:
+          on-lookup-error: run-tests
+
+  plan:
+    name: Read the list of jobs
+    needs: gate
+    if: needs.gate.outputs.run-tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.list.outputs.jobs }}
+    steps:
+      - name: Check the inputs
+        env:
+          JOBS: ${{ inputs.jobs }}
+          JOBS_COMMAND: ${{ inputs.jobs-command }}
+        run: |
+          [ -z "$JOBS" ] || [ -z "$JOBS_COMMAND" ] || { echo '::error::Give either jobs or jobs-command, not both'; exit 1; }
+          [ -n "$JOBS$JOBS_COMMAND" ] || { echo '::error::Give either jobs or jobs-command'; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .command-nightly
+          sparse-checkout: |
+            .github/command-nightly
+            .github/command-setup
+          persist-credentials: false
+      - name: Move the conventions out of the repo's checkout
+        run: mv .command-nightly ../.command-nightly
+      - if: inputs.jobs-command != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - if: inputs.jobs-command != ''
+        uses: ./../.command-nightly/.github/command-setup
+        with:
+          bun-version: ${{ inputs.bun-version }}
+          node-version: ${{ inputs.node-version }}
+          system-packages: ${{ inputs.system-packages }}
+          install: ${{ inputs.install }}
+      - name: Read and check the list
+        id: list
+        env:
+          JOBS: ${{ inputs.jobs }}
+          JOBS_COMMAND: ${{ inputs.jobs-command }}
+        run: |
+          list=$RUNNER_TEMP/command-nightly-jobs.json
+          if [ -n "$JOBS_COMMAND" ]; then
+            GITHUB_ENV=/dev/null GITHUB_PATH=/dev/null bash -eo pipefail -c "$JOBS_COMMAND" >"$list"
+          else
+            echo "$JOBS" >"$list"
+          fi
+          jobs=$(python3 -I ../.command-nightly/.github/command-nightly/jobs.py <"$list")
+          echo "jobs=$jobs" >>"$GITHUB_OUTPUT"
+
+  tests:
+    name: ${{ matrix.entry.name }}
+    needs: [gate, plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .command-nightly
+          sparse-checkout: |
+            .github/command-nightly
+            .github/command-setup
+            .github/release-gating/test-report
+          persist-credentials: false
+      - name: Move the conventions out of the repo's checkout
+        run: mv .command-nightly ../.command-nightly
+      - uses: ./../.command-nightly/.github/command-setup
+        timeout-minutes: 30
+        with:
+          bun-version: ${{ inputs.bun-version }}
+          node-version: ${{ inputs.node-version }}
+          system-packages: ${{ inputs.system-packages }} ${{ matrix.entry.system-packages }}
+          install: ${{ inputs.install }}
+      - name: Run the command
+        timeout-minutes: ${{ matrix.entry.timeout-minutes }}
+        env:
+          COMMAND: ${{ toJSON(matrix.entry.command) }}
+        run: python3 -I ../.command-nightly/.github/command-nightly/run-command.py
+      - if: ${{ !cancelled() && (failure() || matrix.entry.junit != '') }}
+        uses: ./../.command-nightly/.github/release-gating/test-report
+        with:
+          reports: ${{ matrix.entry.junit }}
+          title: ${{ matrix.entry.name }}
+          outcome: ${{ job.status }}
+      - name: Keep the files of the failed job
+        if: ${{ failure() && matrix.entry.failure-artifacts != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.entry.name }}
+          path: ${{ matrix.entry.failure-artifacts }}
+          include-hidden-files: true
+          overwrite: true

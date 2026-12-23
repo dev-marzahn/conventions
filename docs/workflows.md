@@ -1,29 +1,37 @@
 # Reusable workflows
 
-The check, pull request size, release build, canary, nightly, smoke, retry and release workflows: their files and the
-inputs a consumer passes, and two actions, for [flaky tests in a Vitest repo](#in-a-vitest-repo) and for
+The check, pull request size, release build, canary, nightly, smoke, retry, promotion and release workflows: their files
+and the inputs a consumer passes, and two actions, for [flaky tests in a Vitest repo](#in-a-vitest-repo) and for
 [Android signing](#signing). Call each one at the release tag the consumer pins ([pinning a
 release](../README.md#pinning-a-release)).
 
 No workflow takes a secret; the signing action reads the ones its job passes it. Grant the calling job the permissions
-in the table. `gradle-check.yml` runs with whatever the caller grants ([its permissions](#the-checks-permissions)); the
-jobs of the other workflows ask for the least they need.
+in the table. `gradle-check.yml` and `command-check.yml` run with whatever the caller grants
+([their permissions](#the-checks-permissions)); the jobs of the other workflows ask for the least they need.
 
 | File | Runs | Caller grants |
 | --- | --- | --- |
 | `gradle-check.yml` | `./gradlew fastCheck`, then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
+| `command-check.yml` | The check command of [a repo without Gradle](#a-check-without-gradle), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `release-build.yml` | Builds an Android app's release variant on a pull request, signed with a throwaway key | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
+| `command-nightly.yml` | The heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
-| `release.yml` | Checks the tagged commit and publishes the GitHub release | `actions: read`, `contents: write` |
+| `promote-nightly.yml` | Checks that a [nightly may become a release](#promoting-a-nightly) | `actions: read`, `contents: read` |
+| `publish-promotion.yml` | Tags the promoted nightly's commit and publishes the GitHub release | `contents: write` |
+| `release.yml` | Checks a [tag pushed by hand](#pushing-a-tag-by-hand) and publishes the GitHub release | `actions: read`, `contents: write` |
 
 ## Check
 
-`gradle-check.yml` runs the consumer's `fastCheck` task on Temurin with Gradle's own cache.
+`gradle-check.yml` runs the consumer's `fastCheck` task on Temurin with Gradle's own cache. A repo without Gradle calls
+[`command-check.yml`](#a-check-without-gradle) instead.
+
+End-to-end tests and other heavy suites run in the nightly, never on a pull request, in a Gradle build
+([nightly tests](#nightly-tests)) and in any other repo ([a nightly without Gradle](#a-nightly-without-gradle)).
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -52,19 +60,129 @@ jobs:
 
 ### The check's permissions
 
-Set exactly `contents: read` and `issues: write` on the calling job, as above. `gradle-check.yml` doesn't limit the
-token itself: a caller that names no permissions passes on its repository's default, which can include write access to
-the code, to a job that runs the pull request's code.
+Set exactly `contents: read` and `issues: write` on the job that calls `gradle-check.yml` or `command-check.yml`, as in
+their examples. Neither limits the token itself: a caller that names no permissions passes on its repository's default,
+which can include write access to the code, to a job that runs the pull request's code.
 
 - `contents: read` checks out the code.
 - `issues: write` opens the issues for [flaky tests](#flaky-tests) and comments on them. Without it, any failed test
   fails the check.
 
+### A check without Gradle
+
+`command-check.yml` sets up Bun and Node.js, installs the repo's Ubuntu packages and dependencies, and runs the repo's
+own commands in one job with a limit of 45 minutes. For a repo with Vitest tests and a Biome lint:
+
+```yaml
+name: Check
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    permissions:
+      contents: read
+      issues: write
+    uses: dev-marzahn/conventions/.github/workflows/command-check.yml@X.Y.Z
+    with:
+      bun-version: '1.5.0'
+      node-version: '26.15.1'
+      system-packages: ffmpeg
+      run: bunx vitest run --reporter=default --reporter="$FLAKY_TESTS_REPORTER"
+      packages: .
+      run-after: bunx biome ci .
+```
+
+Require the status check `check / Run fastCheck` in your `main` ruleset. It is the same name as in a Gradle repo.
+GitHub builds it from the calling job, so call that job `check` and give it no `name:`.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `run` | required | The command that checks the repo. Pass Vitest [the two reporters](#in-a-vitest-repo), or its failed tests are not judged as flaky. Any other command that fails, `bun test` included, fails the check. |
+| `bun-version` | required | The version of Bun |
+| `node-version` | required | The version of Node.js, 22 or later |
+| `system-packages` | empty | The names of the Ubuntu packages to install, separated by spaces or lines. A name that is no Ubuntu package fails the job. |
+| `install` | `bun install --frozen-lockfile` | The command that installs the dependencies. An empty string installs none. |
+| `packages` | empty | The folders Vitest has to leave a result for, one per line, from the repository root: `.` for the root itself. A listed folder without a result fails the check. Leave it empty only in a repo without Vitest. |
+| `unread-files` | `**/*.md` | Globs of [files no test reads](#files-no-test-reads), one per line |
+| `run-after` | empty | Commands for a step of their own after `run`, also when `run` failed, such as a lint or a coverage limit. If one fails, the check fails, but flaky tests are still set aside. |
+
+It has no outputs. Bash runs each command from the repository root and stops at the first line that fails. The checkout
+has the whole history, and the runner's own Java stays in place. What a command writes to `GITHUB_ENV` or
+`GITHUB_PATH` reaches no later step.
+
+`run` and `run-after` get `BASE_SHA`, the commit to compare the change with:
+
+| The run | `BASE_SHA` |
+| --- | --- |
+| A pull request | The commit of the base branch that GitHub merged the pull request into for this run |
+| A merge queue | The commit the queued change is built on |
+| A push | The commit the branch was on before |
+| The first push of a branch, a push that rewrote it, or any other event | The commit where the branch left the default branch; on the default branch itself, the parent commit |
+
+#### Reading a pull request's labels
+
+The commands find the pull request's labels in the event file, whose path is in `GITHUB_EVENT_PATH`. To let a label
+waive a rule, add the label events to the example's `pull_request` trigger:
+
+```yaml
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+```
+
+Then read the label before the rule runs, here in place of the example's `run-after`:
+
+```yaml
+      run-after: |
+        if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+          ! jq -e 'any(.pull_request.labels[]; .name == "coverage-exempt")' "$GITHUB_EVENT_PATH" >/dev/null; then
+          bun run coverage-limit
+        fi
+```
+
+- The run that the label starts sees it. Rerunning an older run doesn't help: it reuses the event it first ran for.
+- The event of a merge queue or a push has no labels. The example therefore applies the rule only on a pull request.
+
+#### Moving your own check job
+
+If your repo uses the [`flaky-tests` action](#in-a-vitest-repo) in a job of its own, move to the workflow when that job
+only sets up Bun and Node.js, installs packages and runs commands. Keep your own job as long as it needs something the
+workflow doesn't have: a cache between runs, an uploaded artifact, a secret, a service container, a runner other than
+`ubuntu-latest`, more than 45 minutes, or a commit other than the run's own.
+
+1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `command-check.yml`.
+2. In your check workflow, replace the whole job with the `check` job of [the example](#a-check-without-gradle). Keep
+   the file's other jobs and its triggers, and add `merge_group:` if it is missing. If the old job had another id than
+   `check`, change that id to `check` in the `needs` of the jobs you keep, and in expressions such as
+   `needs.test.result`: GitHub rejects a file whose `needs` names a job that doesn't exist.
+3. Carry over what the old job's steps did, and leave the steps out:
+
+   | In the old job | In the `check` job |
+   | --- | --- |
+   | `actions/checkout` | Nothing: the workflow checks out the whole history |
+   | `oven-sh/setup-bun`, `actions/setup-node` | `bun-version` and `node-version` |
+   | A step that installs Ubuntu packages | `system-packages` |
+   | `bun install --frozen-lockfile` | Nothing. Set `install` for any other command. |
+   | The `flaky-tests` action | Its `run`, `packages` and `unread-files`, under the same names. If it had no `packages`, set `packages: .`, the action's default. |
+   | A step between the installation and the action | The first lines of `run` |
+   | Steps after the action | `run-after` |
+   | `working-directory` on a step or under `defaults.run` | A `cd` at the start of each command that needs it, in `install`, `run` and `run-after`: each starts at the repository root. For the default installation in `apps/web`, set `install: cd apps/web && bun install --frozen-lockfile`. The folders in `packages` stay relative to the repository root. |
+   | `env` of the job or the workflow | `export` lines in `run` and `run-after`: a called workflow doesn't get the caller's `env` |
+
+4. Open the pull request. When `check / Run fastCheck` has passed on it, replace the old job's name with that one in the
+   required status checks of your `main` ruleset, then merge. Any other open pull request reports the check after its
+   next push.
+
 ## Flaky tests
 
 A failed test doesn't always fail the check [in a Gradle build](#in-a-gradle-build) with `conventions.affected-check`,
-or [in a Vitest repo](#in-a-vitest-repo) that runs its tests through the `flaky-tests` action. It depends on whether the
-test has an open issue and whether the change can reach it:
+or [in a Vitest repo](#in-a-vitest-repo) that runs its tests through `command-check.yml` or the `flaky-tests` action. It
+depends on whether the test has an open issue and whether the change can reach it:
 
 | The failed test | The check |
 | --- | --- |
@@ -111,7 +229,11 @@ process that crashed or timed out.
 ### In a Vitest repo
 
 The action `dev-marzahn/conventions/.github/flaky-tests` runs the tests and decides whether the job passes. Vitest
-itself says which tests a changed file reaches. The action needs Node.js 22 or later on the `PATH`.
+itself says which tests a changed file reaches. [`command-check.yml`](#a-check-without-gradle) runs your `run` command
+through the action, with the same `packages` and `unread-files`: what this section says about them holds there too.
+
+Use the action in a job of your own only if that job needs
+[something the workflow doesn't have](#moving-your-own-check-job). The action needs Node.js 22 or later on the `PATH`.
 
 1. If the repo already pins this repo, bring [every pin](../README.md#pinning-a-release) to one release that has the
    action.
@@ -199,8 +321,8 @@ in `reference/` and whose Bun tests are in `test/`:
 Without a folder, `bun test` also runs the Vitest test files, and a flaky one that fails there fails the check. Name the
 folder with its `./`, or set it as `root` under `[test]` in `bunfig.toml`.
 
-What `run` writes to `GITHUB_ENV` or `GITHUB_PATH` doesn't reach later steps. Set variables and paths they need in a
-step of its own.
+What `run` writes to `GITHUB_ENV` or `GITHUB_PATH` doesn't reach later steps. In a job of your own, set variables and
+paths they need in a step of its own.
 
 #### When failures count
 
@@ -242,10 +364,10 @@ that file can pass as flaky.
   through a plugin's virtual module, or reads the file without importing it, while another test imports that file.
 - **A test with an import that leads nowhere always counts as reachable,** whatever the change, also when the import is
   in a file it loads. An optional `import()` of a file that doesn't exist is enough.
-- **A coverage limit belongs in a step of its own,** after the action. With a failed test, Vitest skips its coverage
-  limits unless `coverage.reportOnFailure` is on, so a forgiven test hides a missed limit. With the option on, a missed
-  limit fails the check and nothing is forgiven. Turn it on without limits in Vitest, and let the later step check the
-  report.
+- **A coverage limit belongs in a step of its own,** after the action, or in `run-after` of `command-check.yml`. With a
+  failed test, Vitest skips its coverage limits unless `coverage.reportOnFailure` is on, so a forgiven test hides a
+  missed limit. With the option on, a missed limit fails the check and nothing is forgiven. Turn it on without limits in
+  Vitest, and let the later step check the report.
 - **A limit on import times belongs in a step of its own,** too. With `experimental.importDurations.failOnDanger` on,
   slow imports fail the check only if every test passes: a forgiven test hides them. In the later step, run
   `bunx vitest run -t '^$'`, which loads the test files and runs no test, so a flaky one can't fail it.
@@ -417,8 +539,8 @@ the pull request. Add the trigger before you turn the queue on; without a queue 
      merge_group:
    ```
 
-`gradle-check.yml` and `release-build.yml` run on the queue's commit. `pr-size.yml` skips its count there, since each
-pull request was counted before it was queued, and GitHub counts a skipped job as passed.
+`gradle-check.yml`, `command-check.yml` and `release-build.yml` run on the queue's commit. `pr-size.yml` skips its count
+there, since each pull request was counted before it was queued, and GitHub counts a skipped job as passed.
 
 ## Canary and nightly
 
@@ -540,9 +662,193 @@ jobs:
       built-version: ${{ needs.version.outputs.version }}
 ```
 
+### A nightly without Gradle
+
+`command-nightly.yml` runs a repo's heavy suites, each in a job of its own, side by side. It sets each job up like
+[`command-check.yml`](#a-check-without-gradle) and skips the suites on the same terms as
+[`nightly.yml`](#nightly-tests). A failed suite doesn't stop the others, but it stops publication. To release such a
+nightly, [promote it](#promoting-a-nightly).
+
+```yaml
+name: Nightly
+on:
+  schedule:
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+jobs:
+  tests:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/command-nightly.yml@X.Y.Z
+    with:
+      bun-version: '1.5.0'
+      node-version: '26.15.1'
+      jobs: |
+        [
+          {
+            "name": "Heavy tests",
+            "run": "bun test ./heavy --reporter=junit --reporter-outfile=junit.xml",
+            "system-packages": ["ffmpeg"],
+            "junit": ["junit.xml"]
+          },
+          {
+            "name": "End-to-end tests",
+            "run": "bunx playwright install --with-deps chromium\nbunx playwright test e2e --reporter=list,junit",
+            "env": {"PLAYWRIGHT_JUNIT_OUTPUT_FILE": "junit.xml"},
+            "timeout-minutes": 90,
+            "junit": ["junit.xml"],
+            "failure-artifacts": ["test-results"]
+          }
+        ]
+  version:
+    needs: tests
+    if: needs.tests.outputs.tested == 'true'
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  publish:
+    needs: version
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
+    with:
+      channel: nightly
+      built-version: ${{ needs.version.outputs.version }}
+```
+
+If the repo also has Vitest tests, leave the nightly's folders out of the `bunx vitest run` in
+[the check](#a-check-without-gradle) with `--exclude 'e2e/**' --exclude 'heavy/**'`. By default Vitest runs every
+`*.test.*` and `*.spec.*` file in the repo, so the check would run the heavy suites' files on each pull request.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `jobs` | empty | The suites as [a JSON list](#the-list-of-jobs). Set either this or `jobs-command`. |
+| `jobs-command` | empty | A command of the repo that [prints the list](#a-list-that-a-command-prints). Set either this or `jobs`. |
+| `bun-version` | required | The version of Bun |
+| `node-version` | required | The version of Node.js |
+| `system-packages` | empty | The names of the Ubuntu packages to install in every job, separated by spaces or lines |
+| `install` | `bun install --frozen-lockfile` | The command that installs the dependencies in every job. An empty string installs none. |
+
+| Output | Meaning |
+| --- | --- |
+| `tested` | `true` when this run tested the commit, `false` when it skipped a commit that a nightly has already passed on |
+
+#### The list of jobs
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `name` | required | The job's name, on one line without any of `" : < > \| * ? \ /`. It is also the heading in the job summary and the name of the artifact with the job's files, so use each name once in the whole run, also if you call the workflow twice. |
+| `run` | required | The suite's command. Bash runs it from the repository root and stops at the first line that fails. |
+| `system-packages` | none | A list of Ubuntu packages for this job, on top of the input's |
+| `env` | none | An object of environment variables for `run`, with texts as values: `"1"`, not `1` |
+| `timeout-minutes` | `45` | The limit for `run`, a whole number up to `300` |
+| `junit` | none | A list of globs of [the JUnit files](#writing-the-junit-file) the command writes, from the repository root |
+| `failure-artifacts` | none | A list of paths to keep in an artifact when the job fails, from the repository root, hidden files included |
+
+A mistake in the list, such as an unknown key, fails the job `Read the list of jobs` before any suite starts. Its log
+names each mistake.
+
+In each suite's job, the setup before `run` has a limit of its own: 30 minutes for Bun, Node.js, the Ubuntu packages and
+the dependencies together. No input changes it.
+
+The checkout has the whole history and the tags. `BASE_SHA` is not set, and what the command writes to `GITHUB_ENV`,
+`GITHUB_PATH` or `GITHUB_STEP_SUMMARY` is dropped.
+
+#### A list that a command prints
+
+To get one job per scenario without listing them in the workflow, let a script of your repo print the list. In the
+example above, replace the `tests` job and keep the others:
+
+```yaml
+  tests:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/command-nightly.yml@X.Y.Z
+    with:
+      bun-version: '1.5.0'
+      node-version: '26.15.1'
+      jobs-command: node e2e/list-jobs.mjs
+```
+
+This `e2e/list-jobs.mjs` prints one job for each Playwright file in `e2e/`:
+
+```js
+import { readdirSync } from "node:fs";
+
+const jobs = readdirSync("e2e")
+  .filter((file) => file.endsWith(".spec.js"))
+  .map((file) => ({
+    name: `End-to-end ${file.replace(".spec.js", "")}`,
+    run: `bunx playwright install --with-deps chromium\nbunx playwright test e2e/${file} --reporter=list,junit`,
+    env: { PLAYWRIGHT_JUNIT_OUTPUT_FILE: "junit.xml" },
+    junit: ["junit.xml"],
+    "failure-artifacts": ["test-results"],
+  }));
+
+console.log(JSON.stringify(jobs));
+```
+
+The command runs after the same setup as the suites and must print nothing but the list to its standard output. Send any
+other output to standard error. The setup and the command together have 30 minutes, which no input changes. If the
+command fails or runs out of time, no suite starts and nothing is published.
+
+### Failed and skipped tests
+
+The job summary of a nightly names its failed and skipped tests, and the job's log has the same text. `release.yml`
+does the same when it runs the tests itself. Each job has its own heading: `Heavy tests` or `Device tests on API 26` in
+a Gradle build, and the job's `name` in `command-nightly.yml`. A failed test comes with its exception type and source
+line, if the report has them:
+
+```markdown
+## End-to-end tests
+
+### Failed tests (2)
+
+- ` e2e/total.spec.js#total › of an empty cart › is zero `: ` expect.toBe ` at ` total.spec.js:4 `
+- ` e2e/total.spec.js#total › throws a type error `: ` TypeError ` at ` total.spec.js:7 `
+
+### Skipped tests (1)
+
+- ` e2e/total.spec.js#total › of an empty cart › has no currency `
+```
+
+The summary is on the run's page. To read the text in a terminal, search the log for the heading once the run has ended.
+Use `--log`: `--log-failed` prints only failed steps, and the step that writes this text doesn't fail.
+
+```sh
+gh run view RUN_ID --log
+```
+
+**The summary leaves out failure messages and test output.** They can contain the data a test worked with, and anyone
+can open the runs of a public repository. The job's log still has them, as far as the test command prints them, so keep
+secrets and personal data out of your tests.
+
+A job of `command-nightly.yml` gets a summary if it has `junit` or fails. When it fails without a report, the summary
+says that the command failed and that no test report was found.
+
+#### Writing the JUnit file
+
+A Gradle build writes its reports itself. In `command-nightly.yml`, let the test command write one and name it in the
+job's `junit`:
+
+| Test runner | Command |
+| --- | --- |
+| Vitest | `bunx vitest run --reporter=default --reporter=junit --outputFile.junit=junit.xml` |
+| `bun test` | `bun test --reporter=junit --reporter-outfile=junit.xml` |
+| Playwright | `PLAYWRIGHT_JUNIT_OUTPUT_FILE=junit.xml bunx playwright test --reporter=list,junit` |
+
+Each also keeps its normal output in the log. The globs in `junit` start at the repository root, so a command that first
+changes to `apps/web` needs `apps/web/junit.xml` there. If a job runs several test commands, give each its own file.
+
 ### What each channel checks
 
-With the examples on this page, these run on a pull request, and a channel publishes only after its own passed:
+With the examples on this page, these run on a pull request, and a channel publishes only after its own passed. In a
+Gradle build:
 
 | Check | Pull request | Canary | Nightly | Release |
 | --- | --- | --- | --- | --- |
@@ -554,7 +860,18 @@ With the examples on this page, these run on a pull request, and a channel publi
 | Heavy tests, device tests | no | no | yes | yes, unless a nightly passed on the commit |
 | [The walk](#the-smoke-job) on the shrunk app | no | yes | yes, then random events | only as part of a nightly that passed on the commit |
 
-`fastCheck` also runs on pushes to `main`, but no channel waits for it.
+In a repo without Gradle:
+
+| Check | Pull request | Canary | Nightly | Release |
+| --- | --- | --- | --- | --- |
+| [The check command](#a-check-without-gradle) | yes | no | no | only for a tag pushed by hand, in [the release's own `check` job](#without-gradle) |
+| [Changed lines](#pull-request-size) | yes | no | no | no |
+| [End-to-end tests and other heavy suites](#a-nightly-without-gradle) | no | no | yes | no: [promote a nightly](#promoting-a-nightly), or tag a commit whose nightly passed |
+
+`fastCheck` and the check command also run on pushes to `main`, but no channel waits for that run.
+
+A [promotion](#promoting-a-nightly) runs none of the tests again, because a nightly passed on its commit, and it doesn't
+run the check command. For an image it builds no release variant either.
 
 ### The smoke job
 
@@ -603,8 +920,9 @@ commit.
 
 ### Shared test inputs
 
-Pass the same inputs to `nightly.yml` and `release.yml`. The release checks the nightly's result, not which
-checks you enabled. If you have no device tests, drop `device-test-task` and `device-api-levels` from both
+`nightly.yml` takes these inputs, and so does `release.yml`, in a repo that releases from
+[a tag pushed by hand](#pushing-a-tag-by-hand). Pass the same ones to both. The release checks the nightly's
+result, not which checks you enabled. If you have no device tests, drop `device-test-task` and `device-api-levels` from both
 examples. For a JVM-only build, set `lint-task: ''` under `with:`. If your build has no `heavyTest` task,
 set `heavy-test-task` to the name of the Gradle task that runs your heavy tests. If no module applies
 `conventions.detekt`, set `detekt-task: ''`: without the plugin there is no `detektNonDebug` task and the job fails.
@@ -753,13 +1071,390 @@ fails without rerunning anything, and its log names the call.
 
 ## Release
 
-Push a stable tag (`X.Y.Z` or `vX.Y.Z`) on the tip of your repository's default branch or any of its
-ancestors. This applies to both callers, even without a nightly. For a commit outside that history, the
-`gate` job reports `Tag <tag> (<commit>) is not on the default branch <branch>` and stops the release.
+A repo that publishes nightlies releases by [promoting one](#promoting-a-nightly): the nightly that testers ran becomes
+the release, with no second test run and no commit in between. Pushing [a tag by hand](#pushing-a-tag-by-hand) is for
+repos that don't promote nightlies. A repo uses one of the two.
 
-Grant the `release` job `actions: read` and `contents: write`. Keep `cliff.toml` at the repository root
-for git-cliff. The GitHub release includes the notes for the tag and any assets you supply. Its title is
-the version without the `v`.
+Both ways need a `cliff.toml` at the repository root for git-cliff. If the repo publishes a canary or nightly, the file
+must also set `tag_pattern`, so that only release tags match. Add this line under its `[git]`:
+
+```toml
+[git]
+tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'
+```
+
+Without it, git-cliff also takes the `nightly` and `canary` tags for releases: it splits the release notes at those tags
+and heads the parts with their names. If the repo has release tags without a `v`, write `^v?` instead of `^v`.
+
+### Promoting a nightly
+
+**To release a nightly**, open the repo's **Actions** tab, pick the promotion workflow and choose **Run workflow**. Leave
+the branch on the default branch and fill in:
+
+- **The version**, such as `1.2.3`. It must be higher than the last stable release in the nightly's history.
+- **The nightly**, as its commit SHA, in full or at least its first 7 digits. The notes of the nightly's prerelease start
+  with it. Empty takes the current nightly, which may be newer than the one your testers ran.
+
+Or start it from a checkout, here for a workflow file named `promote.yml`:
+
+```sh
+gh workflow run promote.yml -f version=1.2.3 -f nightly=<commit>
+```
+
+You can promote a nightly that tests with `nightly.yml` and one that tests with
+[`command-nightly.yml`](#a-nightly-without-gradle). Either must publish through `publish-prerelease.yml`: the promotion
+looks for that job in a green run of your nightly workflow, and refuses a commit without one.
+
+An older nightly works too. This lists the commits of the 20 newest green nightly runs on the default branch (replace
+`main` if yours has another name). For older ones, add `--limit` with a higher number:
+
+```sh
+gh run list --workflow nightly.yml --branch main --status success --json createdAt,headSha \
+  --jq '.[] | "\(.createdAt) \(.headSha)"'
+```
+
+The promotion then does this, while the default branch keeps merging:
+
+1. `promote-nightly.yml` checks the version and that a nightly passed on the commit. It publishes nothing.
+2. Your own job makes the release's image or files.
+3. `publish-promotion.yml` tags the nightly's commit `v1.2.3` and publishes the GitHub release, titled `1.2.3`. The notes
+   list the commits between the last stable tag and the nightly.
+4. For an image, your own job moves the image's version tags.
+
+The version comes from the tag, so no bump commit goes in before a release, and the promotion commits nothing. If the
+repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordinary pull request after the release.
+
+#### Promotion inputs and outputs
+
+`promote-nightly.yml`:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `version` | required | The version of the release, `X.Y.Z`. A leading `v` is accepted. |
+| `nightly` | empty | The commit of the nightly, 7 to 40 lowercase hex digits. Empty takes the commit of the current nightly prerelease. |
+| `nightly-workflow` | `nightly.yml` | The file name of your nightly workflow. It must have a green run on the commit, scheduled or started by hand, whose `publish-prerelease.yml` job passed. |
+
+| Output | Meaning |
+| --- | --- |
+| `commit` | The full SHA of the commit to release |
+| `version` | The version, without a `v` |
+| `tag` | The release's tag, `vX.Y.Z` |
+| `nightly-run-id` | The id of the nightly run that passed on the commit |
+
+`publish-promotion.yml` has no outputs:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `commit` | required | The `commit` output of `promote-nightly.yml` |
+| `version` | required | The `version` output of `promote-nightly.yml` |
+| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them. No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty attaches nothing. |
+| `dry-run` | `false` | Set to `true` to write the notes and check the files without creating a tag or a release |
+
+GitHub marks the release as the latest only if no published stable release has a higher version.
+
+#### Promoting an image
+
+The release is the nightly's own image with the version added on top. Nothing is built again, so the app must read its
+version when it runs. A version compiled into the app stays the nightly's, and so do compiled-in
+[feature flags](flags.md). Build an app with either again from the nightly's commit, as for
+[a signed app](#promoting-a-signed-app).
+
+In this example the app reads the environment variable `RELEASE_VERSION`, which only a release sets, and otherwise shows
+the version its nightly was built with. In a shell script that is `${RELEASE_VERSION:-$BUILD_VERSION}`.
+
+```yaml
+name: Promote a nightly
+run-name: Release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z
+        type: string
+        required: true
+      nightly:
+        description: The commit of the nightly; empty takes the current nightly
+        type: string
+        default: ''
+concurrency:
+  group: promote
+  cancel-in-progress: false
+permissions: {}
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/promote-nightly.yml@X.Y.Z
+    with:
+      version: ${{ inputs.version }}
+      nightly: ${{ inputs.nightly }}
+  image:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    env:
+      NIGHTLY_RUN_ID: ${{ needs.check.outputs.nightly-run-id }}
+      VERSION: ${{ needs.check.outputs.version }}
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Log in to the registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: Push the nightly's image with the release version, without a tag
+        id: push
+        run: |
+          docker buildx create --use
+          docker buildx imagetools inspect "$IMAGE:nightly-$NIGHTLY_RUN_ID" --format '{{json .}}' >"$RUNNER_TEMP/nightly.json"
+          nightly=$(jq -er .manifest.digest "$RUNNER_TEMP/nightly.json")
+          platforms=$(jq -er '
+            [.image | if has("os") then . else .[] end | [.os, .architecture, .variant // empty] | join("/")] | join(",")
+          ' "$RUNNER_TEMP/nightly.json")
+          docker buildx build --provenance=false --platform "$platforms" --metadata-file "$RUNNER_TEMP/image.json" \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" - <<DOCKERFILE
+          FROM $IMAGE@$nightly
+          ENV RELEASE_VERSION=$VERSION
+          DOCKERFILE
+          echo "digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >>"$GITHUB_OUTPUT"
+      - name: Check the version the image reports
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          reported=$(docker run --rm "$IMAGE@$DIGEST")
+          echo "The image reports: $reported"
+          [ "$reported" = "example $VERSION" ] ||
+            { echo "::error::The image must report the version $VERSION, not '$reported'"; exit 1; }
+  release:
+    needs: [check, image]
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
+  image-tags:
+    needs: [check, image, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Log in to the registry
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: Move the version tags to the released image
+        run: |
+          listed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft or .prerelease | not) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))')
+          newest_release() {
+            printf '%s\n' "$listed" "v$VERSION" | awk -v prefix="v$1" 'index($0, prefix) == 1' | sort -V | tail -n 1
+          }
+          major=${VERSION%%.*}
+          minor=${VERSION%.*}
+          tags=(--tag "$IMAGE:$VERSION")
+          if [ "$(newest_release "$minor.")" = "v$VERSION" ]; then tags+=(--tag "$IMAGE:$minor"); fi
+          if [ "$(newest_release "$major.")" = "v$VERSION" ]; then tags+=(--tag "$IMAGE:$major"); fi
+          if [ "$(newest_release '')" = "v$VERSION" ]; then tags+=(--tag "$IMAGE:latest"); fi
+          docker buildx imagetools create --prefer-index=false "${tags[@]}" "$IMAGE@$DIGEST"
+```
+
+Change two things for your app: the variable after `ENV`, if yours has another name, and the check of the version. In the
+example, the image prints `example 1.2.3` when it runs.
+
+`image-tags` gives the image the tag `1.2.3`, and `1.2`, `1` and `latest` where no higher release has them. It runs after
+the release, so these tags never point to a version that isn't released.
+
+**The nightly must tag its image with its run id.** In your nightly workflow, pass this to the `docker buildx build` that
+pushes the image, and add that job to the `needs` of `publish`:
+
+```sh
+--tag "ghcr.io/$GITHUB_REPOSITORY:nightly-$GITHUB_RUN_ID"
+```
+
+The `image` job finds the nightly's image by that tag, through `nightly-run-id`. A tag with the commit isn't enough: a
+second nightly on the same commit can push another image over it and then fail, and the promotion would release the image
+of the failed nightly. Keep these images in the registry for as long as you may promote them.
+
+#### Promoting a signed app
+
+A signed app is built again, from the nightly's commit. Its version and its [feature flags](flags.md) are compiled in, and
+the signature covers both. The nightly's own file would still call itself a nightly and have the nightly's flags on.
+
+The promotion runs no test on the new build. If a JVM module or KMP library owns feature flags, its tests
+[ran with the nightly's flags](#with-gradle), not release's.
+
+```yaml
+name: Promote a nightly
+run-name: Release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z
+        type: string
+        required: true
+      nightly:
+        description: The commit of the nightly; empty takes the current nightly
+        type: string
+        default: ''
+concurrency:
+  group: promote
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/promote-nightly.yml@X.Y.Z
+    with:
+      version: ${{ inputs.version }}
+      nightly: ${{ inputs.nightly }}
+  files:
+    needs: check
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: dev-marzahn/conventions/.github/android-signing@X.Y.Z
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease "-PappVersion=$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-files
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+  release:
+    needs: [check, files]
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
+      assets-artifact: release-files
+```
+
+`appVersion` stands for the Gradle property your build takes its version from, and `path` for the file it builds. Pass no
+feature flag channel: the default is release's flags. The environment `release` must
+[allow the default branch](#setting-them-up), because the run starts there.
+
+#### Moving an app to promotion
+
+Do steps 2 to 5 in one pull request.
+
+1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `promote-nightly.yml`.
+2. Set [`tag_pattern`](#release) in `cliff.toml`.
+3. Let the version come from outside the code. An image reads it [when it runs](#promoting-an-image), and the nightly
+   tags the image with its run id. A signed app's build takes it as a property.
+4. Add the promotion workflow, and remove the check that compares the release tag with the version in the repo, such as
+   the one in `package.json`, `gradle.properties` or the version catalog. Without a bump commit, that version is still an
+   earlier release's.
+5. Remove the workflow that releases on a tag push, in the same change as the check. Sometimes you have to
+   [create the tag yourself](#when-github-refuses-the-tag), and that starts the tag-push workflow of the tagged commit.
+   It can't tell your tag from one that asks for a release, so without the check it would publish the version a second
+   time.
+6. For a signed app, change the rules of the environment `release` after the merge and before the first promotion:
+   [add the default branch, then delete the tag rules](#setting-them-up). Until the merge, the tag-push release needs the
+   tag rules to sign.
+7. Wait for the first nightly after the merge and promote that one or a later one. The promotion takes `cliff.toml` and
+   the app from the nightly's commit, and an earlier nightly has none of these changes.
+
+#### When a promotion is refused
+
+You can run a promotion that stopped halfway again: open the run and choose **Re-run failed jobs**. The jobs that passed
+keep their results. Don't rerun all jobs with an empty `nightly`, since the current nightly may be another one by then.
+
+A rerun uses the workflow file the run started with. After a change to that file, start a new run and name the same
+commit. A new run also works when the tag exists but the release doesn't.
+
+The `check` job refuses before anything is made:
+
+| Message | What to do |
+| --- | --- |
+| `The version must be X.Y.Z` | Type three numbers without leading zeros and without a suffix such as `-rc.1`. |
+| `There is no nightly prerelease` | Name a commit that a nightly passed on, or run the nightly first. |
+| `The nightly must be a commit SHA of 7 to 40 lowercase hex digits` | Type the commit, not a tag or a branch. |
+| `is not a commit on the default branch` | Name a commit of the default branch that a nightly passed on. |
+| `No nightly passed on` | No green nightly run on the commit got as far as its publish job. Name another nightly's commit, or run the nightly and promote the commit it passes on. If your nightly workflow isn't `nightly.yml`, set `nightly-workflow`. |
+| `The tag ... already exists on` | Another commit has that version. Choose a higher one. |
+| `is not higher than` | The nightly's history already has a release with a higher version. Choose one above it. |
+| `is already released` | Choose a higher version. If only `image-tags` failed after the release, rerun that job in its own run instead of starting a new one. |
+
+The `release` job can stop too:
+
+| Message | What to do |
+| --- | --- |
+| `GitHub does not let this run create the tag` | [Run the printed command](#when-github-refuses-the-tag), then rerun the failed job. |
+| `The tag ... could not be created on` | GitHub refused for another reason, such as a missing `contents: write`, a tag ruleset or an outage. Its error is in the log. Fix the cause, then run the promotion again. |
+| `A tag is never moved` | Someone put the tag on another commit after the check. Choose a higher version. |
+| `but its release could not be published` | The tag exists and the release doesn't. Rerun the failed job. To promote another version instead, delete the tag first. Otherwise no release lists the commits before it. |
+| `is already released, and that release stays as it is` | Someone released the version after the check. Choose a higher one. |
+| `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads or the `assets-artifact` pattern, then start a new run. |
+
+If a run fails with none of these messages, one of your own jobs or a call to GitHub failed. The log names it.
+
+#### When GitHub refuses the tag
+
+GitHub doesn't let a run's token create a tag on a commit when the default branch has changed or removed a workflow file
+since that commit. The `release` job then stops with no tag, no release and no image tag, names the files and prints one
+command:
+
+```sh
+gh api repos/OWNER/REPO/git/refs -f ref=refs/tags/v1.2.3 -f sha=<commit>
+```
+
+Whoever runs the release runs the printed command as it is, then reruns the failed job, which publishes the release:
+
+```sh
+gh run rerun RUN_ID --failed
+```
+
+The repo needs no extra key or secret for this. The command works with a `gh` login that can push to the repo and has the
+scopes `repo` and `workflow`. It is untested without `workflow`. `gh auth status` lists your scopes, and
+`gh auth refresh -s workflow` adds that one.
+
+If the nightly's commit still has a workflow that runs on a tag push, your tag starts it. It may end red in its version
+check, which is expected. If it gets further, cancel it.
+
+### Pushing a tag by hand
+
+In a repo that doesn't promote nightlies, `release.yml` publishes the release when you push a stable tag (`X.Y.Z` or
+`vX.Y.Z`) on the tip of the default branch or any of its ancestors. This applies to both callers below, even without a
+nightly. For a commit outside that history, the `gate` job reports
+`Tag <tag> (<commit>) is not on the default branch <branch>` and stops the release.
+
+Grant the `release` job `actions: read` and `contents: write`. The GitHub release includes the notes for the tag and any
+assets you supply. Its title is the version without the `v`.
 
 | Release input | Default | Meaning |
 | --- | --- | --- |
@@ -767,7 +1462,7 @@ the version without the `v`.
 | `dry-run` | `false` | Set to `true` to skip the tag and default branch checks, apply the test gate and write `--unreleased` notes without creating a release. |
 | `assets-artifact` | empty | An artifact name or pattern from this run. The release attaches each file in the matching artifacts. No files or duplicate filenames stop publication when you supply a pattern or name. |
 
-### With Gradle
+#### With Gradle
 
 A successful nightly on the tagged commit lets you skip the suite. Without one, even if the nightly workflow
 is missing (HTTP 404), `release.yml` runs the tasks you configured through the [shared test inputs](#shared-test-inputs).
@@ -796,7 +1491,7 @@ jobs:
       device-api-levels: '[26, "37.0"]'
 ```
 
-### Without Gradle
+#### Without Gradle
 
 Set both `heavy-test-task` and `lint-task` to `''` to skip the `tests` job. Leave `device-test-task` at
 its empty default so neither job sets up Java or Gradle. With `nightly-workflow: ''`, the release relies
@@ -858,7 +1553,7 @@ masks all four secrets, decodes the keystore into the runner's temporary directo
 | Environment | Deploys from | Named by | Required reviewers |
 | --- | --- | --- | --- |
 | `canary` | the default branch | the canary and nightly build jobs | never: canary and nightly publish without an approval |
-| `release` | release tags, `X.Y.Z` and `vX.Y.Z` | the release build job | optional, the only place one may go |
+| `release` | the default branch if the app [promotes nightlies](#promoting-a-signed-app), otherwise release tags, `X.Y.Z` and `vX.Y.Z` | the release build job | optional, the only place one may go |
 
 Both hold secrets with the same four names. Two environments let `release` take its own key or reviewers without
 touching the prereleases.
@@ -885,14 +1580,37 @@ gh api -X POST 'repos/{owner}/{repo}/environments/canary/deployment-branch-polic
   -f name=main -f type=branch
 ```
 
-Create `release` with tag rules. Unlike the [release workflow's push filter](#release), these patterns also
-match prerelease tags such as `1.2.3-rc1`: `*` matches more than digits. Restrict who can create or change
-matching tags with a tag ruleset, or use one `POST` per approved tag with its exact name instead of the patterns:
+Create `release`:
 
 ```sh
 gh api -X PUT 'repos/{owner}/{repo}/environments/release' \
   -F 'deployment_branch_policy[protected_branches]=false' \
   -F 'deployment_branch_policy[custom_branch_policies]=true'
+```
+
+If the app [promotes nightlies](#promoting-a-signed-app), open `release` to the default branch, where the promotion
+runs:
+
+```sh
+gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
+  -f name=main -f type=branch
+```
+
+An app that [moves to promotion](#moving-an-app-to-promotion) also has tag rules there. After the pull request that
+removes its tag-push release is merged, list the tag rules and delete each by its id:
+
+```sh
+gh api 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
+  --jq '.branch_policies[] | select(.type == "tag") | "\(.id) \(.name)"'
+gh api -X DELETE 'repos/{owner}/{repo}/environments/release/deployment-branch-policies/ID'
+```
+
+If the app releases from [a tag pushed by hand](#pushing-a-tag-by-hand), give `release` tag rules instead. Unlike the
+push filter of the [release example](#with-gradle), these patterns also match prerelease tags such as `1.2.3-rc1`: `*`
+matches more than digits. Restrict who can create or change matching tags with a tag ruleset, or use one `POST` per
+approved tag with its exact name instead of the patterns:
+
+```sh
 gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
   -f name='[0-9]*.[0-9]*.[0-9]*' -f type=tag
 gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
@@ -958,9 +1676,11 @@ In the canary and nightly examples, set `needs: [version, build, smoke]` on `pub
 Gradle takes the channel for the [feature flags](flags.md#passing-the-channel-in-ci) from the `env` at the top of
 those examples; without it, the build ships with release's flags.
 
-For the [release example](#release), add `build` under `jobs:`, remove `needs: version` from `build` (there is no
-`version` job) and set `environment: release` on it. Set `needs: build` on the `release` job. Pass no channel: the
-default is release's flags.
+The caller that [promotes a signed app](#promoting-a-signed-app) has its build job, `files`, already.
+
+For the [release example](#with-gradle) of a tag pushed by hand, add `build` under `jobs:`, remove `needs: version` from
+`build` (there is no `version` job) and set `environment: release` on it. Set `needs: build` on the `release` job. Pass
+no channel: the default is release's flags.
 
 To attach the APK, upload it as an artifact at the end of `build` and pass its artifact name as `assets-artifact`
 to `publish-prerelease.yml` or `release.yml`.
@@ -995,12 +1715,20 @@ the version with or without a stable tag.
 
 ## Testing a change
 
-On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint`, the
+On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint` on the workflows and on
+the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workflows/`. It also runs the
 `test-*.sh` scripts in `.github/prerelease/` and the `test.sh` in each of `.github/pr-size/`,
-`.github/release-this-repo/`, `.github/release-gating/`, `.github/runner-retry/`, `.github/flaky-tests/`,
+`.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
+`.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
 `.github/smoke/` and `.github/android-signing/`. `.github/smoke/test.sh` judges recorded device logs.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
+`.github/release-gating/test-report/test.sh` checks [the list of failed and skipped tests](#failed-and-skipped-tests)
+against recorded reports of Gradle, Vitest, `bun test` and Playwright, and a handwritten one for device tests.
+
+`.github/command-setup/test.sh` runs the steps of `command-check.yml` in a scratch repository, and
+`.github/command-nightly/test.sh` those of `command-nightly.yml`. Checkouts, the setup of Bun and Node.js, `apt-get`,
+`bun` and the GitHub API are simulated. Both need `jq` and Python with PyYAML, and the first also needs Node.js.
 
 `Workflow tests` also runs two scripts for the [Vitest action](#in-a-vitest-repo). Both install Vite+ from npm and need
 Node.js, `npm` and `jq`:
@@ -1020,6 +1748,18 @@ run uses `dry-run: true`.
   skips its `publish` job.
 - `release-non-gradle-self-test`: check that a release [without Gradle](#without-gradle) skips the `tests` and
   `device-tests` jobs and lists its asset in the `publish` job's log.
+
+To run `command-check.yml` and `command-nightly.yml` on a pull request, add one of these labels, then remove it:
+
+- `command-check-self-test`: check that the versions, a system package, the Vitest test in
+  `.github/command-setup/fixture` and the name `check / Run fastCheck` are right. The run must be green.
+- `command-check-failure`: plant a failed test, a failed command and a failed command in `run-after`. The run always
+  ends red: it is right when its last job, `Only the planted failures failed, each in its own step`, passes.
+- `command-nightly-self-test`: run a list of two jobs, one of them with a skipped test for the summary, and a list that
+  a command prints. The run must be green. Reapplied on the same commit after a green run, the label skips the jobs.
+- `command-nightly-failure`: plant a failed test, a job without a report, a job over its time limit and a mistake in
+  the list. The run always ends red: it is right when its last job,
+  `Only the planted failures failed, and their files were kept`, passes.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.
@@ -1071,6 +1811,31 @@ canary was building, only the newest was built, and the fixed one finished. Each
 on its own commit, with one published prerelease there and no other release or draft. The last canary stays in the
 sandbox until the next test. The canaries carry no assets: `.github/prerelease/test-publish.sh` covers uploads
 against a simulated GitHub.
+
+When you change `promote-nightly.yml`, `publish-promotion.yml`, a script they run or a file in
+`.github/prerelease/tests/sandbox-promotion/`, push the commit and promote real nightlies with it in the same sandbox.
+CI doesn't run this test either:
+
+```sh
+.github/prerelease/tests/sandbox-promotion-test.sh <commit>
+```
+
+It takes the same `<commit>` and needs the same logins and git identity as the canary test, and `curl`. Don't run the two
+at the same time. It takes about 12 minutes.
+
+The script pushes the sample app in `.github/prerelease/tests/sandbox-promotion/` to the sandbox's `main`, with the
+workflows pinned to `<commit>`. It then publishes nightlies and promotes them under the next free major version:
+
+- **An image**, with a second nightly on the same commit that pushes another image and is cancelled. The release's image
+  must have the platforms and layers of the nightly that passed, and report the release version.
+- **Files**, built from the nightly's commit.
+- **A nightly that failed**. The promotion must be refused and leave nothing behind.
+- **A nightly from before a workflow change**. GitHub refuses the tag, the script runs the printed command and reruns the
+  failed job.
+
+A pass exits 0 and prints a line that starts with `Passed: an image and files were promoted`. The releases stay in the
+sandbox until the next canary test deletes them. When you change the sample callers `promote-image.yml` or
+`promote-files.yml`, change the examples under [Promoting a nightly](#promoting-a-nightly) too.
 
 To reproduce a Lint or detekt failure from the `tests` job, run `./gradlew lint --continue` or
 `./gradlew detektNonDebug --continue` in the consumer's Gradle build directory. Substitute the caller's `lint-task`

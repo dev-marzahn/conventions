@@ -1,0 +1,36 @@
+name: Set up a repo without Gradle
+description: Installs Bun, Node.js, the repo's system packages and then its dependencies, for the repo in the workspace. The runner's own Java stays in place
+
+inputs:
+  bun-version:
+    description: The version of Bun
+    required: true
+  node-version:
+    description: The version of Node.js
+    required: true
+  system-packages:
+    description: The names of the Ubuntu packages to install, separated by spaces or lines
+    default: ''
+  install:
+    description: The command that installs the dependencies; empty installs none. What it writes to GITHUB_ENV or GITHUB_PATH reaches no later step
+    default: bun install --frozen-lockfile
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      with:
+        bun-version: ${{ inputs.bun-version }}
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version: ${{ inputs.node-version }}
+    - name: Install the system packages
+      shell: bash
+      env:
+        SYSTEM_PACKAGES: ${{ inputs.system-packages }}
+      run: '"$GITHUB_ACTION_PATH/install-system-packages.sh"'
+    - name: Install the dependencies
+      shell: bash
+      env:
+        INSTALL_COMMAND: ${{ inputs.install }}
+      run: GITHUB_ENV=/dev/null GITHUB_PATH=/dev/null bash -eo pipefail -c "$INSTALL_COMMAND"

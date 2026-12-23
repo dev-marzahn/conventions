@@ -1,0 +1,87 @@
+name: Command nightly failure self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: command-nightly-failure-${{ github.ref }}-${{ github.event.label.name }}
+
+permissions: {}
+
+jobs:
+  nightly:
+    if: github.event.label.name == 'command-nightly-failure'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/command-nightly.yml
+    with:
+      bun-version: 1.4.4
+      node-version: 24.11.0
+      install: ''
+      jobs: |
+        [
+          {
+            "name": "Failed test",
+            "run": "cd .github/command-nightly/fixture\nbun test --reporter=junit --reporter-outfile=junit.xml",
+            "env": {"PLANTED_FAILURE": "true"},
+            "junit": [".github/command-nightly/fixture/junit.xml"],
+            "failure-artifacts": [".github/command-nightly/fixture/junit.xml"]
+          },
+          {
+            "name": "No report",
+            "run": "exit 1",
+            "junit": ["junit.xml"]
+          },
+          {
+            "name": "Over its time limit",
+            "run": "mkdir .trace\necho started >.trace/log\nsleep 600",
+            "timeout-minutes": 1,
+            "failure-artifacts": [".trace"]
+          },
+          {
+            "name": "Still running when the others fail",
+            "run": "sleep 150"
+          }
+        ]
+  wrong-list:
+    if: github.event.label.name == 'command-nightly-failure'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/command-nightly.yml
+    with:
+      bun-version: 1.4.4
+      node-version: 24.11.0
+      jobs: '[{"name": "Never started", "run": "true", "timeout": 5}]'
+  expected:
+    name: Only the planted failures failed, and their files were kept
+    needs: [nightly, wrong-list]
+    if: ${{ !cancelled() && github.event.label.name == 'command-nightly-failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "$run/jobs" >jobs.json
+          gh api "$run/artifacts" >artifacts.json
+          failed=0
+          ended_with() {
+            jq -e --arg job "$1" --arg conclusion "$2" 'any(.jobs[]; .name == $job and .conclusion == $conclusion)' jobs.json ||
+              { echo "::error::$1 did not end with $2"; failed=1; }
+          }
+          ended_with 'nightly / Failed test' failure
+          ended_with 'nightly / No report' failure
+          ended_with 'nightly / Over its time limit' failure
+          ended_with 'nightly / Still running when the others fail' success
+          ended_with 'wrong-list / Read the list of jobs' failure
+          jq -e 'all(.jobs[]; .name != "wrong-list / Never started")' jobs.json ||
+            { echo '::error::A job of the wrong list started'; failed=1; }
+          jq -e '[.artifacts[].name] | sort == ["Failed test", "Over its time limit"]' artifacts.json ||
+            { echo '::error::The kept files are not those of the failed jobs that name some'; failed=1; }
+          exit "$failed"
