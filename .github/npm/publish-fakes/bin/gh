@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$FAKE_GITHUB"
+call=$*
+
+serve() {
+  if [ -s "$1" ]; then
+    printf 'HTTP/2 200 OK\n\n%s\n' "$(<"$1")"
+  else
+    printf 'HTTP/2 404 Not Found\n\n'
+    exit 1
+  fi
+}
+
+case $call in
+  'api --include repos/o/r/git/ref/tags/'*) serve "refs/${call##*/}" ;;
+  'api --include repos/o/r/releases/tags/'*) serve "releases/${call##*/}" ;;
+  'api repos/o/r/commits/refs/tags/'*' --jq .sha')
+    tag=${2##*/}
+    jq -er .object.sha "refs/$tag" ;;
+  'api graphql '*'owner=o -f name=r -f commit='*)
+    jq -n --arg built "${call##*commit=}" --arg newest "$(<default-branch)" --arg workflows "$(<default-branch-workflows)" '
+      {data: {repository: {
+        built: {oid: $built, file: {oid: "built-workflows"}},
+        defaultBranchRef: {target: {oid: $newest, file: {oid: $workflows}}}
+      }}}' ;;
+  *) echo "unexpected gh: $call" >&2; exit 2 ;;
+esac
