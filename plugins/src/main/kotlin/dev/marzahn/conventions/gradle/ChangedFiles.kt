@@ -23,8 +23,10 @@ internal enum class ChangeStatus(val letter: String) {
 internal data class ChangedFile(val status: ChangeStatus, val path: String)
 
 internal object ChangedFiles {
-    fun read(file: File): List<ChangedFile> =
-        file.readText().split('\n').filter { it.isNotEmpty() }.map { line ->
+    fun read(file: File): List<ChangedFile> = parse(file.readText())
+
+    fun parse(text: String): List<ChangedFile> =
+        text.split('\n').filter { it.isNotEmpty() }.map { line ->
             val (letter, path) = line.split('\t', limit = 2)
             ChangedFile(ChangeStatus.entries.single { it.letter == letter }, path)
         }

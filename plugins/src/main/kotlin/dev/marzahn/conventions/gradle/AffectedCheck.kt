@@ -25,7 +25,7 @@ interface AffectedCheckExtension {
     val baseBranch: Property<String>
 }
 
-internal fun Project.registerAffectedCheck() {
+internal fun Project.registerAffectedCheck(): TaskProvider<WriteTextFile> {
     if (this != rootProject) {
         throw GradleException("Apply $AFFECTED_CHECK_PLUGIN to the root project, not to $displayName.")
     }
@@ -40,6 +40,7 @@ internal fun Project.registerAffectedCheck() {
         dependsOn(changedFiles)
     }
     allprojects { affectedCheck.dependOnCompileTasksOf(this) }
+    return changedFiles
 }
 
 private fun Project.registerChangedFiles(baseBranch: Property<String>): TaskProvider<WriteTextFile> =
