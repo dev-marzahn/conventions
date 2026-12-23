@@ -1,0 +1,60 @@
+name: Promote nightly files
+run-name: Release ${{ inputs.version }} with files
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z
+        type: string
+        required: true
+      nightly:
+        description: The commit of the nightly; empty takes the current nightly
+        type: string
+        default: ''
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/promote-nightly.yml@TESTED_COMMIT
+    with:
+      version: ${{ inputs.version }}
+      nightly: ${{ inputs.nightly }}
+
+  files:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - run: ./build-files "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-files
+          path: dist
+          if-no-files-found: error
+
+  release:
+    needs: [check, files]
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@TESTED_COMMIT
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
+      assets-artifact: release-files

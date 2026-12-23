@@ -44,8 +44,9 @@ that file, only the detekt version and plugin reach the published catalog
 ## Dependency updates
 
 Dependabot checks weekly for updates to GitHub Actions in this repo's
-workflows and in the actions it lists under `.github/`. It opens pull
-requests to update SHA pins. Pin each external action to the full 40-character commit SHA.
+workflows, in the sandbox's sample workflows and in the actions it lists under
+`.github/`. It opens pull requests to update SHA pins. Pin each external action
+to the full 40-character commit SHA.
 
 Renovate skips those pins. It opens pull requests for catalog and build
 dependencies, workflow tools and version tags on actions and reusable
@@ -84,7 +85,7 @@ the consumer at `mavenLocal()` with version `dev`.
 | Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published [inside the checkout](#artifacts-the-tests-use). Others there build no project: for example, `ChangedFilesTest` reads a small git repository, `TestImpactTest` compiles Kotlin samples and `ChangeReachTest` checks which tests a changed file selects. Run them all with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
 | The filter for selected tests and the time limit | Unit tests in `testing/src/test` run sample JUnit 5 and JUnit 4 classes with and without a selection file, and with and without a limit. Run them with `./gradlew :testing:test`. |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
-| Workflows and actions | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease workflows, real canaries in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
+| Workflows and actions | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease and promotion workflows, real canaries and releases in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
 | Dependency updates and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the [drift tests](docs/keeping-up.md#tests), the consumer preset tests (`keeping-up/preset.test.mjs`) and checks for this repo's Renovate rules, Dependabot coverage and action pins (`keeping-up/repo-renovate.test.mjs`). |
 
 Before a release, run it against every consumer's checkout without

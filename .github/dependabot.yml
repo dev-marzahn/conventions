@@ -4,6 +4,7 @@ updates:
     directories:
       - "/"
       - "/.github/command-setup"
+      - "/.github/prerelease/tests/sandbox-promotion/.github/workflows"
       - "/.github/release-gating/emulator"
       - "/.github/release-gating/tests"
     schedule:

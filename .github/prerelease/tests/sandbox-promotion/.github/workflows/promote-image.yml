@@ -1,0 +1,111 @@
+name: Promote a nightly image
+run-name: Release ${{ inputs.version }} from a nightly image
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z
+        type: string
+        required: true
+      nightly:
+        description: The commit of the nightly; empty takes the current nightly
+        type: string
+        default: ''
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/promote-nightly.yml@TESTED_COMMIT
+    with:
+      version: ${{ inputs.version }}
+      nightly: ${{ inputs.nightly }}
+
+  image:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    env:
+      NIGHTLY_RUN_ID: ${{ needs.check.outputs.nightly-run-id }}
+      VERSION: ${{ needs.check.outputs.version }}
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Log in to the registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: Push the nightly's image with the release version, without a tag
+        id: push
+        run: |
+          docker buildx create --use
+          docker buildx imagetools inspect "$IMAGE:nightly-$NIGHTLY_RUN_ID" --format '{{json .}}' >"$RUNNER_TEMP/nightly.json"
+          nightly=$(jq -er .manifest.digest "$RUNNER_TEMP/nightly.json")
+          platforms=$(jq -er '
+            [.image | if has("os") then . else .[] end | [.os, .architecture, .variant // empty] | join("/")] | join(",")
+          ' "$RUNNER_TEMP/nightly.json")
+          docker buildx build --provenance=false --platform "$platforms" --metadata-file "$RUNNER_TEMP/image.json" \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" - <<DOCKERFILE
+          FROM $IMAGE@$nightly
+          ENV RELEASE_VERSION=$VERSION
+          DOCKERFILE
+          echo "digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >>"$GITHUB_OUTPUT"
+      - name: Check the version the image reports
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          reported=$(docker run --rm "$IMAGE@$DIGEST")
+          echo "The image reports: $reported"
+          [ "$reported" = "conventions-sandbox $VERSION" ] ||
+            { echo "::error::The image must report the version $VERSION, not '$reported'"; exit 1; }
+
+  release:
+    needs: [check, image]
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@TESTED_COMMIT
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
+
+  image-tags:
+    needs: [check, image, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Log in to the registry
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: Move the version tags to the released image
+        run: |
+          listed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft or .prerelease | not) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))')
+          newest_release() {
+            printf '%s\n' "$listed" "v$VERSION" | awk -v prefix="v$1" 'index($0, prefix) == 1' | sort -V | tail -n 1
+          }
+          major=${VERSION%%.*}
+          minor=${VERSION%.*}
+          tags=(--tag "$IMAGE:$VERSION")
+          if [ "$(newest_release "$minor.")" = "v$VERSION" ]; then tags+=(--tag "$IMAGE:$minor"); fi
+          if [ "$(newest_release "$major.")" = "v$VERSION" ]; then tags+=(--tag "$IMAGE:$major"); fi
+          if [ "$(newest_release '')" = "v$VERSION" ]; then tags+=(--tag "$IMAGE:latest"); fi
+          docker buildx imagetools create --prefer-index=false "${tags[@]}" "$IMAGE@$DIGEST"
