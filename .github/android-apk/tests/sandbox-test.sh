@@ -5,6 +5,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../../prerelease/sandbox.sh"
 . "$here/sample/read-apk.sh"
 app=$here/sandbox
+signing_environment=canary
+signing_marker=signed-in-environment-$signing_environment
 
 require_commit_argument "$@"
 create_work_directory
@@ -48,20 +50,17 @@ create_key() {
     shasum -a 256 | cut -d ' ' -f 1)
 }
 
-marker_of() { echo "signed-in-environment-$1"; }
-
-set_secret() {
-  local environment=$1 name=$2
-  call "setting $name in $environment" secret set "$name" --repo "$sandbox" --env "$environment"
+set_signing_secret() {
+  local name=$1
+  call "setting $name in $signing_environment" secret set "$name" --repo "$sandbox" --env "$signing_environment"
 }
 
-give_key_to() {
-  local environment=$1
-  base64 <"$keystore" | set_secret "$environment" ANDROID_KEYSTORE_BASE64
-  printf '%s' "$key_password" | set_secret "$environment" ANDROID_KEYSTORE_PASSWORD
-  printf '%s' "$key_alias" | set_secret "$environment" ANDROID_KEY_ALIAS
-  printf '%s' "$key_password" | set_secret "$environment" ANDROID_KEY_PASSWORD
-  marker_of "$environment" | set_secret "$environment" SIGNING_ENVIRONMENT
+store_key() {
+  base64 <"$keystore" | set_signing_secret ANDROID_KEYSTORE_BASE64
+  printf '%s' "$key_password" | set_signing_secret ANDROID_KEYSTORE_PASSWORD
+  printf '%s' "$key_alias" | set_signing_secret ANDROID_KEY_ALIAS
+  printf '%s' "$key_password" | set_signing_secret ANDROID_KEY_PASSWORD
+  printf '%s' "$signing_marker" | set_signing_secret SIGNING_ENVIRONMENT
 }
 
 start_on_newest() {
@@ -117,18 +116,17 @@ version_code_for() {
 }
 
 expect_release() {
-  local tag=$1 version=$2 commit=$3 environment=$4 apk tagged marker
-  shift 4
+  local tag=$1 version=$2 commit=$3 apk tagged
+  shift 3
   tagged=$(call "GET the tag $tag" api "repos/$sandbox/commits/refs/tags/$tag" --jq .sha)
   [ "$tagged" = "$commit" ] || die "the tag $tag is on $tagged, not on $commit"
   call "GET the release $tag" api "$releases/tags/$tag" --jq '"\(.name): \(.html_url)"'
 
   apk=$(apk_of "$tag")
   call "downloading the files of $tag" release download "$tag" --clobber --repo "$sandbox" --dir "$(dirname "$apk")"
-  marker=$(marker_of "$environment")
-  CERTIFICATE_SHA256=$certificate VERSION=$version METADATA=$commit$'\n'$marker \
+  CERTIFICATE_SHA256=$certificate VERSION=$version METADATA=$commit$'\n'$signing_marker \
     "$here/sample/check.sh" "$(dirname "$apk")" "$(basename "$apk")=$(version_code_for "$version")" "$@"
-  echo "Built from $commit, signed in the environment $environment with the certificate $certificate"
+  echo "Built from $commit, signed in the environment $signing_environment with the certificate $certificate"
   ls "$(dirname "$apk")"
 }
 
@@ -165,15 +163,14 @@ expect_canary_unchanged "$before" "$unsigned_canary"
 echo 'The canary without signing secrets ended green and published nothing'
 
 create_key
-give_key_to canary
-give_key_to release
+store_key
 
 merge_change "feat: something for the older canary"
 older_commit=$(newest_commit)
 older_canary=$(start_on_newest android-canary.yml)
 expect_conclusion success "$older_canary"
 older_version=$(prerelease_version "$older_commit")
-expect_release canary "$older_version" "$older_commit" canary
+expect_release canary "$older_version" "$older_commit"
 
 merge_change "feat: something for the Android release $version"
 newer_commit=$(newest_commit)
@@ -182,8 +179,8 @@ nightly=$(start_on_newest android-nightly.yml)
 expect_conclusion success "$newer_canary"
 expect_conclusion success "$nightly"
 newer_version=$(prerelease_version "$newer_commit")
-expect_release canary "$newer_version" "$newer_commit" canary
-expect_release nightly "$newer_version" "$newer_commit" canary conventions-sandbox-nightly-linux-x64.txt
+expect_release canary "$newer_version" "$newer_commit"
+expect_release nightly "$newer_version" "$newer_commit" conventions-sandbox-nightly-linux-x64.txt
 
 merge_change "feat: merged after the nightly of $version"
 before=$(canary_release)
@@ -195,7 +192,7 @@ expect_canary_unchanged "$before" "$older_canary"
 echo 'The older canary started again ended green and left the channel where it was'
 
 expect_conclusion success "$promotion"
-expect_release "v$version" "$version" "$newer_commit" release
+expect_release "v$version" "$version" "$newer_commit"
 expect_installs_over "v$version" nightly
 
 echo "Passed: a canary, a nightly and the release $version each carry a signed APK: https://github.com/$sandbox/releases"
