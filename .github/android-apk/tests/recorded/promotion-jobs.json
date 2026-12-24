@@ -1,0 +1,24 @@
+{
+  "jobs": [
+    {
+      "name": "check / Check that the nightly may become the release",
+      "html_url": "https://github.com/dev-marzahn/conventions-sandbox/actions/runs/51505263809/job/159173344425"
+    },
+    {
+      "name": "apk / Check the inputs",
+      "html_url": "https://github.com/dev-marzahn/conventions-sandbox/actions/runs/51505263809/job/159173458873"
+    },
+    {
+      "name": "apk / Build the APK",
+      "html_url": "https://github.com/dev-marzahn/conventions-sandbox/actions/runs/51505263809/job/159173549289"
+    },
+    {
+      "name": "release / Prepare the release",
+      "html_url": "https://github.com/dev-marzahn/conventions-sandbox/actions/runs/51505263809/job/159174322352"
+    },
+    {
+      "name": "release / Publish the release",
+      "html_url": "https://github.com/dev-marzahn/conventions-sandbox/actions/runs/51505263809/job/159174429765"
+    }
+  ]
+}

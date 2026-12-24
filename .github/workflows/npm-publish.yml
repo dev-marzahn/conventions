@@ -16,9 +16,9 @@ on:
         type: string
         default: ''
       environment:
-        description: The caller's GitHub environment that the package's trusted publisher on npm names
+        description: The caller's GitHub environment that the package's trusted publisher on npm names; publishing when empty, on both channels
         type: string
-        default: release
+        default: ''
       dry-run:
         description: Make every check and write to the job summary what would be published and as which identity, but publish nothing
         type: boolean
@@ -31,7 +31,7 @@ jobs:
     name: Publish the ${{ inputs.channel }} to npm
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'publishing' }}
     permissions:
       contents: read
       id-token: write
@@ -65,7 +65,7 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ inputs.commit || github.sha }}
-          ENVIRONMENT: ${{ inputs.environment }}
+          ENVIRONMENT: ${{ inputs.environment || 'publishing' }}
           DRY_RUN: ${{ inputs.dry-run }}
           PACKAGE_DIR: ${{ runner.temp }}/npm-package
         run: .npm-publish/.github/npm/publish.sh

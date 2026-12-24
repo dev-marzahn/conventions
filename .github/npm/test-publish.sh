@@ -316,8 +316,14 @@ DRY_RUN=true run 1.9.2
 expect_failure
 expect_output '1.9.2 has no published GitHub release'
 
-begin 'the workflow may ask for an identity token, holds no npm token and checks out only its own scripts'
 workflow=$scripts/../workflows/npm-publish.yml
+
+begin 'the job runs in publishing unless the caller names an environment, and the script is told the same one'
+environment_or_publishing="\${{ inputs.environment || 'publishing' }}"
+grep -qxF "    environment: $environment_or_publishing" "$workflow" || fail 'the job runs in another environment'
+grep -qxF "          ENVIRONMENT: $environment_or_publishing" "$workflow" || fail 'the script is told another environment'
+
+begin 'the workflow may ask for an identity token, holds no npm token and checks out only its own scripts'
 grep -Eq '^      id-token: write$' "$workflow" || fail 'lacks id-token: write'
 ! grep -Eiq 'secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN|registry-url' "$workflow" || fail 'takes a token'
 [ "$(grep -c 'actions/checkout@' "$workflow")" = "$(grep -Fc 'repository: ${{ job.workflow_repository }}' "$workflow")" ] ||

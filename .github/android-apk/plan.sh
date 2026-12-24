@@ -27,10 +27,6 @@ may_sign ||
 
 version_and_label=$("$(dirname "$0")/../app-build/check-inputs.sh")
 read -r version label <<<"$version_and_label"
-case $CHANNEL in
-  release) channel_environment=release ;;
-  *) channel_environment=canary ;;
-esac
 
 read -r -d '' -a build_secret_names <<<"$BUILD_SECRET_NAMES" || true
 [ ${#build_secret_names[@]} -le 2 ] ||
@@ -47,6 +43,6 @@ done
 {
   echo "version=$version"
   echo "label=$label"
-  echo "environment=${ENVIRONMENT:-$channel_environment}"
+  echo "environment=${ENVIRONMENT:-signing}"
   echo "build-secret-names=${build_secret_names[*]-}"
 } >>"$GITHUB_OUTPUT"

@@ -40,7 +40,6 @@ jobs:
       version: ${{ needs.check.outputs.version }}
       channel: release
       commit: ${{ needs.check.outputs.commit }}
-      environment: canary
       build-secret-names: SIGNING_ENVIRONMENT
       working-directory: android
     secrets:
