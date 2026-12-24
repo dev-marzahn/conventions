@@ -11,6 +11,11 @@ commit=2222222222222222222222222222222222222222
 export FAKE_GH_DIR="$work" FAKE_GH_CHANNEL=nightly FAKE_GH_COMMIT="$commit" FAKE_GH_FAIL=none FAKE_GH_REJECT_OLD_TARGET=true PATH="$work/bin:$PATH"
 ln -s "$scripts/fake-gh.sh" "$work/bin/gh"
 test -x "$work/bin/gh"
+sleep() {
+  echo "$1" >>"$FAKE_GH_DIR/sleeps"
+  if [ "$(wc -l <"$FAKE_GH_DIR/sleeps")" -eq "$LATE_FOR_SLEEPS" ]; then : >"$FAKE_GH_DIR/late_state"; fi
+}
+export -f sleep
 run() {
   local state
   state=$("$scripts/recover.sh" o/r nightly) || return 1
@@ -400,6 +405,35 @@ FAKE_GH_FAIL=promote publish_with_default_branch_at "$commit built-workflows"
 grep -Fqx 'publish: the nightly channel lost its release; the next nightly run publishes a new one' "$work/err" ||
   fail "a run that lost the release did not say so: $(<"$work/err")"
 expect_release_still_lost 'the run that lost the release'
+
+[ ! -e "$work/sleeps" ] || fail 'a publish waited although no read after the move was late'
+
+publish_with_late_reads() {
+  : >"$work/late_state"
+  : >"$work/sleeps"
+  FAKE_GH_LATE_STATE=$1 LATE_FOR_SLEEPS=$2 FAKE_GH_FAIL=none publish_with_default_branch_at "$commit built-workflows"
+  [[ $(<"$work/live") == 2 && $(<"$work/tag") == "$commit" ]] || fail "a publish that read '$1' after the move left the channel elsewhere"
+}
+for late in "1:$old" "1:$commit" "2:$old" ":$commit" 2: : failing; do
+  publish_with_late_reads "$late" 2
+  [[ $result == 0 && ! -s $work/draft1_tag && $(wc -l <"$work/sleeps") -eq 2 ]] ||
+    fail "a publish that read '$late' twice did not finish on the third read: $(<"$work/err")"
+  echo "late answer '$late': green after $(wc -l <"$work/sleeps" | tr -d ' ') waits"
+done
+
+expect_lasting_mismatch() {
+  local late=$1 last_read=$2
+  publish_with_late_reads "$late" 0
+  [ "$result" = 2 ] || fail "a channel that kept answering '$late' ended with exit $result"
+  [ -s "$work/draft1_tag" ] || fail "a channel that kept answering '$late' lost the superseded draft"
+  grep -Fqx "publish: published channel does not match the build: $last_read, expected release 2 and a tag on $commit" "$work/err" ||
+    fail "a channel that kept answering '$late' was not explained: $(<"$work/err")"
+  echo "lasting mismatch '$late': exit $result, $(tail -n 1 "$work/err")"
+}
+expect_lasting_mismatch "1:$old" "the last read returned release 1 and a tag on $old"
+expect_lasting_mismatch ":$commit" "the last read returned no release and a tag on $commit"
+expect_lasting_mismatch 2: 'the last read returned release 2 and no tag'
+expect_lasting_mismatch failing 'the last read failed'
 
 if [ -s "$work/unexpected" ]; then cat "$work/unexpected" >&2; exit 1; fi
 exit "$failed"
