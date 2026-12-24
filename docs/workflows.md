@@ -586,7 +586,7 @@ gh api 'repos/{owner}/{repo}/immutable-releases' --jq .enabled
 ```
 
 The job `apk` builds the app's [signed APK](#signed-apk), here for an app named `example` in the module `androidApp`. It
-needs the environment [`canary`](#the-environments). In a repo without an Android app, leave out `apk`, its name in
+needs the environment [`signing`](#the-environments). In a repo without an Android app, leave out `apk`, its name in
 `needs`, and the `if`, `assets-artifact` and `required-assets` of `publish`.
 
 The `env` at the top of each example passes the channel to jobs of your own that run Gradle, which turns on that
@@ -1991,7 +1991,6 @@ jobs:
       version: ${{ needs.check.outputs.version }}
       channel: release
       commit: ${{ needs.check.outputs.commit }}
-      environment: canary
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -2010,12 +2009,11 @@ jobs:
       assets-artifact: android-apk
 ```
 
-Pass the same [inputs](#signed-apk) and secrets to `android-apk.yml` as in your nightly, apart from `version`, `channel`,
-`commit` and `environment`.
+Pass the same [inputs](#signed-apk) and secrets to `android-apk.yml` as in your nightly, apart from `version`, `channel`
+and `commit`.
 
-`environment: canary` signs the APK in [the environment without a reviewer](#the-environments), so the promotion asks for
-one review, before it publishes. Without that line the job runs in `release` and asks for a review of its own. The
-environment `canary` must hold [the key](#storing-the-key) that your releases are signed with.
+The APK is signed in [the environment `signing`](#the-environments), which has no reviewer, so the release asks for one
+review, before it is published. `signing` must hold [the key](#storing-the-key) that your releases are signed with.
 
 #### Checking a release's files
 
@@ -2047,7 +2045,9 @@ Do steps 2 to 5 in one pull request.
 
 1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `promote-nightly.yml`, for an
    Android app also `android-apk.yml`, for desktop installers also `desktop-installers.yml`, and for images also
-   `promote-docker-images.yml`.
+   `promote-docker-images.yml`. For a signed app, [set up `signing`](#setting-up-signing-and-publishing) and
+   [store the key](#storing-the-key) in it first, since its canaries and nightlies are signed there too. If the app's
+   secrets are in `canary` or `release`, [move them](#moving-an-apps-secrets-to-signing).
 2. Set [`tag_pattern`](#release) in `cliff.toml`.
 3. Let the version come from outside the code. An image reads it [when it runs](#what-an-image-has-to-do), and the nightly
    builds the image [with `docker-images.yml`](#a-nightly-with-images). An Android app gets it from
@@ -2064,16 +2064,16 @@ Do steps 2 to 5 in one pull request.
 6. After the merge and before the first promotion, change the environments:
    - [Open `release` to the default branch](#moving-release-to-promotion) and delete its tag rules. If the repo has no
      `release` yet, [set it up](#setting-up-release). Then [check it](#checking-release).
-   - For a signed app, make sure that `canary` holds the key of your releases, since the promotion signs there. If
-     `canary` has another key, [store the release's key](#storing-the-key) in it. Android installs an update only if it
+   - For a signed app, make sure that `signing` holds the key of your releases, since the promotion signs there. If
+     `signing` has another key, [store the release's key](#storing-the-key) in it. Android installs an update only if it
      has the same key as the installed app, so testers then uninstall the old canary or nightly once.
-   - If the build reads [secrets of its own](#secrets-your-build-reads), store the release's value of each in `canary`.
-     The promotion reads them there too: it fails if one is missing, and builds the release with a test key if `canary`
+   - If the build reads [secrets of its own](#secrets-your-build-reads), store the release's value of each in `signing`.
+     The promotion reads them there too: it fails if one is missing, and builds the release with a test key if `signing`
      holds one.
 7. Wait for the first nightly after the merge and promote that one or a later one. The promotion takes `cliff.toml` and
    the app from the nightly's commit, and an earlier nightly has none of these changes.
-8. For a signed app, delete the signing secrets and the build's own secrets from `release` after the first promotion.
-   `gh secret list --env release` prints their names, and `gh secret delete NAME --env release` deletes one.
+8. For a signed app, delete the signing secrets and the build's own secrets from `release` after the first promotion,
+   with [the commands for `release`](#moving-an-apps-secrets-to-signing).
 9. If your README tells users to run `gh attestation verify`, add
    [`--signer-repo dev-marzahn/conventions`](#checking-a-releases-files) to the command after the first promotion. Files
    that your own workflow attested pass only without it.
@@ -2187,8 +2187,8 @@ tag it is `100.0.0-nightly.N`, where `N` counts every commit. `npm install <pack
 - The root has a `bun.lock`, and its `package.json` names Bun's version in `packageManager` or
   `devEngines.packageManager`. You can pass `bun-version` instead.
 - `cliff.toml` sets [`tag_pattern`](#release).
-- The environment [`canary`](#setting-up-canary) exists, for the `npm` job of the nightly and of the release. It needs no
-  secrets.
+- The environment [`publishing`](#setting-up-signing-and-publishing) exists, for the `npm` job of the nightly and of the
+  release. It needs no secrets.
 - The environment [`release`](#setting-up-release) exists, for the review of the release. It needs no secrets either.
 
 The version in `package.json` stays as it is in the repository. `npm-package.yml` writes the new one before it runs the
@@ -2238,10 +2238,10 @@ jobs:
     with:
       channel: nightly
       version: ${{ needs.package.outputs.version }}
-      environment: canary
 ```
 
-`environment: canary` keeps the nightly from waiting for a review. Without that line, the job runs in `release`.
+The `npm` job runs in [the environment `publishing`](#the-environments), which has no reviewer, so the nightly waits for
+no review.
 
 If [a workflow change overtakes the nightly](#when-a-workflow-change-overtakes-a-run), the `npm` job publishes nothing
 either and ends green with a notice.
@@ -2315,11 +2315,10 @@ jobs:
       channel: release
       version: ${{ needs.package.outputs.version }}
       commit: ${{ needs.check.outputs.commit }}
-      environment: canary
 ```
 
 The release asks for [one review](#the-review-before-a-release) on GitHub, before the job `release` publishes. The job
-`npm` runs after it in `canary`, so it doesn't ask for a second one. npm holds the version until a maintainer
+`npm` runs after it in `publishing`, so it doesn't ask for a second one. npm holds the version until a maintainer
 [approves it there](#approving-a-release-on-npm).
 
 #### Inputs of the npm workflows
@@ -2344,7 +2343,7 @@ Its output `version` is the version on npm.
 | `channel` | required | `nightly` or `release` |
 | `version` | required | The `version` output of `npm-package.yml` |
 | `commit` | the run's commit | The full SHA the nightly prerelease or the GitHub release must be on. If it is on another commit, nothing goes to npm. |
-| `environment` | `release` | The GitHub environment the job runs in, the one [npm's settings](#the-packages-settings-on-npm) name. Pass `canary` on both channels: in `release` the job waits for a review. |
+| `environment` | `publishing` | The GitHub environment the job runs in, the one [npm's settings](#the-packages-settings-on-npm) name |
 | `dry-run` | `false` | Set to `true` to make every check and write to the job summary what would go to npm and as which identity, without publishing |
 
 #### The package's settings on npm
@@ -2357,7 +2356,7 @@ npm accepts a workflow only if the package names it as a trusted publisher. On n
 | --- | --- | --- |
 | Organization or user, and repository | yours | yours |
 | Workflow filename | `nightly.yml` | `release.yml` |
-| Environment name | `canary` | `canary` |
+| Environment name | `publishing` | `publishing` |
 | Allowed actions | `npm publish` | only `npm stage publish`: leave `npm publish` off |
 
 - **The filename is your workflow's**, the one with the `npm` job. npm checks the calling workflow, so
@@ -2418,14 +2417,30 @@ workflow publishes to npm when you push a tag:
      to the `needs` of its `release`.
    - Add `image-tags` to the `needs` of `npm` in both, so that the package goes to npm after its images are tagged.
 6. If your nightly workflow isn't `nightly.yml`, pass its filename as `nightly-workflow` to `promote-nightly.yml`.
-7. After the merge and before the first nightly, [set up `canary`](#setting-up-canary) and
+7. After the merge and before the first nightly, [set up `publishing`](#setting-up-signing-and-publishing) and
    [add the nightly's publisher on npm](#the-packages-settings-on-npm). Change `release` as
    [every repo that moves](#moving-release-to-promotion) does.
-8. If the trusted publisher of your old release workflow names another environment than `canary`, or none, replace it,
-   since npm doesn't let you change a publisher. Delete it after the merge, and right before the first release add
+8. If the trusted publisher of your old release workflow names another environment than `publishing`, or none, replace
+   it, since npm doesn't let you change a publisher. Delete it after the merge, and right before the first release add
    [the release's publisher](#the-packages-settings-on-npm). A publisher for another environment makes npm refuse the
-   `npm` job, when the GitHub release is already out. If yours names `canary`, check that it allows `npm stage publish`:
-   npm set those created before May 20, 2026 to `npm publish` only.
+   `npm` job, when the GitHub release is already out. If yours names `publishing`, check that it allows
+   `npm stage publish`: npm set those created before May 20, 2026 to `npm publish` only.
+
+#### Moving npm's publishers to `publishing`
+
+If a library already publishes with `npm-publish.yml` and its trusted publishers on npm name another environment, such as
+`canary` or `release`, move them in this order:
+
+1. [Create `publishing`](#setting-up-signing-and-publishing).
+2. Move [the pin](../README.md#pinning-a-release) to a release whose `npm-publish.yml` has
+   [the default `publishing`](#inputs-of-the-npm-workflows). In the same pull request, remove `environment: canary` from
+   the `npm` job of the nightly and of the release.
+3. After the merge, right before the first run of each workflow, delete its publisher on npm and add one that names
+   `publishing`, with the other fields as in [the package's settings](#the-packages-settings-on-npm). Replace the
+   nightly's before the next nightly, and the release's only before the next release, since an unused publisher expires.
+
+Until a workflow's publisher names `publishing`, npm refuses its `npm` job. Replace the publisher and rerun the failed
+job, as [the package's settings on npm](#the-packages-settings-on-npm) describes.
 
 ### Pushing a tag by hand
 
@@ -2471,9 +2486,10 @@ A successful nightly on the tagged commit lets you skip the suite. Without one, 
 is missing (HTTP 404), `release.yml` runs the tasks you configured through the [shared test inputs](#shared-test-inputs).
 Other lookup errors and a failed test on any API level block publication.
 
-The job `apk` builds the [signed APK](#signed-apk) in the environment `release`, because `canary` allows only the default
-branch and this run is on a tag. The release therefore asks for two reviews: one when the run starts, before the APK is
-signed, and one before the release is published.
+The job `apk` passes `environment: release` to build the [signed APK](#signed-apk) there, because
+[`signing`](#the-environments) allows only the default branch and this run is on a tag. `release` must therefore hold
+[the key](#storing-the-key) too. The release asks for two reviews: one when the run starts, before the APK is signed, and
+one before the release is published.
 
 In a repo without an Android app, leave out `apk`, `needs` and `assets-artifact`. To ship other files that a build makes,
 upload them in a build job, add it to the `needs` of `release` and pass the artifact name as `assets-artifact`. Files
@@ -2499,6 +2515,7 @@ jobs:
       app-name: example
       version: ${{ github.ref_name }}
       channel: release
+      environment: release
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -2566,12 +2583,13 @@ jobs:
 
 ## The environments
 
-Every repo that releases needs the GitHub environment `release`. A repo with a [signed app](#signed-apk) or an
-[npm package](#releasing-an-npm-package) also needs `canary`.
+Every repo that releases needs the GitHub environment `release`. A repo with a [signed app](#signed-apk) also needs
+`signing`, and one with an [npm package](#releasing-an-npm-package) also needs `publishing`.
 
 | Environment | Deploys from | Used by | Required reviewers |
 | --- | --- | --- | --- |
-| `canary` | the default branch | the APK build of a canary, a nightly and a [promotion](#promoting-a-signed-app), and the `npm` job of a [package's](#what-the-repository-needs) nightly and release | none, or every canary and nightly would wait for a review |
+| `signing` | the default branch | the APK build of a canary, a nightly and a [promotion](#promoting-a-signed-app) | none, or every canary and nightly would wait for a review |
+| `publishing` | the default branch | the `npm` job of a [package's](#what-the-repository-needs) nightly and release | none, or every nightly would wait for a review |
 | `release` | the default branch if the repo [promotes nightlies](#promoting-a-nightly), otherwise release tags, `X.Y.Z` and `vX.Y.Z` | the job that publishes a release, and the APK build of a release from [a pushed tag](#with-gradle) | whoever approves releases |
 
 Run the commands below in a checkout of the repository, where `gh` fills in `{owner}/{repo}`, with a login that has admin
@@ -2658,19 +2676,32 @@ gh api -X DELETE 'repos/{owner}/{repo}/environments/release/deployment-branch-po
 
 The required reviewer stays. If [the check](#checking-release) shows none, [add one](#setting-up-release).
 
-### Setting up `canary`
+### Setting up `signing` and `publishing`
 
-Create `canary`, open only to the default branch and with no reviewers:
+For a signed app, create `signing`, open only to the default branch and with no reviewers:
 
 ```sh
-gh api -X PUT 'repos/{owner}/{repo}/environments/canary' \
+gh api -X PUT 'repos/{owner}/{repo}/environments/signing' \
   -F 'deployment_branch_policy[protected_branches]=false' \
   -F 'deployment_branch_policy[custom_branch_policies]=true'
-gh api -X POST 'repos/{owner}/{repo}/environments/canary/deployment-branch-policies' \
+gh api -X POST 'repos/{owner}/{repo}/environments/signing/deployment-branch-policies' \
   -f name=main -f type=branch
 ```
 
-For a signed app, [store the key](#storing-the-key) in it.
+Then [store the key](#storing-the-key) in it.
+
+For an npm package, create `publishing` in the same way:
+
+```sh
+gh api -X PUT 'repos/{owner}/{repo}/environments/publishing' \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST 'repos/{owner}/{repo}/environments/publishing/deployment-branch-policies' \
+  -f name=main -f type=branch
+```
+
+`publishing` needs no secrets, since npm trusts the workflow through
+[the package's settings](#the-packages-settings-on-npm).
 
 ## Checksums and file names
 
@@ -2706,7 +2737,7 @@ and the repo has [the environments](#the-environments), with [the key](#signing)
 | `version` | required | `X.Y.Z`, or on a canary or nightly also the `version` output of [`prerelease-version.yml`](#prerelease-version-and-publication). A leading `v` is dropped. |
 | `channel` | required | `canary`, `nightly` or `release`: whose [feature flags](flags.md) the build gets. The `env` at the top of the examples does not reach this workflow. |
 | `commit` | the run's commit | The commit to build, as a full SHA |
-| `environment` | `release` for a release, otherwise `canary` | The GitHub environment that holds [the secrets](#the-apks-secrets). Pass `canary` in [a promotion](#promoting-a-signed-app). |
+| `environment` | `signing` | The GitHub environment that holds [the secrets](#the-apks-secrets). Pass `release` in a release from [a pushed tag](#with-gradle). |
 | `apk-task` | `:androidApp:assembleRelease` | The Gradle task that builds the signed release APK |
 | `app-directory` | `androidApp` | The app module's directory, relative to `working-directory` |
 | `abis` | empty | The ABIs [the build splits into](#file-names), separated by spaces or line breaks. Empty expects one APK. |
@@ -2801,10 +2832,10 @@ For two, write both names under `build-secret-names: |`, one per line, and pass 
 name starts with a capital letter, has only letters, digits and underscores, and is not one the build already uses, such
 as `PATH` or `ANDROID_KEY_ALIAS`.
 
-Set the secret in `canary`:
+Set the secret in `signing`:
 
 ```sh
-gh secret set MAPS_API_KEY --env canary
+gh secret set MAPS_API_KEY --env signing
 ```
 
 If the app releases from [a tag pushed by hand](#pushing-a-tag-by-hand), set it in `release` too:
@@ -2829,8 +2860,8 @@ An Android app's canary, nightly and release builds are signed from four secrets
 | `ANDROID_KEY_ALIAS` | The signing key's alias in the keystore |
 | `ANDROID_KEY_PASSWORD` | The signing key's password |
 
-If the app [promotes nightlies](#promoting-a-signed-app), only `canary` needs them, and the key there also signs the
-releases. If it releases from [a tag pushed by hand](#with-gradle), `canary` and `release` each hold secrets with these
+If the app [promotes nightlies](#promoting-a-signed-app), only `signing` needs them, and the key there also signs the
+releases. If it releases from [a tag pushed by hand](#with-gradle), `signing` and `release` each hold secrets with these
 names.
 
 A pull request's jobs name neither environment, so they see no signing secret, even from a branch in the same
@@ -2844,8 +2875,9 @@ The action checks and masks all four secrets, decodes the keystore into the runn
 ### Storing the key
 
 [Set up the environments](#the-environments) first. Keep the keystore outside the checkout. Set `keystore` to its path
-and run this in an interactive terminal. If the app promotes nightlies, leave `release` out of the `for` line. Otherwise
-both environments get the same file. `gh` prompts for the other values so passwords stay out of shell history.
+and run this in an interactive terminal. If the app releases from [a tag pushed by hand](#with-gradle), write
+`for env in signing release; do` instead, so that both environments get the same key. `gh` prompts for the other values
+so passwords stay out of shell history.
 
 ```sh
 (
@@ -2856,7 +2888,7 @@ both environments get the same file. `gh` prompts for the other values so passwo
     exit 1
   fi
   encoded=$(base64 < "$keystore")
-  for env in canary release; do
+  for env in signing; do
     printf '%s' "$encoded" | gh secret set ANDROID_KEYSTORE_BASE64 --env "$env"
     gh secret set ANDROID_KEYSTORE_PASSWORD --env "$env"
     gh secret set ANDROID_KEY_ALIAS --env "$env"
@@ -2864,6 +2896,71 @@ both environments get the same file. `gh` prompts for the other values so passwo
   done
 )
 ```
+
+### Moving an app's secrets to `signing`
+
+If an app's signing secrets are in `canary` or `release`, move them in this order:
+
+1. Before the pin moves, [create `signing`](#setting-up-signing-and-publishing). Store in it
+   [the key](#storing-the-key) of your releases and [the build's own secrets](#secrets-your-build-reads). GitHub never
+   shows a stored secret, so you can't copy them from the old environment: you need the keystore, its passwords, the
+   key's alias and the value of each build secret. `gh secret list --env signing` prints the names of the stored ones.
+2. Move [the pin](../README.md#pinning-a-release) to a release whose `android-apk.yml` has
+   [the default `signing`](#signed-apk). In the same pull request, remove `environment: canary` from the `apk` job of the
+   promotion. If the app releases from [a tag pushed by hand](#with-gradle), pass `environment: release` to the `apk` job
+   of the release.
+3. After the merge, wait for a canary and a nightly that started after it, and check on each run's page that it published:
+   - The job `publish` is green, not skipped.
+   - No notice starts with `No canary published from` or `No nightly published from`. A run
+     [overtaken by a workflow change](#when-a-workflow-change-overtakes-a-run) or
+     [older than its channel](#when-the-channel-is-on-a-newer-commit) has one, although its `publish` is green.
+
+   If a run published nothing, the commands below can download an APK from before the move, whose certificate proves
+   nothing about `signing`. Wait for a run that publishes, and go on to step 4 only after that.
+
+   Then print the certificates of both and of the last release, with the version of your Android SDK's build tools in
+   place of `37.0.0`:
+
+   ```sh
+   apks=$(mktemp -d)
+   gh release download canary --pattern '*.apk' --dir "$apks/canary"
+   gh release download nightly --pattern '*.apk' --dir "$apks/nightly"
+   gh release download --pattern '*.apk' --dir "$apks/release"
+   find "$apks" -name '*.apk' -print \
+     -exec "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs {} \;
+   ```
+
+   The `certificate SHA-256 digest` must be the same for every file. If it isn't, `signing` holds another key than the
+   one your releases are signed with: store the right one.
+4. Delete the signing secrets and the build's own secrets from `canary` and `release`. If the app releases from a tag
+   pushed by hand, delete them only from `canary`, since `release` signs those releases: write `for env in canary; do`
+   and leave out the commands for `release`. The signing secrets first:
+
+   ```sh
+   for env in canary release; do
+     for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+       gh secret delete "$name" --env "$env"
+     done
+   done
+   ```
+
+   `gh` reports an error for a secret that an environment doesn't have, and the loop goes on. Then list what is left and
+   delete each of the build's own secrets by its name, here `MAPS_API_KEY`:
+
+   ```sh
+   gh secret list --env canary
+   gh secret delete MAPS_API_KEY --env canary
+   gh secret list --env release
+   gh secret delete MAPS_API_KEY --env release
+   ```
+
+If the pin moves before step 1, the first run that signs makes GitHub
+[create `signing` without protection or secrets](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#creating-an-environment).
+Canaries and nightlies then end green and publish nothing, with only a warning in the run, and a release that is signed
+there fails before its build. Do step 1 then: its commands also work on the environment that GitHub created. Afterwards
+[start the nightly by hand](#the-apks-secrets). The next push builds a canary, or open the last canary's run and choose
+**Re-run all jobs**. For a release, open the failed promotion and choose
+[**Re-run failed jobs**](#when-a-promotion-is-refused).
 
 ### What fails
 
@@ -3092,15 +3189,17 @@ the version with or without a stable tag.
 
 ## Testing a change
 
-On pull requests and pushes to `main` that touch `.github/`, `Workflow tests` runs `actionlint` on the workflows and on
-the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workflows/` and
+On pull requests and pushes to `main` that touch `.github/` or `docs/workflows.md`, `Workflow tests` runs `actionlint`
+on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workflows/` and
 `.github/android-apk/tests/sandbox/.github/workflows/`. It also runs the
 `test-*.sh` scripts in `.github/prerelease/` and `.github/android-apk/`, and the `test.sh` in each of
 `.github/android-apk/`, `.github/pr-size/`,
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/npm/` and
-`.github/docker-images/`. `.github/smoke/test.sh` judges recorded device logs.
+`.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/npm/`, `.github/docker-images/`
+and `.github/doc-examples/`. `.github/smoke/test.sh` judges recorded device logs.
+`.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
+APK or publishes to npm.
 `.github/npm/test.sh` packs a small package and publishes it to a registry in a local container. It needs Docker,
 Node.js, `npm` and `jq`.
 `.github/docker-images/test.sh` builds, promotes and tags small images in a registry in a local container, against a
@@ -3257,21 +3356,23 @@ It takes the same `<commit>` and needs the same logins and git identity as the c
 able to change the sandbox's environments and their secrets. It needs `keytool`, `openssl` and the Android SDK's build
 tools in `ANDROID_HOME`. Don't run it at the same time as another sandbox test. It takes about 10 minutes.
 
-The script puts a throwaway key into the sandbox's environment `canary`, pushes the app in
+The script puts a throwaway key into the sandbox's environment `signing`, pushes the app in
 `.github/android-apk/tests/sandbox/` to its `main` and checks:
 
 - **A canary without signing secrets** ends green and publishes nothing.
 - **A canary, a nightly and a promoted release** each carry an APK with the right version, commit and signer. The release
   has a higher `versionCode` than the nightly.
 - **An older canary started again** ends green and leaves the channel on the newer commit.
+- **Every run** has its APK job in `signing` and no job in `canary`.
 
 A pass exits 0 and prints a line that starts with `Passed: a canary, a nightly and the release`. When you change the
 sample caller `android-release.yml`, change the example under [Promoting a signed app](#promoting-a-signed-app) too.
 
 The sandbox's `release` has no required reviewer, so these tests run unattended. To test
 [the review](#the-review-before-a-release) itself, add a [required reviewer](#setting-up-release) to the sandbox's
-`release`, start a promotion there and approve it. Then remove the reviewer in the environment's settings, or every
-later sandbox test stops at its promotion.
+`release`, start a promotion there and approve it. Then remove the reviewer in the environment's settings, or the next
+`sandbox-promotion-test.sh` stops at its first promotion. `.github/android-apk/tests/sandbox-test.sh` removes the
+reviewer itself before its first run.
 
 To reproduce a Lint or detekt failure from the `tests` job, run `./gradlew lint --continue` or
 `./gradlew detektNonDebug --continue` in the consumer's Gradle build directory. Substitute the caller's `lint-task`

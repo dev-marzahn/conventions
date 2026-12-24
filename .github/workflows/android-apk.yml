@@ -20,7 +20,7 @@ on:
         type: string
         default: ''
       environment:
-        description: The GitHub environment that holds the secrets; when empty, release for a release and canary for a canary or nightly
+        description: The GitHub environment that holds the signing and build secrets; signing when empty, on every channel
         type: string
         default: ''
       apk-task:

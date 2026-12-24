@@ -39,12 +39,15 @@ plan() {
 plan VERSION=v102.11.0+5.abcdef0 CHANNEL=nightly
 check 'a version loses its leading v' gives 'version=102.11.0+5.abcdef0'
 check 'a nightly is labelled with its channel' gives 'label=nightly'
-check 'a nightly takes its secrets from canary' gives 'environment=canary'
 plan
 check 'a release is labelled with its version' gives 'label=1.2.3'
-check 'a release takes its secrets from release' gives 'environment=release'
-plan ENVIRONMENT=beta
-check 'the environment the caller names wins' gives 'environment=beta'
+for channel_and_version in 'canary 1.2.3+5.abcdef0' 'nightly 1.2.3+5.abcdef0' 'release 1.2.3'; do
+  read -r channel version <<<"$channel_and_version"
+  plan CHANNEL="$channel" VERSION="$version"
+  check "a $channel is signed in signing" gives 'environment=signing'
+  plan CHANNEL="$channel" VERSION="$version" ENVIRONMENT=beta
+  check "a $channel is signed in the environment the caller names" gives 'environment=beta'
+done
 plan BUILD_SECRET_NAMES=$'FIRST_KEY\nSECOND_KEY\n'
 check 'two build secrets keep their order' gives 'build-secret-names=FIRST_KEY SECOND_KEY'
 
@@ -87,7 +90,7 @@ plan GITHUB_EVENT_NAME=pull_request_target GITHUB_REPOSITORY=o/conventions
 check "the workflow's own repository never signs on pull_request_target" refuses 'not on pull_request_target'
 
 check_secrets() {
-  run CHANNEL=canary ENVIRONMENT=canary BUILD_SECRET_NAMES=TRUD_API_KEY HAS_ANDROID_KEYSTORE_BASE64=true \
+  run CHANNEL=canary ENVIRONMENT=signing BUILD_SECRET_NAMES=TRUD_API_KEY HAS_ANDROID_KEYSTORE_BASE64=true \
     HAS_ANDROID_KEYSTORE_PASSWORD=true HAS_ANDROID_KEY_ALIAS=true HAS_ANDROID_KEY_PASSWORD=true \
     HAS_BUILD_SECRET_1=true HAS_BUILD_SECRET_2=false "$@" "$here/check-secrets.sh"
 }
@@ -107,15 +110,21 @@ done
 for channel in canary nightly; do
   for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
     check_secrets CHANNEL="$channel" "HAS_$name=false"
-    check "a $channel without $name builds nothing" warns_and_gives "are missing: $name." can-sign=false
+    check "a $channel without $name builds nothing" \
+      warns_and_gives "are missing: $name. Set them in the environment signing " can-sign=false
   done
   check_secrets CHANNEL="$channel" HAS_BUILD_SECRET_1=false
-  check "a $channel without a build secret is still built" warns_and_gives 'missing secrets: TRUD_API_KEY.' can-sign=true
+  check "a $channel without a build secret is still built" \
+    warns_and_gives 'missing secrets: TRUD_API_KEY. Set them in the environment signing ' can-sign=true
 done
 check_secrets CHANNEL=release HAS_ANDROID_KEY_ALIAS=false
-check 'a release without a signing secret fails' refuses 'missing secrets: ANDROID_KEY_ALIAS.'
+check 'a release without a signing secret fails' \
+  refuses 'missing secrets: ANDROID_KEY_ALIAS. Set them in the environment signing '
 check_secrets CHANNEL=release HAS_BUILD_SECRET_1=false
-check 'a release without a build secret fails' refuses 'missing secrets: TRUD_API_KEY.'
+check 'a release without a build secret fails' refuses 'missing secrets: TRUD_API_KEY. Set them in the environment signing '
+check_secrets ENVIRONMENT=beta HAS_ANDROID_KEY_ALIAS=false
+check "a missing secret belongs in the caller's own environment" \
+  warns_and_gives 'are missing: ANDROID_KEY_ALIAS. Set them in the environment beta ' can-sign=false
 check_secrets CHANNEL=release BUILD_SECRET_NAMES='TRUD_API_KEY MAPS_KEY' HAS_ANDROID_KEY_ALIAS=false
 check 'a release names every missing secret' refuses 'missing secrets: ANDROID_KEY_ALIAS MAPS_KEY.'
 check_secrets BUILD_SECRET_NAMES=''
@@ -187,5 +196,31 @@ nameless_step="- run: echo \${{ secrets.BUILD_SECRET_1 }}"
 printf '%s\n' "${workflow_text/"$third_step"/$nameless_step$'\n      '$third_step}" >"$work/leaky.yml"
 run python3 -I "$here/tests/secret-reads.py" "$work/leaky.yml"
 check 'a secret in a step without a name or an id is found' finds_first 'build, step 3' secrets.BUILD_SECRET_1
+
+promotion=https://github.com/dev-marzahn/conventions-sandbox/actions/runs/51505263809
+apk_job=$promotion/job/159173549289
+release_job=$promotion/job/159174429765
+misplaced_jobs() {
+  local jobs_change=$1 deployments_change=$2
+  jq "$jobs_change" "$here/tests/recorded/promotion-jobs.json" >"$work/jobs.json"
+  jq --arg apk_job "$apk_job" --arg release_job "$release_job" "
+    def moved(\$job; \$environment): (.data.repository.deployments.nodes[] | select(.latestStatus.logUrl == \$job)).environment = \$environment;
+    $deployments_change
+  " "$here/tests/recorded/deployments.json" >"$work/deployments.json"
+  run "$here/tests/misplaced-jobs.sh" signing "$work/jobs.json" "$work/deployments.json"
+}
+
+misplaced_jobs . .
+check 'the recorded promotion, signed in canary, is found' says "apk / Build the APK ran in canary: $apk_job"
+misplaced_jobs . 'moved($apk_job; "signing")'
+check 'a promotion signed in signing and published from release passes' says ''
+misplaced_jobs . 'moved($apk_job; "release")'
+check 'an APK signed in release is found' says "apk / Build the APK ran in release: $apk_job"
+misplaced_jobs . 'moved($apk_job; "signing") | moved($release_job; "canary")'
+check 'any other job in canary is found' says "release / Publish the release ran in canary: $release_job"
+misplaced_jobs . 'del(.data.repository.deployments.nodes[] | select(.latestStatus.logUrl == $apk_job))'
+check 'an APK signed in no environment is found' says "apk / Build the APK ran in no environment: $apk_job"
+misplaced_jobs 'del(.jobs[] | select(.name == "apk / Build the APK"))' .
+check 'a run whose APK job is not recognised is found' says 'no job of the run builds the APK'
 
 exit "$failed"

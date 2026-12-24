@@ -1,0 +1,28 @@
+{
+  "data": {
+    "repository": {
+      "deployments": {
+        "nodes": [
+          {
+            "environment": "release",
+            "latestStatus": {
+              "logUrl": "https://github.com/dev-marzahn/conventions-sandbox/actions/runs/51505263809/job/159174429765"
+            }
+          },
+          {
+            "environment": "canary",
+            "latestStatus": {
+              "logUrl": "https://github.com/dev-marzahn/conventions-sandbox/actions/runs/51505263809/job/159173549289"
+            }
+          },
+          {
+            "environment": "canary",
+            "latestStatus": {
+              "logUrl": "https://github.com/dev-marzahn/conventions-sandbox/actions/runs/51504458871/job/159173496670"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

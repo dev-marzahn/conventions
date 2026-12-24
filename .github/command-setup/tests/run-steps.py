@@ -216,4 +216,5 @@ def main():
     sys.exit(0 if passed else JOB_FAILED)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../../prerelease/sandbox.sh"
 . "$here/sample/read-apk.sh"
 app=$here/sandbox
-signing_environment=canary
+signing_environment=signing
 signing_marker=signed-in-environment-$signing_environment
 
 require_commit_argument "$@"
@@ -21,9 +21,9 @@ install_app() {
   echo "$tested" >"$checkout/android/conventions-commit"
 }
 
-open_only_to_main() {
+open_to_main_without_review() {
   local environment=repos/$sandbox/environments/$1 policies
-  call "PUT $environment" api --method PUT "$environment" --silent \
+  call "PUT $environment" api --method PUT "$environment" --silent -F reviewers=null \
     -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
   policies=$(call "GET the branches of $environment" api "$environment/deployment-branch-policies" --jq '.branch_policies[].name')
   if [ "$policies" = main ]; then return; fi
@@ -139,6 +139,25 @@ expect_installs_over() {
   echo "$newer (${newer_version% *}) installs over $older (${older_version% *}): both have the certificate $certificate"
 }
 
+expect_signed_in_signing_environment() {
+  local run_url jobs=$work/jobs.json deployments=$work/deployments.json misplaced
+  call 'listing the deployments' api graphql -f query="{
+    repository(owner: \"${sandbox%/*}\", name: \"${sandbox#*/}\") {
+      deployments(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+        nodes { environment latestStatus { logUrl } }
+      }
+    }
+  }" >"$deployments"
+  for run_url in "$@"; do
+    call "listing the jobs of $run_url" \
+      api "repos/$sandbox/actions/runs/${run_url##*/}/jobs?filter=all&per_page=100" >"$jobs"
+    misplaced=$("$here/misplaced-jobs.sh" "$signing_environment" "$jobs" "$deployments")
+    [ -z "$misplaced" ] ||
+      die "every APK should be built in $signing_environment, and nothing in canary: $run_url"$'\n'"$misplaced"
+    echo "Built its APK in $signing_environment and nothing in canary: $run_url"
+  done
+}
+
 tested=$(find_tested_commit "$1")
 echo "Testing the Android workflows of $source_repository@$tested in $sandbox"
 
@@ -147,8 +166,8 @@ clone_sandbox
 major=$(next_major)
 version=$major.0.0
 
-for environment in canary release; do
-  open_only_to_main "$environment"
+for environment in canary release "$signing_environment"; do
+  open_to_main_without_review "$environment"
   delete_secrets_of "$environment"
 done
 install_app
@@ -194,5 +213,6 @@ echo 'The older canary started again ended green and left the channel where it w
 expect_conclusion success "$promotion"
 expect_release "v$version" "$version" "$newer_commit"
 expect_installs_over "v$version" nightly
+expect_signed_in_signing_environment "$unsigned_canary" "$older_canary" "$newer_canary" "$nightly" "$promotion"
 
-echo "Passed: a canary, a nightly and the release $version each carry a signed APK: https://github.com/$sandbox/releases"
+echo "Passed: a canary, a nightly and the release $version each carry an APK signed in $signing_environment: https://github.com/$sandbox/releases"
