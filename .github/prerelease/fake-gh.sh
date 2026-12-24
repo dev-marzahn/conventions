@@ -61,6 +61,21 @@ refuse() {
   exit 1
 }
 
+not_found() {
+  printf 'HTTP/2 404 Not Found\n\n'
+  exit 1
+}
+
+show_channel() {
+  shown_id=''
+  shown_sha=$(read_tag) || true
+  if [ -s live ] && [ "$(<live_tag)" = "$channel" ]; then shown_id=$(<live); fi
+  if [ -s late_state ]; then
+    [ "$(<late_state)" != failing ] || fail_gh read
+    IFS=: read -r shown_id shown_sha <late_state
+  fi
+}
+
 push_to_default_branch() { printf '%s %s\n' "$1" "$2" >default_branch; }
 
 compare() {
@@ -107,15 +122,15 @@ case "$*" in
       "$built" "$workflows" "${newest% *}" "${newest#* }"
     exit 0 ;;
   "api --include repos/o/r/git/ref/tags/$channel")
-    if sha=$(read_tag); then
-      printf 'HTTP/2 200 OK\n\n{"object":{"sha":"%s"}}\n' "$sha"
-      exit 0
-    fi ;;
+    show_channel
+    [ -n "$shown_sha" ] || not_found
+    printf 'HTTP/2 200 OK\n\n{"object":{"sha":"%s"}}\n' "$shown_sha"
+    exit 0 ;;
   "api --include repos/o/r/releases/tags/$channel")
-    if [ -s live ] && [ "$(<live_tag)" = "$channel" ]; then
-      printf 'HTTP/2 200 OK\n\n{"id":%s}\n' "$(<live)"
-      exit 0
-    fi ;;
+    show_channel
+    [ -n "$shown_id" ] || not_found
+    printf 'HTTP/2 200 OK\n\n{"id":%s}\n' "$shown_id"
+    exit 0 ;;
   'api --paginate --slurp repos/o/r/releases?per_page=100')
     [ "$failure" != list ] || fail_gh list
     printf '[[{"id":3,"tag_name":"%s-stage-other","draft":true,"prerelease":true},{"id":4,"tag_name":"100.1.0","draft":false,"prerelease":false}' "$channel"
@@ -203,6 +218,7 @@ case "$*" in
       printf '%s\n' "$tag_name" >live_tag
       : >"draft${id}_tag"
       : >"draft${id}_sha"
+      if [ -n "${FAKE_GH_LATE_STATE:-}" ]; then echo "$FAKE_GH_LATE_STATE" >late_state; fi
       [ "$id" != 2 ] || [ "$failure" != lost ] || fail_gh lost
       exit 0
     fi
@@ -223,5 +239,3 @@ case "$*" in
     echo "unexpected gh: $*" | tee -a unexpected >&2
     exit 2 ;;
 esac
-printf 'HTTP/2 404 Not Found\n\n'
-exit 1

@@ -1576,7 +1576,7 @@ passed. It uses the commit and the workflow file that the run started with, so a
 | The job `Check the images list` | Nothing is built | The log names each mistake. Correct the list and start a new run. |
 | A build or a health check | No prerelease and no moved tag. Other images may be in the registry without a tag. | The log of a failed health check has the container's own log. Correct the image and start a new run, or rerun the failed jobs if the cause was outside the image. |
 | Your own test of the images | The same, with all images in the registry | The same |
-| `publish` of a canary or nightly | The same | It depends on [the message](#when-the-publish-of-images-fails) |
+| `publish` of a canary or nightly | The same, but if the job fails after it moved the prerelease, the prerelease is public | It depends on [the message](#when-the-publish-of-images-fails) |
 | `image-tags` | The prerelease or release is public. The tags that had moved are put back. | Rerun the failed jobs, unless the log has [one of these messages](#when-the-image-tags-dont-move) |
 
 For a promotion that stops, see [when a promotion is refused](#when-a-promotion-is-refused).
@@ -1592,6 +1592,9 @@ nightly, and a promotion needs them. Every image also consists of one untagged i
 - **A message about the files to attach**, such as `Required file missing:`: correct the files or the inputs and start a
   new run.
 - **[The channel lost its release](#a-workflow-change-in-the-last-seconds)**: start a new run on the default branch.
+- **`published channel does not match the build`**: the job moved the prerelease to this build, but GitHub's API didn't
+  show it in time. Rerun the failed jobs. Until then the image tags stay where they were, and the channel's old release
+  can remain as a draft. The rerun moves the tags and deletes the draft.
 - **An outage of GitHub**: rerun the failed jobs.
 
 #### When the image tags don't move
