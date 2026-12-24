@@ -22,7 +22,7 @@ in the table. `gradle-check.yml` and `command-check.yml` run with whatever the c
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `promote-nightly.yml` | Checks that a [nightly may become a release](#promoting-a-nightly) | `actions: read`, `contents: read` |
-| `publish-promotion.yml` | Tags the promoted nightly's commit and publishes the GitHub release | `contents: write` |
+| `publish-promotion.yml` | [Attests](#checking-a-releases-files) the release's files, tags the promoted nightly's commit and publishes the GitHub release | `contents: write`, `id-token: write`, `attestations: write` |
 | `npm-package.yml` | Builds and packs [an npm package](#releasing-an-npm-package) | `contents: read` |
 | `npm-publish.yml` | Publishes a nightly's packed npm package and stages a release's | `contents: read`, `id-token: write` |
 | `release.yml` | Checks a [tag pushed by hand](#pushing-a-tag-by-hand) and publishes the GitHub release | `actions: read`, `contents: write` |
@@ -664,6 +664,35 @@ jobs:
       built-version: ${{ needs.version.outputs.version }}
 ```
 
+### A canary without Gradle
+
+A canary that attaches only [files from the repository](#attaching-files) is one job:
+
+```yaml
+name: Canary
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: canary
+  cancel-in-progress: false
+jobs:
+  publish:
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
+    with:
+      channel: canary
+      repo-files: |
+        compose.yml
+        compose.vpn.yml
+        compose.vpn.merged.yml
+        .env.example
+```
+
+If you have a canary already, add only `repo-files` to the `with:` of its `publish` job. To attach a file that a job
+builds as well, see [files that a build makes](#files-that-a-build-makes).
+
 ### A nightly without Gradle
 
 `command-nightly.yml` runs a repo's heavy suites, each in a job of its own, side by side. It sets each job up like
@@ -720,7 +749,14 @@ jobs:
     with:
       channel: nightly
       built-version: ${{ needs.version.outputs.version }}
+      repo-files: |
+        compose.yml
+        compose.vpn.yml
+        compose.vpn.merged.yml
+        .env.example
 ```
+
+`repo-files` attaches [files from the repository](#attaching-files). Leave it out if the nightly has none.
 
 If the repo also has Vitest tests, leave the nightly's folders out of the `bunx vitest run` in
 [the check](#a-check-without-gradle) with `--exclude 'e2e/**' --exclude 'heavy/**'`. By default Vitest runs every
@@ -962,7 +998,7 @@ Each API level runs in a separate job with a 30-minute limit. The emulator cold-
   through the build commit. For a history of three commits, you get `100.0.0+3.abc1234`.
 
 To ship binaries, add a build job that embeds this output and uploads artifacts, then add it to the `needs` of
-`publish`.
+`publish`. Files that are in the repository [need no job](#attaching-files).
 
 `publish-prerelease.yml` has no outputs. It moves the channel tag to `github.sha` and replaces that channel's GitHub
 prerelease. The title is only the channel and the version without the commit: `Canary 102.11.0+5`,
@@ -978,7 +1014,8 @@ The workflow leaves the channel as it is when
 | `channel` | required | `canary` or `nightly` |
 | `built-version` | empty | Refuse to publish if the computed version does not match the build |
 | `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached. Duplicate filenames across directories or artifacts, `#` in a path or control characters in a filename stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
-| `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`. |
+| `repo-files` | empty | Paths of files in the run's commit to attach, from the repository root, one per line ([the rules](#attaching-files)) |
+| `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`: the file must come from an artifact, even if it is committed, and must not be in `repo-files`. |
 | `app-name` | empty | Ignored. It is accepted so that a call written for `release-workflows` runs. |
 
 ### When a workflow change overtakes a run
@@ -1071,6 +1108,93 @@ alone when:
 The retry job's log and summary say whether it reran the run, or why not. If a GitHub API call fails, the retry job
 fails without rerunning anything, and its log names the call.
 
+## Attaching files
+
+To attach files that are committed in the repository to a canary, a nightly or a release, list them in `repo-files`. It is
+an input of `publish-prerelease.yml`, `publish-promotion.yml` and `release.yml`, and needs no job or artifact:
+
+```yaml
+      repo-files: |
+        compose.yml
+        compose.vpn.yml
+        compose.vpn.merged.yml
+        .env.example
+```
+
+Write one path per line, from the repository root. Folders and patterns such as `*.yml` don't work. The files come from
+the commit that is published, exactly as committed:
+
+| Workflow | Takes the files from |
+| --- | --- |
+| `publish-prerelease.yml` | The commit the canary or nightly runs on |
+| `publish-promotion.yml` | The nightly's commit, [not the default branch](#promoting-files-from-the-repository) |
+| `release.yml` | The tagged commit |
+
+Each file keeps its name without the folders and without a leading dot: `.env.example` is attached as `env.example`.
+GitHub changes a name that has a space or another special character, or that still starts or ends with a dot. Use only
+letters, digits, `.`, `-` and `_` in the names of listed files and of files in an artifact.
+
+Nothing is published when:
+
+- a path is not a regular file in that commit, such as a missing file, a folder or a symbolic link. The error names every
+  such path.
+- two files would have the same name, whether they are listed or come from an artifact. `.env.example` and `env.example`
+  clash too.
+- a file name has a `#` or a control character. For a file from an artifact, a `#` in the artifact's name or in a folder
+  inside it counts too.
+- GitHub changes the name of a file for a canary or nightly. The log says `draft assets do not match the build`.
+  `release.yml` and `publish-promotion.yml` don't stop: they attach the file under GitHub's name.
+
+A canary or nightly then keeps its last release, and a promotion creates no tag. A tag you pushed by hand stays, without
+a release.
+
+### Files that a build makes
+
+A file that is not in the repository, such as an APK, needs a job of your own that builds it and uploads it as an
+artifact. Name the artifact in `assets-artifact`. One call can take both: this `publish` job of a canary attaches the
+listed files beside those of the artifact `android-apk`, which [a `build` job](#the-build-job) uploads.
+
+```yaml
+  publish:
+    needs: [version, build]
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
+    with:
+      channel: canary
+      built-version: ${{ needs.version.outputs.version }}
+      assets-artifact: android-apk
+      repo-files: |
+        compose.yml
+        compose.vpn.yml
+        compose.vpn.merged.yml
+        .env.example
+```
+
+If your workflow has a `publish` job already, add only the lines it lacks, and keep the other jobs in its `needs`.
+
+### Replacing your own upload job
+
+If a job of yours uploads committed files so that a publish can attach them:
+
+1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `repo-files`.
+2. List the files in `repo-files` of the job that publishes, except a file that `extra-notes` names.
+3. Go through the steps of the upload job. If `extra-notes` names a committed file, keep the steps that copy and upload
+   that file, and take only the other committed files out of them:
+
+   | Step | What to do |
+   | --- | --- |
+   | Copies committed files into a folder, or renames `.env.example` to `env.example` | Delete it |
+   | Checks that the files exist | Delete it: the publish stops on a missing file |
+   | Uploads committed files | Delete it. If it also uploads built files, take only the committed ones out of its `path`. |
+   | Uploads the file that `extra-notes` names | Keep it, and keep `assets-artifact`. With fewer paths in the upload, the artifact can get another root folder: `extra-notes` must be the file's path from that root. |
+   | Builds a file, changes a committed one or gives it another name, and uploads the result | Keep it, and leave that file out of `repo-files` |
+   | Runs the repo's check before a release | Move it to [`command-check.yml`](#without-gradle) |
+   | Checks out the repository or sets up tools | Delete it if no step that is left needs it |
+
+4. If no step is left, delete the job and take it out of every `needs`. Delete `assets-artifact` too if no other job
+   uploads an artifact for it: a pattern that finds no files stops the publish.
+
 ## Release
 
 A repo that publishes nightlies releases by [promoting one](#promoting-a-nightly): the nightly that testers ran becomes
@@ -1118,9 +1242,10 @@ gh run list --workflow nightly.yml --branch main --status success --json created
 The promotion then does this, while the default branch keeps merging:
 
 1. `promote-nightly.yml` checks the version and that a nightly passed on the commit. It publishes nothing.
-2. Your own job makes the release's image or files.
-3. `publish-promotion.yml` tags the nightly's commit `v1.2.3` and publishes the GitHub release, titled `1.2.3`. The notes
-   list the commits between the last stable tag and the nightly.
+2. Your own job makes the release's image or builds its files. Files that are in the repository
+   [need no such job](#promoting-files-from-the-repository).
+3. `publish-promotion.yml` [attests the files](#checking-a-releases-files), tags the nightly's commit `v1.2.3` and
+   publishes the GitHub release, titled `1.2.3`. The notes list the commits between the last stable tag and the nightly.
 4. For an image, your own job moves the image's version tags.
 
 The version comes from the tag, so no bump commit goes in before a release, and the promotion commits nothing. If the
@@ -1149,10 +1274,73 @@ repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordi
 | --- | --- | --- |
 | `commit` | required | The `commit` output of `promote-nightly.yml` |
 | `version` | required | The `version` output of `promote-nightly.yml` |
-| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them. No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty attaches nothing. |
-| `dry-run` | `false` | Set to `true` to write the notes and check the files without creating a tag or a release |
+| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them, each with an [attestation](#checking-a-releases-files). No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty takes no artifact. |
+| `repo-files` | empty | Paths of files in the nightly's commit to attach, from the repository root, one per line ([the rules](#attaching-files)). Each gets an attestation too. |
+| `dry-run` | `false` | Set to `true` to write the notes and check the files without creating an attestation, a tag or a release |
+
+Grant the job that calls `publish-promotion.yml` all three permissions, even if it attaches no files:
+
+- `contents: write` creates the tag and the release.
+- `id-token: write` and `attestations: write` sign and store the attestations.
+
+If any of the three is missing, GitHub doesn't start the run.
 
 GitHub marks the release as the latest only if no published stable release has a higher version.
+
+#### Promoting files from the repository
+
+A release whose files are all in the repository needs no job of your own:
+
+```yaml
+name: Promote a nightly
+run-name: Release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z
+        type: string
+        required: true
+      nightly:
+        description: The commit of the nightly; empty takes the current nightly
+        type: string
+        default: ''
+concurrency:
+  group: promote
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/promote-nightly.yml@X.Y.Z
+    with:
+      version: ${{ inputs.version }}
+      nightly: ${{ inputs.nightly }}
+  release:
+    needs: check
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
+      repo-files: |
+        compose.yml
+        compose.vpn.yml
+        compose.vpn.merged.yml
+        .env.example
+```
+
+If you promote [an image](#promoting-an-image) or [a signed app](#promoting-a-signed-app) too, start from that example
+and add only `repo-files` to the `with:` of its `release` job.
+
+The release gets the files as they were in the nightly's commit, even if the default branch has changed or deleted them
+since. The list of paths comes from the promotion workflow on the default branch. If it names a file that the nightly's
+commit doesn't have, the promotion stops before it creates the tag.
 
 #### Promoting an image
 
@@ -1236,6 +1424,8 @@ jobs:
     needs: [check, image]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
@@ -1359,6 +1549,8 @@ jobs:
     needs: [check, files]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
@@ -1369,6 +1561,29 @@ jobs:
 `appVersion` stands for the Gradle property your build takes its version from, and `path` for the file it builds. Pass no
 feature flag channel: the default is release's flags. The environment `release` must
 [allow the default branch](#setting-them-up), because the run starts there.
+
+#### Checking a release's files
+
+`publish-promotion.yml` signs a GitHub attestation for each file it attaches. Put this command in your app's README, with
+your repo filled in, so that users can check a download with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify <file> --repo <owner>/<repo> --signer-repo dev-marzahn/conventions
+```
+
+Tell users to run `gh auth login` first. Without a login, `gh` refuses the command, even for a public repo.
+
+`--signer-repo` is needed because the workflow that signs is in `dev-marzahn/conventions`, not in your repo. With `--repo`
+alone, `gh` expects a signer from your repo and refuses the file.
+
+The attestation shows which repository, workflow and run released the file. With `--format json`, `gh` prints them. The
+commit in it is the one the promotion was started from, the tip of the default branch at that moment, and not the
+nightly's. The release's tag points to the nightly's commit.
+
+Only files that a promotion attaches have an attestation. Canaries, nightlies, images and the files of a release from
+[a tag pushed by hand](#pushing-a-tag-by-hand) (`release.yml`) have none. An
+[npm package](#releasing-an-npm-package) has npm's provenance instead. A private repo can attest files only on GitHub
+Enterprise Cloud. On another plan, a promotion with files fails before it creates the tag.
 
 #### Moving an app to promotion
 
@@ -1384,12 +1599,16 @@ Do steps 2 to 5 in one pull request.
 5. Remove the workflow that releases on a tag push, in the same change as the check. Sometimes you have to
    [create the tag yourself](#when-github-refuses-the-tag), and that starts the tag-push workflow of the tagged commit.
    It can't tell your tag from one that asks for a release, so without the check it would publish the version a second
-   time.
+   time. Your own step that attests the files, such as `actions/attest-build-provenance`, goes with the workflow. Don't
+   copy it to the promotion workflow: `publish-promotion.yml` attests them.
 6. For a signed app, change the rules of the environment `release` after the merge and before the first promotion:
    [add the default branch, then delete the tag rules](#setting-them-up). Until the merge, the tag-push release needs the
    tag rules to sign.
 7. Wait for the first nightly after the merge and promote that one or a later one. The promotion takes `cliff.toml` and
    the app from the nightly's commit, and an earlier nightly has none of these changes.
+8. If your README tells users to run `gh attestation verify`, add
+   [`--signer-repo dev-marzahn/conventions`](#checking-a-releases-files) to the command after the first promotion. Files
+   that your own workflow attested pass only without it.
 
 #### When a promotion is refused
 
@@ -1417,11 +1636,12 @@ The `release` job can stop too:
 | Message | What to do |
 | --- | --- |
 | `GitHub does not let this run create the tag` | [Run the printed command](#when-github-refuses-the-tag), then rerun the failed job. |
-| `The tag ... could not be created on` | GitHub refused for another reason, such as a missing `contents: write`, a tag ruleset or an outage. Its error is in the log. Fix the cause, then run the promotion again. |
+| `The tag ... could not be created on` | GitHub refused for another reason, such as a tag ruleset or an outage. Its error is in the log. Fix the cause, then run the promotion again. |
 | `A tag is never moved` | Someone put the tag on another commit after the check. Choose a higher version. |
 | `but its release could not be published` | The tag exists and the release doesn't. Rerun the failed job. To promote another version instead, delete the tag first. Otherwise no release lists the commits before it. |
 | `is already released, and that release stays as it is` | Someone released the version after the check. Choose a higher one. |
-| `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads or the `assets-artifact` pattern, then start a new run. |
+| `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads, the `assets-artifact` pattern or the paths in `repo-files`, then start a new run. |
+| `repo-files takes paths of regular files in` | The nightly's commit doesn't have the files named at the end of the message. Correct the paths in `repo-files`, or name a nightly whose commit has the files, then start a new run. |
 
 If a run fails with none of these messages, one of your own jobs or a call to GitHub failed. The log names it.
 
@@ -1573,6 +1793,8 @@ jobs:
     needs: [check, package]
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
     with:
       commit: ${{ needs.check.outputs.commit }}
@@ -1708,6 +1930,7 @@ assets you supply. Its title is the version without the `v`.
 | `nightly-workflow` | `nightly.yml` | Filename of your nightly workflow. An empty string skips the lookup, not the configured tests. |
 | `dry-run` | `false` | Set to `true` to skip the tag and default branch checks, apply the test gate and write `--unreleased` notes without creating a release. |
 | `assets-artifact` | empty | An artifact name or pattern from this run. The release attaches each file in the matching artifacts. No files or duplicate filenames stop publication when you supply a pattern or name. |
+| `repo-files` | empty | Paths of files in the tagged commit to attach, from the repository root, one per line ([the rules](#attaching-files)) |
 
 #### With Gradle
 
@@ -1744,9 +1967,12 @@ Set both `heavy-test-task` and `lint-task` to `''` to skip the `tests` job. Leav
 its empty default so neither job sets up Java or Gradle. With `nightly-workflow: ''`, the release relies
 on your own check: `needs: check` prevents publication if that job fails.
 
-For this Bun example, commit `bun.lock` and pin Bun in `package.json` with `"packageManager": "bun@1.5.0"`.
-Use your project's `check` and `build` scripts and set `path` to the build output you want to ship.
-Match `assets-artifact` to the upload's `name` (`theme`), not the filename readers download (`style.css`).
+The `check` job runs [`command-check.yml`](#a-check-without-gradle) on the tagged commit. Give it the same `with:` as in
+your check workflow. Failed tests count as they do on [a push to `main`](#flaky-tests): one with an open `flaky-test`
+issue doesn't stop the release, any other does.
+
+`repo-files` attaches [files from the repository](#attaching-files). Leave it out if the release has none. A file that a
+build makes [needs an artifact](#files-that-a-build-makes).
 
 ```yaml
 name: Release
@@ -1755,24 +1981,17 @@ on:
     tags: ['[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+']
 jobs:
   check:
-    runs-on: ubuntu-latest
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
-        with:
-          bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - run: bun run check
-      - run: bun run build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: theme
-          path: dist/style.css
-          if-no-files-found: error
+      issues: write
+    uses: dev-marzahn/conventions/.github/workflows/command-check.yml@X.Y.Z
+    with:
+      bun-version: '1.5.0'
+      node-version: '26.15.1'
+      system-packages: ffmpeg
+      run: bunx vitest run --reporter=default --reporter="$FLAKY_TESTS_REPORTER"
+      packages: .
+      run-after: bunx biome ci .
   release:
     needs: check
     permissions:
@@ -1783,7 +2002,11 @@ jobs:
       heavy-test-task: ''
       lint-task: ''
       nightly-workflow: ''
-      assets-artifact: theme
+      repo-files: |
+        compose.yml
+        compose.vpn.yml
+        compose.vpn.merged.yml
+        .env.example
 ```
 
 ## Signing
@@ -1996,7 +2219,8 @@ run uses `dry-run: true`.
 - `release-gating-device-failure`: check that the failing fixture on API 26 fails the nightly and the release
   skips its `publish` job.
 - `release-non-gradle-self-test`: check that a release [without Gradle](#without-gradle) skips the `tests` and
-  `device-tests` jobs and lists its asset in the `publish` job's log.
+  `device-tests` jobs and lists two files in the `publish` job's log: the artifact's, and the repo's `.gitignore` as
+  `gitignore`.
 
 To run `command-check.yml` and `command-nightly.yml` on a pull request, add one of these labels, then remove it:
 
