@@ -4,6 +4,7 @@ on:
   pull_request:
     paths: &workflow-paths
       - '.github/**'
+      - 'docs/workflows.md'
   push:
     branches: [main]
     paths: *workflow-paths
@@ -62,3 +63,4 @@ jobs:
       - run: .github/desktop-installers/test-appimage.sh
       - run: .github/npm/test.sh
       - run: .github/docker-images/test.sh
+      - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/doc-examples/test.sh
