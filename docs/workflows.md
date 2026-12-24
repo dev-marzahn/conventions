@@ -1,9 +1,9 @@
 # Reusable workflows
 
-The check, pull request size, release build, canary, nightly, smoke, retry, Android APK, Docker image, promotion, npm and
-release workflows: their files and the inputs a consumer passes, and two actions, for [flaky tests in a Vitest
-repo](#in-a-vitest-repo) and for [Android signing](#signing). Call each one at the release tag the consumer pins
-([pinning a release](../README.md#pinning-a-release)).
+The check, pull request size, release build, Android APK, canary, nightly, smoke, desktop installer, retry, Docker image,
+promotion, npm and release workflows: their files and the inputs a consumer passes, and two actions, for
+[flaky tests in a Vitest repo](#in-a-vitest-repo) and for [Android signing](#signing). Call each one at the release tag
+the consumer pins ([pinning a release](../README.md#pinning-a-release)).
 
 No workflow takes a secret, except two:
 
@@ -27,6 +27,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
 | `command-nightly.yml` | The heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
+| `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `docker-images.yml` | Builds the [Docker images](#docker-images) of a canary or nightly, checks them and pushes them without a tag | `contents: read`, `packages: write` |
 | `promote-docker-images.yml` | Puts the release's version on [the nightly's images](#promoting-an-image) | `actions: read`, `contents: read`, `packages: write` |
@@ -570,7 +571,8 @@ A canary or nightly publishes nothing, leaves the channel as it is and still end
 - [a signing secret of its APK is missing](#the-apks-secrets)
 
 To publish [Docker images](#docker-images) on either channel, see [a canary](#a-canary-with-images) and
-[a nightly with images](#a-nightly-with-images).
+[a nightly with images](#a-nightly-with-images). To attach [desktop installers](#desktop-installers), see
+[installers in a canary or nightly](#installers-in-a-canary-or-nightly).
 
 Keep GitHub's immutable releases off in a repository that publishes `canary` or `nightly`. Each publish replaces the
 release under one tag and moves that tag. GitHub locks the tag of an immutable release, so the next publish fails.
@@ -952,6 +954,7 @@ Gradle build:
 | `lint` in every module | no | no | yes | yes, unless a nightly passed on the commit |
 | Heavy tests, device tests | no | no | yes | yes, unless a nightly passed on the commit |
 | [The walk](#the-smoke-job) on the shrunk app | no | yes | yes, then random events | only as part of a nightly that passed on the commit |
+| [The desktop installers](#desktop-installers) build, and the AppImage starts | no | yes | yes | yes |
 
 In a repo without Gradle:
 
@@ -1053,9 +1056,10 @@ Each API level runs in a separate job with a 30-minute limit. The emulator cold-
 - Without a reachable stable tag, the base is `100.0.0` and the count includes every commit from the start
   through the build commit. For a history of three commits, you get `100.0.0+3.abc1234`.
 
-`android-apk.yml` builds [the APK](#signed-apk) with this output. To ship other binaries, add a build job that embeds it
-and uploads artifacts, then add the job to the `needs` of `publish`. Files that are in the repository
-[need no job](#attaching-files).
+`android-apk.yml` builds [the APK](#signed-apk) with this output, `desktop-installers.yml`
+[the desktop installers](#desktop-installers) and `docker-images.yml` [the Docker images](#docker-images). To ship other
+binaries, add a build job that embeds it and uploads artifacts, then add the job to the `needs` of `publish`. Files that
+are in the repository [need no job](#attaching-files).
 
 `publish-prerelease.yml` has no outputs. It moves the channel tag to `github.sha` and replaces that channel's GitHub
 prerelease. The title is only the channel and the version without the commit: `Canary 102.11.0+5`,
@@ -1074,8 +1078,8 @@ channel is on a newer commit, a nightly's [`npm` job](#the-nightly-of-a-package)
 | --- | --- | --- |
 | `channel` | required | `canary` or `nightly` |
 | `built-version` | empty | Refuse to publish if the computed version does not match the build |
-| `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached. Duplicate filenames across directories or artifacts, `#` in a path or control characters in a filename stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
-| `required-assets` | empty | The file names the prerelease must have, one per line, whether the files come from `assets-artifact` or `repo-files`. A name here attaches nothing by itself, and files from those two inputs are attached without one too. Write a file from `repo-files` as it is attached: `env.example` for `.env.example`. Give these files names of letters, digits, dots, dashes and underscores only, since GitHub changes others: `My App.dmg` is shown as `My.App.dmg`. |
+| `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached, with [their checksums](#checksums-and-file-names). `#` in a path or control characters in a filename stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
+| `required-assets` | empty | The file names the prerelease must have, one per line, whether the files come from `assets-artifact` or `repo-files`. A name here attaches nothing by itself, and files from those two inputs are attached without one too. Write each name [as it is attached](#checksums-and-file-names): `env.example` for `.env.example` from `repo-files`, `My.App.dmg` for `My App.dmg`. |
 | `repo-files` | empty | Paths of files in the run's commit to attach, from the repository root, one per line ([the rules](#attaching-files)) |
 | `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`: the file must come from an artifact, even if it is committed, and must not be in `repo-files`. |
 | `app-name` | empty | Ignored. It is accepted so that a call written for `release-workflows` runs. |
@@ -1206,8 +1210,8 @@ the commit that is published, exactly as committed:
 | `release.yml` | The tagged commit |
 
 Each file keeps its name without the folders and without a leading dot: `.env.example` is attached as `env.example`.
-GitHub changes a name that has a space or another special character, or that still starts or ends with a dot. Use only
-letters, digits, `.`, `-` and `_` in the names of listed files and of files in an artifact.
+A name that has a space or another special character, or that still starts or ends with a dot, is changed to
+[the one GitHub keeps](#checksums-and-file-names). The release's `SHA256SUMS` lists these files too.
 
 Nothing is published when:
 
@@ -1217,8 +1221,6 @@ Nothing is published when:
   clash too.
 - a file name has a `#` or a control character. For a file from an artifact, a `#` in the artifact's name or in a folder
   inside it counts too.
-- GitHub changes the name of a file for a canary or nightly. The log says `draft assets do not match the build`.
-  `release.yml` and `publish-promotion.yml` don't stop: they attach the file under GitHub's name.
 
 A canary or nightly then keeps its last release, and a promotion creates no tag. A tag you pushed by hand stays, without
 a release.
@@ -1226,7 +1228,8 @@ a release.
 ### Files that a build makes
 
 A file that is not in the repository needs a job that builds it and uploads it as an artifact: `android-apk.yml` for
-[an APK](#signed-apk), a job of your own for anything else. Name the artifact in `assets-artifact`. One call can take
+[an APK](#signed-apk), `desktop-installers.yml` for [desktop installers](#desktop-installers), a job of your own for
+anything else. Name the artifact in `assets-artifact`. One call can take
 both: this `publish` job of [the canary](#canary-and-nightly) attaches the listed files beside the APK from the job
 `apk`.
 
@@ -1703,8 +1706,9 @@ The promotion then does this, while the default branch keeps merging:
 
 1. `promote-nightly.yml` checks the version and that a nightly passed on the commit. It publishes nothing.
 2. `promote-docker-images.yml` makes [the release's images](#promoting-an-image) from the nightly's, `android-apk.yml`
-   builds [its APK](#promoting-a-signed-app), `npm-package.yml` packs [its npm package](#the-release-of-a-package), or a
-   job of your own builds other files. Files that are in the repository
+   builds [its APK](#promoting-a-signed-app), `desktop-installers.yml` builds
+   [its installers](#installers-in-a-release), `npm-package.yml` packs [its npm package](#the-release-of-a-package), or
+   a job of your own builds other files. Files that are in the repository
    [need no such job](#promoting-files-from-the-repository).
 3. `publish-promotion.yml` [attests the files](#checking-a-releases-files), tags the nightly's commit `v1.2.3` and
    publishes the GitHub release, titled `1.2.3`. The notes list the commits between the last stable tag and the nightly.
@@ -1737,8 +1741,8 @@ repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordi
 | --- | --- | --- |
 | `commit` | required | The `commit` output of `promote-nightly.yml` |
 | `version` | required | The `version` output of `promote-nightly.yml` |
-| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them, each with an [attestation](#checking-a-releases-files). No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty takes no artifact. |
-| `repo-files` | empty | Paths of files in the nightly's commit to attach, from the repository root, one per line ([the rules](#attaching-files)). Each gets an attestation too. |
+| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them and [their checksums](#checksums-and-file-names), each with an [attestation](#checking-a-releases-files). No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty takes no artifact. |
+| `repo-files` | empty | Paths of files in the nightly's commit to attach, from the repository root, one per line ([the rules](#attaching-files)). Each gets a checksum and an attestation too. |
 | `dry-run` | `false` | Set to `true` to write the notes and check the files without creating an attestation, a tag or a release |
 
 Grant the job that calls `publish-promotion.yml` all three permissions, even if it attaches no files:
@@ -1798,9 +1802,9 @@ jobs:
         .env.example
 ```
 
-If you promote [an image](#promoting-an-image), [a signed app](#promoting-a-signed-app) or
-[an npm package](#the-release-of-a-package) too, start from that example and add only `repo-files` to the `with:` of its
-`release` job.
+If you promote [an image](#promoting-an-image), [a signed app](#promoting-a-signed-app),
+[desktop installers](#installers-in-a-release) or [an npm package](#the-release-of-a-package) too, start from that
+example and add only `repo-files` to the `with:` of its `release` job.
 
 The release gets the files as they were in the nightly's commit, even if the default branch has changed or deleted them
 since. The list of paths comes from the promotion workflow on the default branch. If it names a file that the nightly's
@@ -1949,8 +1953,9 @@ and `commit`. The environment `release` must [allow the default branch](#opening
 
 #### Checking a release's files
 
-`publish-promotion.yml` signs a GitHub attestation for each file it attaches. Put this command in your app's README, with
-your repo filled in, so that users can check a download with the [GitHub CLI](https://cli.github.com):
+`publish-promotion.yml` signs a GitHub attestation for each file it attaches, including
+[`SHA256SUMS`](#checksums-and-file-names). Put this command in your app's README, with your repo filled in, so that users
+can check a download with the [GitHub CLI](https://cli.github.com):
 
 ```sh
 gh attestation verify <file> --repo <owner>/<repo> --signer-repo dev-marzahn/conventions
@@ -1975,11 +1980,13 @@ Enterprise Cloud. On another plan, a promotion with files fails before it create
 Do steps 2 to 5 in one pull request.
 
 1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `promote-nightly.yml`, for an
-   Android app also `android-apk.yml`, and for images also `promote-docker-images.yml`.
+   Android app also `android-apk.yml`, for desktop installers also `desktop-installers.yml`, and for images also
+   `promote-docker-images.yml`.
 2. Set [`tag_pattern`](#release) in `cliff.toml`.
 3. Let the version come from outside the code. An image reads it [when it runs](#what-an-image-has-to-do), and the nightly
    builds the image [with `docker-images.yml`](#a-nightly-with-images). An Android app gets it from
-   [`conventions.android-app`](plugins.md#the-apps-version).
+   [`conventions.android-app`](plugins.md#the-apps-version), and a desktop app reads it from
+   [Gradle properties](#the-version-in-the-app).
 4. Add the promotion workflow, and remove the check that compares the release tag with the version in the repo, such as
    the one in `package.json`, `gradle.properties` or the version catalog. Without a bump commit, that version is still an
    earlier release's.
@@ -2044,8 +2051,9 @@ The `release` job can stop too:
 
 If the job `image-tags` fails, see [when an image run fails](#when-an-image-run-fails). If the job `apk` fails, see
 [what fails](#what-fails) in signing. If npm refuses the job `npm`, see
-[the package's settings on npm](#the-packages-settings-on-npm). If a run fails with none of these messages, one of your
-own jobs or a call to GitHub failed. The log names it.
+[the package's settings on npm](#the-packages-settings-on-npm). If GitHub cancels a build job of `installers`, see
+[installers in a release](#installers-in-a-release). If a run fails with none of these messages, a build of your app, one
+of your own jobs or a call to GitHub failed. The log names it.
 
 #### When GitHub refuses the tag
 
@@ -2339,7 +2347,7 @@ assets you supply. Its title is the version without the `v`.
 | --- | --- | --- |
 | `nightly-workflow` | `nightly.yml` | Filename of your nightly workflow. An empty string skips the lookup, not the configured tests. |
 | `dry-run` | `false` | Set to `true` to skip the tag and default branch checks, apply the test gate and write `--unreleased` notes without creating a release. |
-| `assets-artifact` | empty | An artifact name or pattern from this run. The release attaches each file in the matching artifacts. No files or duplicate filenames stop publication when you supply a pattern or name. |
+| `assets-artifact` | empty | An artifact name or pattern from this run. The release attaches each file in the matching artifacts, with [their checksums](#checksums-and-file-names). A name or pattern that matches no files stops publication. |
 | `repo-files` | empty | Paths of files in the tagged commit to attach, from the repository root, one per line ([the rules](#attaching-files)) |
 
 #### With Gradle
@@ -2438,6 +2446,24 @@ jobs:
         .env.example
 ```
 
+## Checksums and file names
+
+Every GitHub release that these workflows publish with files also carries `SHA256SUMS`, with the SHA-256 checksum of
+each attached file, whether it comes from an artifact or [from the repository](#attaching-files). To check the files you
+downloaded, run this in their folder:
+
+```sh
+shasum -a 256 --check --ignore-missing SHA256SUMS
+```
+
+If the files you attach already include one named `SHA256SUMS`, the release carries yours and the workflow writes none.
+
+In a [promoted release](#promoting-a-nightly), every file and `SHA256SUMS` itself also have
+[an attestation](#checking-a-releases-files), which shows where a file comes from. The checksums alone don't.
+
+The files are attached under the names GitHub keeps, and `SHA256SUMS` lists those: `My App.dmg` becomes `My.App.dmg`.
+Two files that end up with the same name stop publication, even from different directories or artifacts.
+
 ## Signed APK
 
 `android-apk.yml` builds an Android app's release APK, signs and checks it, gives it the same name in every app, and
@@ -2504,9 +2530,9 @@ example, this adds `abis` to the job `apk` and replaces the `required-assets` of
         example-canary-x86_64.apk
 ```
 
-If other jobs of the run upload desktop installers as artifacts named `desktop-installers-*`, publish them together with
-the APK: add those jobs to the `needs` of `publish`, or of `release`, and replace its `assets-artifact` with one pattern
-that takes both. The quotes are needed:
+If the run also builds [desktop installers](#desktop-installers), publish them together with the APK: add their job to
+the `needs` of `publish`, or of `release`, and replace its `assets-artifact` with one pattern that takes both. The quotes
+are needed:
 
 ```yaml
       assets-artifact: '{android-apk,desktop-installers-*}'
@@ -2697,6 +2723,187 @@ In a job of your own that runs the action and then Gradle:
 
 For failures during the Gradle build, see [the plugin's signing cases](plugins.md#signing-the-release-build).
 
+## Desktop installers
+
+`desktop-installers.yml` builds the installers of a Compose Desktop app from the app's own Gradle tasks. It is built for
+Gloriana and Tessera, its first callers. It publishes nothing: it uploads the installers as artifacts of the run, and
+the job that publishes the channel or the release attaches them.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `app-name` | required | The first part of every file name: letters, digits, dots, dashes and underscores, starting with a letter or digit |
+| `version` | required | `X.Y.Z`, or on `canary` and `nightly` also `X.Y.Z+<commit count>.<sha>` with a sha of 7 to 40 characters, as [`prerelease-version.yml`](#prerelease-version-and-publication) outputs it. A leading `v` is dropped. |
+| `channel` | required | `canary`, `nightly` or `release`: whose [feature flags](flags.md) the build gets. The `env` at the top of the [canary and nightly examples](#canary-and-nightly) does not reach this workflow. |
+| `commit` | the run's commit | The commit to build, as a full SHA |
+| `macos-app-task` | empty | The Gradle task that leaves the macOS `.app`. It runs on an arm64 and an x64 Mac, and the workflow makes a dmg of each `.app`. |
+| `msi-task` | empty | The Gradle task that leaves the msi |
+| `deb-task` | empty | The Gradle task that leaves the deb |
+| `linux-app-task` | empty | The Gradle task that leaves the Linux app directory. The workflow makes [the AppImage](#the-appimage) of it. |
+| `appimage-desktop-entry` | empty | The AppImage's desktop entry, relative to the repository root. Required with `linux-app-task`. |
+| `appimage-icon` | empty | The AppImage's icon, relative to the repository root. Required with `linux-app-task`. |
+| `max-installer-mb` | empty | The most megabytes (1,000,000 bytes each) an installer may have, a whole number. A bigger one fails the build. Empty sets no limit. |
+| `java-version` | `25` | The JDK the build runs on |
+| `java-distribution` | `zulu` | The JDK's distribution, as [`actions/setup-java`](https://github.com/actions/setup-java#supported-distributions) names it. Compose's release tasks need a JDK with a `jmods` folder, which Temurin 25 lacks. |
+| `working-directory` | `.` | The directory holding the Gradle build, relative to the repository root |
+
+An empty task skips its format, so an app that ships only for macOS passes `macos-app-task` alone and gets its two dmgs.
+At least one task is required.
+
+The workflow runs `./gradlew <task>` with no options, so set the options your build needs in `gradle.properties`. Each
+task must leave exactly one `.app`, `.msi`, `.deb` or app directory in a module's `build/compose/binaries`, Compose's
+default output directory. None or several fail the build.
+
+### Installer names
+
+| Installer | File | Artifact |
+| --- | --- | --- |
+| dmg for Apple silicon | `<app-name>-<label>-macos-arm64.dmg` | `desktop-installers-macos-arm64` |
+| dmg for Intel Macs | `<app-name>-<label>-macos-x64.dmg` | `desktop-installers-macos-x64` |
+| msi | `<app-name>-<label>-windows-x64.msi` | `desktop-installers-windows-x64` |
+| deb | `<app-name>-<label>-linux-x64.deb` | `desktop-installers-linux-x64` |
+| AppImage | `<app-name>-<label>-linux-x64.AppImage` | `desktop-installers-linux-x64` |
+
+The label is `canary` or `nightly` on those channels, so download links stay the same from build to build. For a release
+it is the version, as in `example-1.2.3-macos-arm64.dmg`.
+
+### The version in the app
+
+The workflow passes the version and the channel to Gradle as properties:
+
+| Gradle property | Holds | In a nightly, for example |
+| --- | --- | --- |
+| `conventionsVersion` | The `version` input without a leading `v`, to show in the app | `102.11.0+5.abc1234` |
+| `conventionsPackageVersion` | Only its `X.Y.Z`, for `packageVersion`: a dmg and an msi don't accept the longer form | `102.11.0` |
+| `conventionsChannel` | The `channel` input, which [`conventions.feature-flags`](flags.md) reads | `nightly` |
+
+Read the first two in the desktop module's `build.gradle.kts`, with a fallback for local builds. This example hands the
+full version to the app as the system property `app.version`:
+
+```kotlin
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+compose.desktop {
+    application {
+        mainClass = "com.example.app.MainKt"
+        jvmArgs("-Dapp.version=${providers.gradleProperty("conventionsVersion").getOrElse("1.0.0")}")
+        nativeDistributions {
+            targetFormats(TargetFormat.Msi, TargetFormat.Deb)
+            packageName = "Example"
+            packageVersion = providers.gradleProperty("conventionsPackageVersion").getOrElse("1.0.0")
+        }
+    }
+}
+```
+
+### The AppImage
+
+In the desktop entry, `Exec` starts with the name of the app's launcher, which is its `packageName`. Put a name with a
+space in double quotes. `Icon` is a name without a path or file extension.
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Example
+Exec=Example
+Icon=example
+Categories=Utility;
+```
+
+The workflow starts the finished AppImage once on a virtual display, with an empty home directory. The build fails if
+the app exits within 10 seconds, or if it still runs 10 seconds after a SIGTERM.
+
+### What the workflow leaves out
+
+The installers are unsigned, and the AppImage is the only one the workflow starts.
+
+A check that only one app needs, such as whether its native libraries are in the package, belongs in that app's Gradle
+tasks. Make it part of the task you pass, so that its failure fails the build.
+
+### Installers in a canary or nightly
+
+Change [the canary or nightly workflow](#canary-and-nightly) you have:
+
+1. Add the job `installers` under `jobs:`. For a nightly, set `channel: nightly`.
+2. Add `installers` to the `needs` of `publish`, so that a failed build publishes nothing.
+3. Pass `assets-artifact: desktop-installers-*` to `publish-prerelease.yml`.
+
+For a canary with all five installers, the two jobs are then as follows. Without a `smoke` job, leave its name out.
+
+```yaml
+  installers:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/desktop-installers.yml@X.Y.Z
+    with:
+      app-name: example
+      version: ${{ needs.version.outputs.version }}
+      channel: canary
+      macos-app-task: ':desktopApp:createReleaseDistributable'
+      msi-task: ':desktopApp:packageReleaseMsi'
+      deb-task: ':desktopApp:packageReleaseDeb'
+      linux-app-task: ':desktopApp:createReleaseDistributable'
+      appimage-desktop-entry: desktopApp/packaging/example.desktop
+      appimage-icon: desktopApp/packaging/example.png
+  publish:
+    needs: [version, smoke, installers]
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
+    with:
+      channel: canary
+      built-version: ${{ needs.version.outputs.version }}
+      assets-artifact: desktop-installers-*
+```
+
+If `publish` already attaches [an APK](#signed-apk), name both artifacts in one pattern:
+`'{android-apk,desktop-installers-*}'`.
+
+GitHub can be short of arm64 Mac runners, and then cancels the build job.
+[`retry-unacquired-jobs.yml`](#when-github-has-no-runner) reruns a canary or nightly that this happens to.
+
+### Installers in a release
+
+When you [release a nightly](#promoting-a-nightly), build the installers again from its commit. The version and the
+feature flags are compiled into the app, so the nightly's own files would show the nightly's version. The tests don't
+run a second time.
+
+Add the job `installers` between the job that calls `promote-nightly.yml`, here `check`, and the one that calls
+`publish-promotion.yml`, here `release`. Pass the same tasks and AppImage files as in your nightly:
+
+```yaml
+  installers:
+    needs: check
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/desktop-installers.yml@X.Y.Z
+    with:
+      app-name: example
+      version: ${{ needs.check.outputs.version }}
+      channel: release
+      commit: ${{ needs.check.outputs.commit }}
+      macos-app-task: ':desktopApp:createReleaseDistributable'
+      msi-task: ':desktopApp:packageReleaseMsi'
+      deb-task: ':desktopApp:packageReleaseDeb'
+      linux-app-task: ':desktopApp:createReleaseDistributable'
+      appimage-desktop-entry: desktopApp/packaging/example.desktop
+      appimage-icon: desktopApp/packaging/example.png
+  release:
+    needs: [check, installers]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
+      assets-artifact: desktop-installers-*
+```
+
+If GitHub cancels a build job because it has no runner, nothing is published: re-run the failed jobs of the release run by
+hand.
+
 ## Moving from release-workflows
 
 A caller of `dev-marzahn/release-workflows` changes only its `uses:` lines, to
@@ -2724,14 +2931,15 @@ the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workfl
 `.github/android-apk/`, `.github/pr-size/`,
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/smoke/`, `.github/android-signing/`, `.github/npm/` and `.github/docker-images/`. `.github/smoke/test.sh` judges
-recorded device logs.
+`.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/npm/` and
+`.github/docker-images/`. `.github/smoke/test.sh` judges recorded device logs.
 `.github/npm/test.sh` packs a small package and publishes it to a registry in a local container. It needs Docker,
 Node.js, `npm` and `jq`.
 `.github/docker-images/test.sh` builds, promotes and tags small images in a registry in a local container, against a
 simulated GitHub. It needs Docker, `jq`, `curl` and `zip`.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
+`.github/desktop-installers/test.sh` checks the inputs, file names and size limit against a simulated Gradle build.
 `.github/release-gating/test-report/test.sh` checks [the list of failed and skipped tests](#failed-and-skipped-tests)
 against recorded reports of Gradle, Vitest, `bun test` and Playwright, and a handwritten one for device tests.
 `.github/android-apk/test.sh` checks the inputs and secrets of `android-apk.yml` and needs Python with PyYAML.
@@ -2740,6 +2948,9 @@ against recorded reports of Gradle, Vitest, `bun test` and Playwright, and a han
 `.github/command-setup/test.sh` runs the steps of `command-check.yml` in a scratch repository, and
 `.github/command-nightly/test.sh` those of `command-nightly.yml`. Checkouts, the setup of Bun and Node.js, `apt-get`,
 `bun` and the GitHub API are simulated. Both need `jq` and Python with PyYAML, and the first also needs Node.js.
+
+`Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
+and starts it. It runs only on x64 Linux and needs `xvfb-run`.
 
 `Workflow tests` also runs two scripts for the [Vitest action](#in-a-vitest-repo). Both install Vite+ from npm and need
 Node.js, `npm` and `jq`:
@@ -2801,6 +3012,11 @@ job looks for each cause in the logs.
 Add the `smoke-self-test` label to a pull request to run `smoke.yml` on API 26 and 37.0, then remove it. It walks the
 app in `.github/smoke/fixture` once healthy and once with a planted crash at start. The run always ends red: it is
 right when its last job, `Only the planted crashes failed`, passes.
+
+Add the `desktop-installers-self-test` label to a pull request to run `desktop-installers.yml` on the app in
+`.github/desktop-installers/sample`, then remove it. It builds all five installers and checks the version, channel and
+commit in each. A second caller, `broken`, passes a `deb-task` that builds no deb. The run always ends red: it is right
+when its last job, `Only the broken caller failed, for its own cause`, passes.
 
 When you change `prerelease-version.yml`, `publish-prerelease.yml`, `smoke.yml`, a script they run, a smoke plugin or
 how `conventions.feature-flags` reads the channel, push the commit and publish real canaries with it in the

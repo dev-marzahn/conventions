@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+binaries=desktop/build/compose/binaries/main-release
+case $1 in
+  app) mkdir -p "$binaries/app/My App.app/Contents/Frameworks/helper.app/Contents" ;;
+  linuxApp) mkdir -p "$binaries/app/My App/bin" "$binaries/app/My App/lib/app" ;;
+  deb)
+    mkdir -p "$binaries/deb"
+    head -c 2000000 /dev/zero >"$binaries/deb/my-app_1.2.3_amd64.deb"
+    ;;
+  twoMsis)
+    mkdir -p "$binaries/msi"
+    touch "$binaries/msi/a.msi" "$binaries/msi/b.msi"
+    ;;
+  brokenDeb)
+    "$0" deb
+    exit 1
+    ;;
+esac

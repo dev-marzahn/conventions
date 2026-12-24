@@ -1,0 +1,100 @@
+name: Desktop installers self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: desktop-installers-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  sample:
+    if: github.event.label.name == 'desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-installers.yml
+    with:
+      app-name: sample
+      version: 1.2.3+45.abcdef0
+      channel: canary
+      commit: ${{ github.event.pull_request.head.sha }}
+      macos-app-task: createReleaseDistributable
+      msi-task: packageReleaseMsi
+      deb-task: packageReleaseDeb
+      linux-app-task: createReleaseDistributable
+      appimage-desktop-entry: .github/desktop-installers/sample/packaging/sample.desktop
+      appimage-icon: .github/desktop-installers/sample/packaging/sample.png
+      max-installer-mb: '200'
+      working-directory: .github/desktop-installers/sample
+  broken:
+    if: github.event.label.name == 'desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-installers.yml
+    with:
+      app-name: broken
+      version: 1.2.3
+      channel: release
+      deb-task: createDistributable
+      working-directory: .github/desktop-installers/sample
+  installers:
+    name: Check the ${{ matrix.system }} installers
+    needs: sample
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: macOS
+            runner: macos-15
+            artifacts: desktop-installers-macos-*
+            names: sample-canary-macos-arm64.dmg sample-canary-macos-x64.dmg
+          - system: Windows and Linux
+            runner: ubuntu-latest
+            artifacts: desktop-installers-{windows,linux}-*
+            names: sample-canary-windows-x64.msi sample-canary-linux-x64.deb sample-canary-linux-x64.AppImage
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      NAMES: ${{ matrix.names }}
+      VERSION: 1.2.3+45.abcdef0
+      PACKAGE_VERSION: 1.2.3
+      CHANNEL: canary
+      COMMIT: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: ${{ matrix.artifacts }}
+          path: installers
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes msitools
+      - run: |
+          read -ra names <<<"$NAMES"
+          .github/desktop-installers/sample/check.sh installers "${names[@]}"
+  expected:
+    name: Only the broken caller failed, for its own cause
+    needs: [installers, broken]
+    if: ${{ !cancelled() && github.event.label.name == 'desktop-installers-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INSTALLERS: ${{ needs.installers.result }}
+      CAUSE: createDistributable left no .deb file in build/compose/binaries
+    steps:
+      - run: |
+          [ "$INSTALLERS" = success ] || { echo "::error::The check of the sample's installers ended in $INSTALLERS"; exit 1; }
+          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "broken / Build the linux-x64 installers" and .conclusion == "failure") | .id')
+          [ -n "$job" ] || { echo '::error::The broken caller did not fail in its Linux build'; exit 1; }
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+          grep -F -- "##[error]$CAUSE" job.log || { echo "::error::The broken caller's log does not say: $CAUSE"; exit 1; }

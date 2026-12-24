@@ -274,12 +274,16 @@ start 'every file is attached and attested'
 build_two_files
 promote "$nightly" 1.10.0 'build-*'
 publishes_two_attested_files
+expect 'the second file has the name GitHub keeps' created desktop/the.app.arm64.zip
+expect 'their checksums' created /SHA256SUMS
 
 start 'files of the commit are attached and attested without an artifact'
 REPO_FILES=.github/workflows/check.yml promote "$nightly" 1.10.0
 publishes "$nightly" 1.10.0
 expect 'the file' released_file "$work/checkout/.github/workflows/check.yml"
 expect 'the attestation has it' attested_all_released
+expect 'their checksums' created /SHA256SUMS
+expect 'the checksums list the file' grep -qF '  check.yml' "$RUNNER_TEMP/SHA256SUMS"
 
 start 'a blank list of files attaches and attests nothing'
 REPO_FILES=$'\n' promote "$nightly" 1.10.0

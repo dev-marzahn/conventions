@@ -25,24 +25,12 @@ is_taken() {
 may_sign ||
   refuse "android-apk.yml signs only on push, schedule or workflow_dispatch, not on $GITHUB_EVENT_NAME; a pull request builds with release-build.yml"
 
-[[ $APP_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
-  refuse "app-name may hold only letters, digits, dots, dashes and underscores, since it starts every file name, not '$APP_NAME'"
-[[ $VERSION =~ ^v?([0-9]+\.[0-9]+\.[0-9]+(\+[0-9]+\.[0-9a-f]{7,40})?)$ ]] ||
-  refuse "version must be X.Y.Z or X.Y.Z+<commits>.<sha>, not '$VERSION'"
-version=${BASH_REMATCH[1]}
+version_and_label=$("$(dirname "$0")/../app-build/check-inputs.sh")
+read -r version label <<<"$version_and_label"
 case $CHANNEL in
-  canary | nightly)
-    label=$CHANNEL
-    channel_environment=canary
-    ;;
-  release)
-    [[ $version != *+* ]] || refuse "a release needs a version X.Y.Z, not '$VERSION'"
-    label=$version
-    channel_environment=release
-    ;;
-  *) refuse "channel must be canary, nightly or release, not '$CHANNEL'" ;;
+  release) channel_environment=release ;;
+  *) channel_environment=canary ;;
 esac
-[[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || refuse "commit must be a full commit SHA, not '$COMMIT'"
 
 read -r -d '' -a build_secret_names <<<"$BUILD_SECRET_NAMES" || true
 [ ${#build_secret_names[@]} -le 2 ] ||

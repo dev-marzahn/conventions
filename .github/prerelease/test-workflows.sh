@@ -108,4 +108,67 @@ remote=def5678 reject 'moved tag' "$publish"
 [ ! -e published ] || { cat published; failed=1; }
 bash -e -c "$publish"
 grep -F "$ASSETS_DIR/apk-x86/app.apk" published
+
+fail() { printf '%s\n' "$1" >&2; failed=1; }
+listed_checksums() { tr '\0' '\n' <"$RUNNER_TEMP/assets.list" | grep '/SHA256SUMS$' || true; }
+check_assets_of() {
+  case $1 in
+    release) DRY_RUN=false bash -e -c "$check_assets" ;;
+    prerelease) bash -e -c "$notes" ;;
+  esac
+}
+
+build_assets() {
+  rm -rf "${ASSETS_DIR:?}"/*
+  mkdir "$ASSETS_DIR/mac" "$ASSETS_DIR/linux"
+  printf 'spaces\n' >"$ASSETS_DIR/mac/My App (arm64).dmg"
+  printf 'accent\n' >"$ASSETS_DIR/mac/Café.dmg"
+  printf 'end\n' >"$ASSETS_DIR/mac/App (arm64)"
+  printf 'hidden\n' >"$ASSETS_DIR/linux/.hidden.txt"
+  printf 'no letters\n' >"$ASSETS_DIR/linux/दुनिया"
+  printf 'plain\n' >"$ASSETS_DIR/linux/app.deb"
+}
+mkdir downloaded
+printf 'spaces\n' >downloaded/My.App.arm64.dmg
+printf 'accent\n' >downloaded/Cafe.dmg
+printf 'end\n' >downloaded/App.arm64
+printf 'hidden\n' >downloaded/default.hidden.txt
+printf 'no letters\n' >downloaded/default
+printf 'plain\n' >downloaded/app.deb
+stored_names=$'App.arm64\nCafe.dmg\nMy.App.arm64.dmg\napp.deb\ndefault\ndefault.hidden.txt'
+for kind in release prerelease; do
+  build_assets
+  check_assets_of "$kind"
+  cp "$(listed_checksums)" downloaded/SHA256SUMS
+  (cd downloaded && sha256sum -c SHA256SUMS) || fail "the checksums of a $kind do not match its downloaded files"
+  [ "$(cut -c 67- downloaded/SHA256SUMS)" = "$stored_names" ] ||
+    fail "the checksums of a $kind do not list its sorted file names: $(<downloaded/SHA256SUMS)"
+  uploaded_names=$(tr '\0' '\n' <"$RUNNER_TEMP/assets.list" | grep -v '/SHA256SUMS$' | sed 's|.*/||' | LC_ALL=C sort)
+  [ "$uploaded_names" = "$stored_names" ] || fail "a $kind uploads names GitHub changes: $uploaded_names"
+done
+: >published
+bash -e -c "$publish"
+grep -qF "$(listed_checksums)" published || fail 'a release was published without its checksums'
+
+printf 'notes of the mac build\n' >"$ASSETS_DIR/mac/Read me.md"
+EXTRA_NOTES='Read me.md' check_assets_of prerelease
+grep -qx 'notes of the mac build' "$NOTES_FILE" || fail 'the notes of a renamed file were not appended'
+
+touch "$ASSETS_DIR/linux/same name.zip" "$ASSETS_DIR/linux/same.name.zip"
+: >"$GITHUB_STEP_SUMMARY"
+DRY_RUN=false reject 'two files with one name on GitHub' "$check_assets"
+rm "$ASSETS_DIR"/linux/same*.zip
+
+printf 'from the caller\n' >"$ASSETS_DIR/linux/SHA256SUMS"
+for kind in release prerelease; do
+  check_assets_of "$kind"
+  [ "$(listed_checksums)" = "$ASSETS_DIR/linux/SHA256SUMS" ] || fail "a $kind replaced the caller's checksums: $(listed_checksums)"
+done
+grep -qx 'from the caller' "$ASSETS_DIR/linux/SHA256SUMS" || fail "the caller's checksums were changed"
+
+rm -rf "${ASSETS_DIR:?}"/*
+for kind in release prerelease; do
+  ASSETS_ARTIFACT='' check_assets_of "$kind"
+  [ ! -s "$RUNNER_TEMP/assets.list" ] || fail "a $kind without files got: $(listed_checksums)"
+done
 exit "$failed"

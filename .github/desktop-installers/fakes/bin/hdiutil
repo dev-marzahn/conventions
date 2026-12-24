@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo attempt >>"$CALLS"
+if [ "$(grep -c attempt "$CALLS")" -le "$FAILURES" ]; then
+  echo "hdiutil: create failed - $FAILURE"
+  exit 1
+fi
+while [ $# -gt 1 ]; do
+  if [ "$1" = -srcfolder ]; then ls "$2" >"$CALLS.volume"; fi
+  shift
+done
+echo dmg >"$1"
