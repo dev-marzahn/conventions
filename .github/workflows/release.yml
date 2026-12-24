@@ -70,7 +70,7 @@ jobs:
       - name: Check the tag
         if: ${{ !inputs.dry-run }}
         run: |
-          [[ $GITHUB_EVENT_NAME == push && $DELETED == false && $REF_TYPE == tag && $TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+          [[ $GITHUB_EVENT_NAME == push && $DELETED == false && $REF_TYPE == tag ]] ||
             { echo "::error::A release runs on an X.Y.Z or vX.Y.Z tag push, not the $REF_TYPE $TAG"; exit 1; }
           [ -n "$DEFAULT_BRANCH" ] ||
             { echo "::error::Could not determine the repository default branch for tag $TAG"; exit 1; }
@@ -83,6 +83,9 @@ jobs:
             .github/prerelease
             .github/release-gating
           persist-credentials: false
+      - name: Check the version
+        if: ${{ !inputs.dry-run }}
+        run: .release-gating/.github/release-gating/check-release-version.sh "$TAG"
       - id: gate
         uses: ./.release-gating/.github/release-gating/gate
         with:

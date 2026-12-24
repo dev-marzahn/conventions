@@ -28,6 +28,7 @@ check_assets=$(step release prepare 'Check the assets')
 pack=$(step release prepare 'Pack the checked release')
 publish=$(step release publish 'Publish the GitHub release')
 guard=$(step release gate 'Check the tag')
+version_guard=$(step release gate 'Check the version')
 for workflow in release publish-prerelease; do
   if grep -q 'merge-multiple: true' ".github/workflows/$workflow.yml"; then
     printf '%s merges artifacts before validation\n' "$workflow" >&2
@@ -45,6 +46,8 @@ export RUNNER_TEMP="$work" NOTES_FILE="$work/notes" ASSETS_DIR="$work/assets"
 export CHANNEL=nightly GITHUB_SHA=abc1234 GITHUB_REPOSITORY=o/r ASSETS_ARTIFACT=build EXTRA_NOTES=''
 mkdir -p "$SCRIPTS" "$ASSETS_DIR"
 cp .github/prerelease/*.sh "$SCRIPTS/"
+mkdir -p "$work/.release-gating/.github"
+cp -R .github/release-gating "$work/.release-gating/.github/"
 cd "$work"
 export PATH="$work:$PATH"
 ln -s /usr/bin/false gh
@@ -52,6 +55,7 @@ ln -sf /usr/bin/false "$SCRIPTS/version.sh"
 ln -sf /usr/bin/true "$SCRIPTS/notes.sh"
 
 failed=0
+fail() { printf '%s\n' "$1" >&2; failed=1; }
 reject() {
   if bash -e -c "$2" >log 2>&1 || [ -s "$GITHUB_OUTPUT" ] || [ -s "$GITHUB_STEP_SUMMARY" ]; then
     cat log >&2
@@ -87,6 +91,15 @@ DELETED=true reject 'deleted tag' "$guard"
 GITHUB_EVENT_NAME=workflow_dispatch reject 'not a push' "$guard"
 DEFAULT_BRANCH='' reject 'missing default branch' "$guard"
 bash -e -c "$guard"
+for tag in 0.1.0 v0.1.0 99.9.9; do
+  TAG=$tag reject "the tag $tag" "$version_guard"
+  grep -qxF "::error::The version must be 100.0.0 or higher, not ${tag#v}: releases are numbered {EPOCH * 100 + MAJOR}.MINOR.PATCH, starting at 100.0.0." log ||
+    fail "the tag $tag was refused for another reason: $(<log)"
+done
+TAG=v100.0 reject 'a tag that is not X.Y.Z' "$version_guard"
+for tag in 100.0.0 v100.0.0; do
+  TAG=$tag bash -e -c "$version_guard" || fail "the tag $tag was refused"
+done
 mkdir -p .release/assets runner
 export RUNNER_TEMP="$work/runner" ASSETS_DIR="$work/.release/assets"
 touch "$GITHUB_ENV"
@@ -123,7 +136,6 @@ grep -F -- "--notes-file $checked_release/notes.md -- " published
 for asset in app.apk SHA256SUMS; do grep -F " $checked_release/assets/$asset" published; done
 grep -qx 'the notes' "$checked_release/notes.md"
 
-fail() { printf '%s\n' "$1" >&2; failed=1; }
 listed_checksums() { tr '\0' '\n' <"$RUNNER_TEMP/assets.list" | grep '/SHA256SUMS$' || true; }
 check_assets_of() {
   case $1 in

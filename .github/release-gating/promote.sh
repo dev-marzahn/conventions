@@ -20,8 +20,7 @@ refuse() {
   exit 1
 }
 
-number='(0|[1-9][0-9]*)'
-[[ $version =~ ^$number\.$number\.$number$ ]] || refuse "The version must be X.Y.Z, such as 1.2.3, not $1."
+"$here/check-release-version.sh" "$1"
 
 if [ -z "$nightly" ]; then
   channel=$("$prerelease/snapshot.sh" "$GITHUB_REPOSITORY" nightly)

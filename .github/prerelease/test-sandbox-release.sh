@@ -51,4 +51,16 @@ check 'the registry gives no token' token "$compare" stopped
 check 'the registry cannot be read' registry "$compare" stopped
 check 'the version tags cannot be read' none "checkout=$work/no-checkout; major=\$(next_major)" stopped
 
+git init --quiet "$work/sandbox"
+in_sandbox() { git -C "$work/sandbox" -c user.name=test -c user.email=test@example.com "$@"; }
+in_sandbox commit --quiet --allow-empty -m released
+numbers_next_release() {
+  check "the release after $1 is $2" none "checkout=$work/sandbox; major=\$(next_major); echo \"\$major.0.0\"; [ \"\$major.0.0\" = $2 ]" passed
+}
+in_sandbox tag v3.1.0
+in_sandbox tag v17.0.0
+numbers_next_release 17.0.0 100.0.0
+in_sandbox tag v100.0.0
+numbers_next_release 100.0.0 101.0.0
+
 exit "$failed"
