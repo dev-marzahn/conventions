@@ -33,10 +33,10 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `promote-docker-images.yml` | Puts the release's version on [the nightly's images](#promoting-an-image) | `actions: read`, `contents: read`, `packages: write` |
 | `tag-docker-images.yml` | Moves the images' tags once the prerelease or release is public | `contents: read`, `packages: write` |
 | `promote-nightly.yml` | Checks that a [nightly may become a release](#promoting-a-nightly) | `actions: read`, `contents: read` |
-| `publish-promotion.yml` | [Attests](#checking-a-releases-files) the release's files, tags the promoted nightly's commit and publishes the GitHub release | `contents: write`, `id-token: write`, `attestations: write` |
+| `publish-promotion.yml` | Waits for [a review](#the-review-before-a-release), then [attests](#checking-a-releases-files) the release's files, tags the promoted nightly's commit and publishes the GitHub release | `contents: write`, `id-token: write`, `attestations: write` |
 | `npm-package.yml` | Builds and packs [an npm package](#releasing-an-npm-package) | `contents: read` |
 | `npm-publish.yml` | Publishes a nightly's packed npm package and stages a release's | `contents: read`, `id-token: write` |
-| `release.yml` | Checks a [tag pushed by hand](#pushing-a-tag-by-hand) and publishes the GitHub release | `actions: read`, `contents: write` |
+| `release.yml` | Checks a [tag pushed by hand](#pushing-a-tag-by-hand), waits for [a review](#the-review-before-a-release) and publishes the GitHub release | `actions: read`, `contents: write` |
 
 ## Check
 
@@ -1664,6 +1664,9 @@ A repo that publishes nightlies releases by [promoting one](#promoting-a-nightly
 the release, with no second test run and no commit in between. Pushing [a tag by hand](#pushing-a-tag-by-hand) is for
 repos that don't promote nightlies. A repo uses one of the two.
 
+Either way, the release [waits for a review](#the-review-before-a-release) before it is published. Set up
+[the environment `release`](#setting-up-release) before the first one, or GitHub publishes it without a review.
+
 Both ways need a `cliff.toml` at the repository root for git-cliff. If the repo publishes a canary or nightly, the file
 must also set `tag_pattern`, so that only release tags match. Add this line under its `[git]`:
 
@@ -1674,6 +1677,58 @@ tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'
 
 Without it, git-cliff also takes the `nightly` and `canary` tags for releases: it splits the release notes at those tags
 and heads the parts with their names. If the repo has release tags without a `v`, write `^v?` instead of `^v`.
+
+### The review before a release
+
+`publish-promotion.yml` and `release.yml` publish from the job `Publish the release`, which runs in the environment
+`release`. GitHub holds that job until a [required reviewer](#setting-up-release) of the environment approves it. Before
+the approval there is no GitHub release, no attestation, no image tag and nothing on npm. A promotion hasn't created its
+tag either. The release's images are already in the registry, but only under their digests.
+
+When GitHub asks for the review, these have passed:
+
+- **In a promotion**, the check of the version and the nightly, and every job that `release` needs, such as the build of
+  the APK, the images or the npm package.
+- **For a pushed tag**, the check that it is on the default branch, the nightly or the tests that stand in for it, and
+  every job that `release` needs.
+- **In both**, the job `Prepare the release`, which checks the release's files and writes its notes. The release gets
+  exactly these files and notes.
+
+To review a release, open its run, which GitHub shows as waiting:
+
+1. Read the notes in the run's summary, under `Prepare the release`. The files are among the run's artifacts.
+2. Choose **Review deployments** and select `release`.
+3. Choose **Approve and deploy** to publish the release, or **Reject** to stop it.
+
+A promotion asks for one review. Two cases ask for another:
+
+- A release from a pushed tag [with a signed APK](#with-gradle) asks before it signs and again before it publishes.
+- A rerun of `Publish the release` asks again, even if you approved the job before.
+
+While a promotion waits, the `concurrency` in the examples holds back the next one. Approve or reject the first to let
+the next one start.
+
+#### When a release is rejected or expires
+
+A rejected review fails the run with `The deployment was rejected or didn't satisfy other protection rules.` A review
+that nobody answers [expires after 30 days](https://docs.github.com/en/actions/reference/limits). Either way nothing is
+published, and the jobs that need `release`, such as `image-tags` and `npm`, don't run.
+
+To publish the same release after a rejection, open the run and choose **Re-run failed jobs**. GitHub asks for a new
+review. It allows this only
+[for 30 days after the run started](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
+so after an expired review, or to release something else, start again:
+
+- **A promotion**: [start a new one](#promoting-a-nightly). The version is still free. To release the same nightly, name
+  its commit, since an empty `nightly` takes the current one.
+- **A pushed tag**: the tag is still there. Delete it even if you choose another version next: the notes of a later
+  release start at the last tag, so no release would list the commits before it. Then tag the commit to release:
+
+  ```sh
+  git push origin :refs/tags/v1.2.3
+  git tag --force v1.2.3 <commit>
+  git push origin v1.2.3
+  ```
 
 ### Promoting a nightly
 
@@ -1710,8 +1765,10 @@ The promotion then does this, while the default branch keeps merging:
    [its installers](#installers-in-a-release), `npm-package.yml` packs [its npm package](#the-release-of-a-package), or
    a job of your own builds other files. Files that are in the repository
    [need no such job](#promoting-files-from-the-repository).
-3. `publish-promotion.yml` [attests the files](#checking-a-releases-files), tags the nightly's commit `v1.2.3` and
-   publishes the GitHub release, titled `1.2.3`. The notes list the commits between the last stable tag and the nightly.
+3. `publish-promotion.yml` checks the files and writes the notes, which list the commits between the last stable tag and
+   the nightly. Then it [waits for a review](#the-review-before-a-release). Once approved, it
+   [attests the files](#checking-a-releases-files), tags the nightly's commit `v1.2.3` and publishes the GitHub release,
+   titled `1.2.3`.
 4. For images, `tag-docker-images.yml` moves [their tags](#docker-images). For an npm package, `npm-publish.yml` stages it
    on npm, where [a maintainer approves it](#approving-a-release-on-npm).
 
@@ -1741,9 +1798,9 @@ repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordi
 | --- | --- | --- |
 | `commit` | required | The `commit` output of `promote-nightly.yml` |
 | `version` | required | The `version` output of `promote-nightly.yml` |
-| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them and [their checksums](#checksums-and-file-names), each with an [attestation](#checking-a-releases-files). No files, duplicate filenames, `#` in a path or control characters in a filename stop the job before it creates the tag. Empty takes no artifact. |
+| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them and [their checksums](#checksums-and-file-names), each with an [attestation](#checking-a-releases-files). No files, duplicate filenames, `#` in a path or control characters in a filename stop the release before the review. Empty takes no artifact. |
 | `repo-files` | empty | Paths of files in the nightly's commit to attach, from the repository root, one per line ([the rules](#attaching-files)). Each gets a checksum and an attestation too. |
-| `dry-run` | `false` | Set to `true` to write the notes and check the files without creating an attestation, a tag or a release |
+| `dry-run` | `false` | Set to `true` to write the notes and check the files without a review, an attestation, a tag or a release |
 
 Grant the job that calls `publish-promotion.yml` all three permissions, even if it attaches no files:
 
@@ -1808,7 +1865,7 @@ example and add only `repo-files` to the `with:` of its `release` job.
 
 The release gets the files as they were in the nightly's commit, even if the default branch has changed or deleted them
 since. The list of paths comes from the promotion workflow on the default branch. If it names a file that the nightly's
-commit doesn't have, the promotion stops before it creates the tag.
+commit doesn't have, the promotion stops before the review.
 
 #### Promoting an image
 
@@ -1930,6 +1987,7 @@ jobs:
       version: ${{ needs.check.outputs.version }}
       channel: release
       commit: ${{ needs.check.outputs.commit }}
+      environment: canary
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -1948,8 +2006,12 @@ jobs:
       assets-artifact: android-apk
 ```
 
-Pass the same [inputs](#signed-apk) and secrets to `android-apk.yml` as in your nightly, apart from `version`, `channel`
-and `commit`. The environment `release` must [allow the default branch](#opening-release).
+Pass the same [inputs](#signed-apk) and secrets to `android-apk.yml` as in your nightly, apart from `version`, `channel`,
+`commit` and `environment`.
+
+`environment: canary` signs the APK in [the environment without a reviewer](#the-environments), so the promotion asks for
+one review, before it publishes. Without that line the job runs in `release` and asks for a review of its own. The
+environment `canary` must hold [the key](#storing-the-key) that your releases are signed with.
 
 #### Checking a release's files
 
@@ -1995,12 +2057,20 @@ Do steps 2 to 5 in one pull request.
    It can't tell your tag from one that asks for a release, so without the check it would publish the version a second
    time. Your own step that attests the files, such as `actions/attest-build-provenance`, goes with the workflow. Don't
    copy it to the promotion workflow: `publish-promotion.yml` attests them.
-6. For a signed app, change the rules of the environment `release` after the merge and before the first promotion:
-   [add the default branch, then delete the tag rules](#opening-release). Until the merge, the tag-push release needs the
-   tag rules to sign.
+6. After the merge and before the first promotion, change the environments:
+   - [Open `release` to the default branch](#moving-release-to-promotion) and delete its tag rules. If the repo has no
+     `release` yet, [set it up](#setting-up-release). Then [check it](#checking-release).
+   - For a signed app, make sure that `canary` holds the key of your releases, since the promotion signs there. If
+     `canary` has another key, [store the release's key](#storing-the-key) in it. Android installs an update only if it
+     has the same key as the installed app, so testers then uninstall the old canary or nightly once.
+   - If the build reads [secrets of its own](#secrets-your-build-reads), store the release's value of each in `canary`.
+     The promotion reads them there too: it fails if one is missing, and builds the release with a test key if `canary`
+     holds one.
 7. Wait for the first nightly after the merge and promote that one or a later one. The promotion takes `cliff.toml` and
    the app from the nightly's commit, and an earlier nightly has none of these changes.
-8. If your README tells users to run `gh attestation verify`, add
+8. For a signed app, delete the signing secrets and the build's own secrets from `release` after the first promotion.
+   `gh secret list --env release` prints their names, and `gh secret delete NAME --env release` deletes one.
+9. If your README tells users to run `gh attestation verify`, add
    [`--signer-repo dev-marzahn/conventions`](#checking-a-releases-files) to the command after the first promotion. Files
    that your own workflow attested pass only without it.
 
@@ -2008,6 +2078,8 @@ Do steps 2 to 5 in one pull request.
 
 You can run a promotion that stopped halfway again: open the run and choose **Re-run failed jobs**. The jobs that passed
 keep their results. Don't rerun all jobs with an empty `nightly`, since the current nightly may be another one by then.
+If someone rejected the review or let it expire, see
+[when a release is rejected or expires](#when-a-release-is-rejected-or-expires).
 
 A rerun uses the workflow file the run started with. After a change to that file, start a new run and name the same
 commit. A new run also works when the tag exists but the release doesn't.
@@ -2037,17 +2109,23 @@ The `images` job of [an image's promotion](#promoting-an-image) stops before any
 | `has the layers` | The release's image doesn't have the nightly's layers. Rerun the failed job. |
 | `not a nightly of`, `nightly-run-id must be`, `commit must be` or `version must be` | The job didn't get all three inputs from the same `promote-nightly.yml` job. Pass its outputs as in [the example](#promoting-an-image) and start a new run. |
 
-The `release` job can stop too:
+The `release` job stops before the review if its files are wrong:
 
 | Message | What to do |
 | --- | --- |
+| `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads, the `assets-artifact` pattern or the paths in `repo-files`, then start a new run. |
+| `repo-files takes paths of regular files in` | The nightly's commit doesn't have the files named at the end of the message. Correct the paths in `repo-files`, or name a nightly whose commit has the files, then start a new run. |
+
+It can also stop when it is about to publish:
+
+| Message | What to do |
+| --- | --- |
+| `Branch "main" is not allowed to deploy to release` | [Open `release` to the default branch](#moving-release-to-promotion), then rerun the failed job. |
 | `GitHub does not let this run create the tag` | [Run the printed command](#when-github-refuses-the-tag), then rerun the failed job. |
 | `The tag ... could not be created on` | GitHub refused for another reason, such as a tag ruleset or an outage. Its error is in the log. Fix the cause, then run the promotion again. |
 | `A tag is never moved` | Someone put the tag on another commit after the check. Choose a higher version. |
 | `but its release could not be published` | The tag exists and the release doesn't. Rerun the failed job. To promote another version instead, delete the tag first. Otherwise no release lists the commits before it. |
 | `is already released, and that release stays as it is` | Someone released the version after the check. Choose a higher one. |
-| `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads, the `assets-artifact` pattern or the paths in `repo-files`, then start a new run. |
-| `repo-files takes paths of regular files in` | The nightly's commit doesn't have the files named at the end of the message. Correct the paths in `repo-files`, or name a nightly whose commit has the files, then start a new run. |
 
 If the job `image-tags` fails, see [when an image run fails](#when-an-image-run-fails). If the job `apk` fails, see
 [what fails](#what-fails) in signing. If npm refuses the job `npm`, see
@@ -2065,7 +2143,8 @@ command:
 gh api repos/OWNER/REPO/git/refs -f ref=refs/tags/v1.2.3 -f sha=<commit>
 ```
 
-Whoever runs the release runs the printed command as it is, then reruns the failed job, which publishes the release:
+Whoever runs the release runs the printed command as it is, then reruns the failed job. It asks for
+[the review](#the-review-before-a-release) again and then publishes the release:
 
 ```sh
 gh run rerun RUN_ID --failed
@@ -2103,8 +2182,9 @@ tag it is `100.0.0-nightly.N`, where `N` counts every commit. `npm install <pack
 - The root has a `bun.lock`, and its `package.json` names Bun's version in `packageManager` or
   `devEngines.packageManager`. You can pass `bun-version` instead.
 - `cliff.toml` sets [`tag_pattern`](#release).
-- The environment `release` exists ([create it](#setting-them-up)), [allows the default branch](#opening-release) and has
-  no required reviewers, or every nightly would wait for one too. It needs no secrets.
+- The environment [`canary`](#setting-up-canary) exists, for the `npm` job of the nightly and of the release. It needs no
+  secrets.
+- The environment [`release`](#setting-up-release) exists, for the review of the release. It needs no secrets either.
 
 The version in `package.json` stays as it is in the repository. `npm-package.yml` writes the new one before it runs the
 build, so a build that compiles its version in gets the right one.
@@ -2153,7 +2233,10 @@ jobs:
     with:
       channel: nightly
       version: ${{ needs.package.outputs.version }}
+      environment: canary
 ```
+
+`environment: canary` keeps the nightly from waiting for a review. Without that line, the job runs in `release`.
 
 If [a workflow change overtakes the nightly](#when-a-workflow-change-overtakes-a-run), the `npm` job publishes nothing
 either and ends green with a notice.
@@ -2227,7 +2310,12 @@ jobs:
       channel: release
       version: ${{ needs.package.outputs.version }}
       commit: ${{ needs.check.outputs.commit }}
+      environment: canary
 ```
+
+The release asks for [one review](#the-review-before-a-release) on GitHub, before the job `release` publishes. The job
+`npm` runs after it in `canary`, so it doesn't ask for a second one. npm holds the version until a maintainer
+[approves it there](#approving-a-release-on-npm).
 
 #### Inputs of the npm workflows
 
@@ -2251,7 +2339,7 @@ Its output `version` is the version on npm.
 | `channel` | required | `nightly` or `release` |
 | `version` | required | The `version` output of `npm-package.yml` |
 | `commit` | the run's commit | The full SHA the nightly prerelease or the GitHub release must be on. If it is on another commit, nothing goes to npm. |
-| `environment` | `release` | The GitHub environment the job runs in, the one [npm's settings](#the-packages-settings-on-npm) name |
+| `environment` | `release` | The GitHub environment the job runs in, the one [npm's settings](#the-packages-settings-on-npm) name. Pass `canary` on both channels: in `release` the job waits for a review. |
 | `dry-run` | `false` | Set to `true` to make every check and write to the job summary what would go to npm and as which identity, without publishing |
 
 #### The package's settings on npm
@@ -2264,7 +2352,7 @@ npm accepts a workflow only if the package names it as a trusted publisher. On n
 | --- | --- | --- |
 | Organization or user, and repository | yours | yours |
 | Workflow filename | `nightly.yml` | `release.yml` |
-| Environment name | `release` | `release` |
+| Environment name | `canary` | `canary` |
 | Allowed actions | `npm publish` | only `npm stage publish`: leave `npm publish` off |
 
 - **The filename is your workflow's**, the one with the `npm` job. npm checks the calling workflow, so
@@ -2325,13 +2413,14 @@ workflow publishes to npm when you push a tag:
      to the `needs` of its `release`.
    - Add `image-tags` to the `needs` of `npm` in both, so that the package goes to npm after its images are tagged.
 6. If your nightly workflow isn't `nightly.yml`, pass its filename as `nightly-workflow` to `promote-nightly.yml`.
-7. After the merge and before the first nightly, change the rules of the environment as for a signed app and
-   [add the nightly's publisher on npm](#the-packages-settings-on-npm).
-
-The trusted publisher you have stays valid as long as the filename and the environment stay the same. If your
-environment isn't called `release`, pass its name as `environment` to `npm-publish.yml` in both workflows. Check that
-the publisher allows `npm stage publish`: npm set those created before May 20, 2026 to `npm publish` only. If it doesn't,
-delete it and add one that does.
+7. After the merge and before the first nightly, [set up `canary`](#setting-up-canary) and
+   [add the nightly's publisher on npm](#the-packages-settings-on-npm). Change `release` as
+   [every repo that moves](#moving-release-to-promotion) does.
+8. If the trusted publisher of your old release workflow names another environment than `canary`, or none, replace it,
+   since npm doesn't let you change a publisher. Delete it after the merge, and right before the first release add
+   [the release's publisher](#the-packages-settings-on-npm). A publisher for another environment makes npm refuse the
+   `npm` job, when the GitHub release is already out. If yours names `canary`, check that it allows `npm stage publish`:
+   npm set those created before May 20, 2026 to `npm publish` only.
 
 ### Pushing a tag by hand
 
@@ -2340,13 +2429,16 @@ In a repo that doesn't promote nightlies, `release.yml` publishes the release wh
 nightly. For a commit outside that history, the `gate` job reports
 `Tag <tag> (<commit>) is not on the default branch <branch>` and stops the release.
 
+After the checks, the release [waits for a review](#the-review-before-a-release) in the environment `release`, which must
+[allow your release tags](#setting-up-release).
+
 Grant the `release` job `actions: read` and `contents: write`. The GitHub release includes the notes for the tag and any
 assets you supply. Its title is the version without the `v`.
 
 | Release input | Default | Meaning |
 | --- | --- | --- |
 | `nightly-workflow` | `nightly.yml` | Filename of your nightly workflow. An empty string skips the lookup, not the configured tests. |
-| `dry-run` | `false` | Set to `true` to skip the tag and default branch checks, apply the test gate and write `--unreleased` notes without creating a release. |
+| `dry-run` | `false` | Set to `true` to skip the tag and default branch checks, apply the test gate and write `--unreleased` notes without a review or a release. |
 | `assets-artifact` | empty | An artifact name or pattern from this run. The release attaches each file in the matching artifacts, with [their checksums](#checksums-and-file-names). A name or pattern that matches no files stops publication. |
 | `repo-files` | empty | Paths of files in the tagged commit to attach, from the repository root, one per line ([the rules](#attaching-files)) |
 
@@ -2356,10 +2448,13 @@ A successful nightly on the tagged commit lets you skip the suite. Without one, 
 is missing (HTTP 404), `release.yml` runs the tasks you configured through the [shared test inputs](#shared-test-inputs).
 Other lookup errors and a failed test on any API level block publication.
 
-The job `apk` builds the [signed APK](#signed-apk) in the environment `release`. In a repo without an Android app, leave
-out `apk`, `needs` and `assets-artifact`. To ship other files that a build makes, upload them in a build job, add it to
-the `needs` of `release` and pass the artifact name as `assets-artifact`. Files that are in the repository
-[need no job](#attaching-files).
+The job `apk` builds the [signed APK](#signed-apk) in the environment `release`, because `canary` allows only the default
+branch and this run is on a tag. The release therefore asks for two reviews: one when the run starts, before the APK is
+signed, and one before the release is published.
+
+In a repo without an Android app, leave out `apk`, `needs` and `assets-artifact`. To ship other files that a build makes,
+upload them in a build job, add it to the `needs` of `release` and pass the artifact name as `assets-artifact`. Files
+that are in the repository [need no job](#attaching-files).
 
 For [feature flags](flags.md) that a JVM module or KMP library owns, a release that skips the suite relies on tests
 that ran with the nightly's flags, not release's. When `release.yml` runs the tasks itself, they run with release's.
@@ -2446,6 +2541,114 @@ jobs:
         .env.example
 ```
 
+## The environments
+
+Every repo that releases needs the GitHub environment `release`. A repo with a [signed app](#signed-apk) or an
+[npm package](#releasing-an-npm-package) also needs `canary`.
+
+| Environment | Deploys from | Used by | Required reviewers |
+| --- | --- | --- | --- |
+| `canary` | the default branch | the APK build of a canary, a nightly and a [promotion](#promoting-a-signed-app), and the `npm` job of a [package's](#what-the-repository-needs) nightly and release | none, or every canary and nightly would wait for a review |
+| `release` | the default branch if the repo [promotes nightlies](#promoting-a-nightly), otherwise release tags, `X.Y.Z` and `vX.Y.Z` | the job that publishes a release, and the APK build of a release from [a pushed tag](#with-gradle) | whoever approves releases |
+
+Run the commands below in a checkout of the repository, where `gh` fills in `{owner}/{repo}`, with a login that has admin
+rights on it. Replace `main` if your default branch has another name.
+
+In a private repository, GitHub offers required reviewers
+[only on GitHub Enterprise](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers).
+On another plan nothing holds a private repository's release back.
+
+### Setting up `release`
+
+Create the environment with yourself as the required reviewer:
+
+```sh
+gh api -X PUT 'repos/{owner}/{repo}/environments/release' \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true' \
+  -F 'reviewers[][type]=User' \
+  -F "reviewers[][id]=$(gh api user --jq .id)" \
+  -F prevent_self_review=false
+```
+
+For another reviewer, replace `gh api user` with `gh api users/LOGIN`. `prevent_self_review=false` lets the person who
+starts a release approve it too. Set it to `true` only if someone else always approves.
+
+The command also works on an environment that exists, and keeps its branch and tag rules. Its reviewers replace the ones
+already there, so name all of them in one call: repeat the two `reviewers` lines for each person. GitHub leaves out a
+user without access to the repository and reports no error.
+
+Then allow what your releases run on. If the repo [promotes nightlies](#promoting-a-nightly), that is the default branch:
+
+```sh
+gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
+  -f name=main -f type=branch
+```
+
+If it releases from [a tag pushed by hand](#pushing-a-tag-by-hand), allow the release tags instead. Unlike the push
+filter of the [release example](#with-gradle), these patterns also match prerelease tags such as `1.2.3-rc1`: `*`
+matches more than digits. Restrict who can create or change matching tags with a tag ruleset, or use one `POST` per
+approved tag with its exact name instead of the patterns:
+
+```sh
+gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
+  -f name='[0-9]*.[0-9]*.[0-9]*' -f type=tag
+gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
+  -f name='v[0-9]*.[0-9]*.[0-9]*' -f type=tag
+```
+
+### Checking `release`
+
+If a run names an environment that doesn't exist,
+[GitHub creates it without any protection](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#creating-an-environment).
+In a repo without `release`, the first release would go out without a review. Check the environment before that release:
+
+```sh
+gh api 'repos/{owner}/{repo}/environments/release' \
+  --jq '.protection_rules[] | select(.type == "required_reviewers") |
+    "self-review prevented: \(.prevent_self_review)", (.reviewers[].reviewer | .login // .slug)'
+gh api 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
+  --jq '.branch_policies[] | "\(.type) \(.name)"'
+```
+
+The first command prints whether self-review is prevented, then the reviewers. If it prints nothing, no review is
+required. `Not Found` means that the environment is missing. The second prints the rules: `branch main` for promotions,
+or the two tag patterns.
+
+### Moving `release` to promotion
+
+A repo that released from a pushed tag has tag rules in `release`. A promotion runs on the default branch, so with those
+rules alone GitHub refuses the job `Publish the release`, after all the checks and without asking for a review:
+
+```
+Branch "main" is not allowed to deploy to release due to environment protection rules.
+```
+
+After the pull request that removes the tag-push release is merged, allow the default branch with the `POST` for `main`
+under [Setting up `release`](#setting-up-release). Then list the tag rules and delete each by its id:
+
+```sh
+gh api 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
+  --jq '.branch_policies[] | select(.type == "tag") | "\(.id) \(.name)"'
+gh api -X DELETE 'repos/{owner}/{repo}/environments/release/deployment-branch-policies/ID'
+```
+
+The required reviewer stays. If [the check](#checking-release) shows none, [add one](#setting-up-release).
+
+### Setting up `canary`
+
+Create `canary`, open only to the default branch and with no reviewers:
+
+```sh
+gh api -X PUT 'repos/{owner}/{repo}/environments/canary' \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST 'repos/{owner}/{repo}/environments/canary/deployment-branch-policies' \
+  -f name=main -f type=branch
+```
+
+For a signed app, [store the key](#storing-the-key) in it.
+
 ## Checksums and file names
 
 Every GitHub release that these workflows publish with files also carries `SHA256SUMS`, with the SHA-256 checksum of
@@ -2472,7 +2675,7 @@ attaches the artifact, as in the examples for [a canary](#canary-and-nightly), [
 [a promotion](#promoting-a-signed-app) and [a tag pushed by hand](#with-gradle).
 
 The app applies [`conventions.android-app`](plugins.md), which takes its version and its signing key from this workflow,
-and the repo has [the two environments](#the-environments) that hold the key.
+and the repo has [the environments](#the-environments), with [the key](#signing) in them.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -2480,7 +2683,7 @@ and the repo has [the two environments](#the-environments) that hold the key.
 | `version` | required | `X.Y.Z`, or on a canary or nightly also the `version` output of [`prerelease-version.yml`](#prerelease-version-and-publication). A leading `v` is dropped. |
 | `channel` | required | `canary`, `nightly` or `release`: whose [feature flags](flags.md) the build gets. The `env` at the top of the examples does not reach this workflow. |
 | `commit` | the run's commit | The commit to build, as a full SHA |
-| `environment` | `release` for a release, otherwise `canary` | The GitHub environment that holds [the secrets](#the-apks-secrets) |
+| `environment` | `release` for a release, otherwise `canary` | The GitHub environment that holds [the secrets](#the-apks-secrets). Pass `canary` in [a promotion](#promoting-a-signed-app). |
 | `apk-task` | `:androidApp:assembleRelease` | The Gradle task that builds the signed release APK |
 | `app-directory` | `androidApp` | The app module's directory, relative to `working-directory` |
 | `abis` | empty | The ABIs [the build splits into](#file-names), separated by spaces or line breaks. Empty expects one APK. |
@@ -2575,10 +2778,15 @@ For two, write both names under `build-secret-names: |`, one per line, and pass 
 name starts with a capital letter, has only letters, digits and underscores, and is not one the build already uses, such
 as `PATH` or `ANDROID_KEY_ALIAS`.
 
-Set the secret in both environments:
+Set the secret in `canary`:
 
 ```sh
 gh secret set MAPS_API_KEY --env canary
+```
+
+If the app releases from [a tag pushed by hand](#pushing-a-tag-by-hand), set it in `release` too:
+
+```sh
 gh secret set MAPS_API_KEY --env release
 ```
 
@@ -2587,31 +2795,9 @@ has to pass there too.
 
 ## Signing
 
-An Android app's canary, nightly and release builds are signed from four secrets, kept in two GitHub environments,
-`canary` and `release`. [`android-apk.yml`](#signed-apk) reads them there and signs with the action
+An Android app's canary, nightly and release builds are signed from four secrets, kept in
+[GitHub environments](#the-environments). [`android-apk.yml`](#signed-apk) reads them there and signs with the action
 `dev-marzahn/conventions/.github/android-signing`.
-
-The action checks and masks all four secrets, decodes the keystore into the runner's temporary directory and exports only
-`ANDROID_KEYSTORE_FILE` to the job. The Gradle step that signs takes `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` on its own `env`, so later steps do not see them, and
-[`conventions.android-app`](plugins.md#signing-the-release-build) reads all four to sign the `release` build type.
-
-### The environments
-
-| Environment | Deploys from | Used by | Required reviewers |
-| --- | --- | --- | --- |
-| `canary` | the default branch | the canary's and nightly's APK build | never: canary and nightly publish without an approval |
-| `release` | the default branch if the app [promotes nightlies](#promoting-a-signed-app) or the repo [publishes an npm package](#releasing-an-npm-package), otherwise release tags, `X.Y.Z` and `vX.Y.Z` | the release's APK build, and the `npm` job of [an npm package's](#what-the-repository-needs) nightly and release | optional, the only place one may go, but none if the repo publishes an npm package |
-
-For a signed app, both hold secrets with the same four names. Two environments let `release` take its own key or
-reviewers without touching the prereleases.
-A pull request's jobs name neither environment, so they see no signing secret, even from a branch in the same
-repository. A repository-level secret would reach any branch that edits a workflow.
-
-**An app that promotes nightlies lets its default branch into `release`**, because the promotion runs on that branch and
-creates the tag only after the APK is built. With tag rules alone, GitHub stops the APK build before its first step with
-`Branch "main" is not allowed to deploy to release due to environment protection rules.` The command is in
-[opening `release`](#opening-release).
 
 | Secret | Holds |
 | --- | --- |
@@ -2620,64 +2806,23 @@ creates the tag only after the APK is built. With tag rules alone, GitHub stops 
 | `ANDROID_KEY_ALIAS` | The signing key's alias in the keystore |
 | `ANDROID_KEY_PASSWORD` | The signing key's password |
 
-#### Setting them up
+If the app [promotes nightlies](#promoting-a-signed-app), only `canary` needs them, and the key there also signs the
+releases. If it releases from [a tag pushed by hand](#with-gradle), `canary` and `release` each hold secrets with these
+names.
 
-Run these in a checkout of the app's repository, where `gh` fills in `{owner}/{repo}`. Create `canary`, open only
-to the default branch (replace `main` if yours has another name), with no reviewers:
+A pull request's jobs name neither environment, so they see no signing secret, even from a branch in the same
+repository. A repository-level secret would reach any branch that edits a workflow.
 
-```sh
-gh api -X PUT 'repos/{owner}/{repo}/environments/canary' \
-  -F 'deployment_branch_policy[protected_branches]=false' \
-  -F 'deployment_branch_policy[custom_branch_policies]=true'
-gh api -X POST 'repos/{owner}/{repo}/environments/canary/deployment-branch-policies' \
-  -f name=main -f type=branch
-```
+The action checks and masks all four secrets, decodes the keystore into the runner's temporary directory and exports only
+`ANDROID_KEYSTORE_FILE` to the job. The Gradle step that signs takes `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` on its own `env`, so later steps do not see them, and
+[`conventions.android-app`](plugins.md#signing-the-release-build) reads all four to sign the `release` build type.
 
-Create `release`:
+### Storing the key
 
-```sh
-gh api -X PUT 'repos/{owner}/{repo}/environments/release' \
-  -F 'deployment_branch_policy[protected_branches]=false' \
-  -F 'deployment_branch_policy[custom_branch_policies]=true'
-```
-
-Then [open `release`](#opening-release) and [store the key](#storing-the-key) in both.
-
-#### Opening `release`
-
-If the app [promotes nightlies](#promoting-a-signed-app) or the repo
-[publishes an npm package](#releasing-an-npm-package), open `release` to the default branch:
-
-```sh
-gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
-  -f name=main -f type=branch
-```
-
-An app that [moves to promotion](#moving-an-app-to-promotion) also has tag rules there. After the pull request that
-removes its tag-push release is merged, list the tag rules and delete each by its id:
-
-```sh
-gh api 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
-  --jq '.branch_policies[] | select(.type == "tag") | "\(.id) \(.name)"'
-gh api -X DELETE 'repos/{owner}/{repo}/environments/release/deployment-branch-policies/ID'
-```
-
-If the app releases from [a tag pushed by hand](#pushing-a-tag-by-hand), give `release` tag rules instead. Unlike the
-push filter of the [release example](#with-gradle), these patterns also match prerelease tags such as `1.2.3-rc1`: `*`
-matches more than digits. Restrict who can create or change matching tags with a tag ruleset, or use one `POST` per
-approved tag with its exact name instead of the patterns:
-
-```sh
-gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
-  -f name='[0-9]*.[0-9]*.[0-9]*' -f type=tag
-gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' \
-  -f name='v[0-9]*.[0-9]*.[0-9]*' -f type=tag
-```
-
-#### Storing the key
-
-Keep the keystore outside the checkout. Set `keystore` to its path and run this in an interactive terminal.
-Both environments get the same file. `gh` prompts for the other values so passwords stay out of shell history.
+[Set up the environments](#the-environments) first. Keep the keystore outside the checkout. Set `keystore` to its path
+and run this in an interactive terminal. If the app promotes nightlies, leave `release` out of the `for` line. Otherwise
+both environments get the same file. `gh` prompts for the other values so passwords stay out of shell history.
 
 ```sh
 (
@@ -2961,15 +3106,15 @@ Node.js, `npm` and `jq`:
   each version in `.github/flaky-tests/vitest/vitest-of-vite-plus.json`.
 
 To check the nightly and release on a pull request, add one of these labels, then remove it. Every release they
-run uses `dry-run: true`.
+run uses `dry-run: true`, which skips the job `publish` and its review.
 
 - `release-gating-self-test`: on a fresh commit, check that the Android fixture passes on API 26 and 37.0
   and the rules jobs start no emulator. After a successful run, reapply the label on the same commit to see
   both workflows skip the suite.
 - `release-gating-device-failure`: check that the failing fixture on API 26 fails the nightly and the release
-  skips its `publish` job.
+  skips its `prepare` job.
 - `release-non-gradle-self-test`: check that a release [without Gradle](#without-gradle) skips the `tests` and
-  `device-tests` jobs and lists two files in the `publish` job's log: the artifact's, and the repo's `.gitignore` as
+  `device-tests` jobs and lists two files in the `prepare` job's log: the artifact's, and the repo's `.gitignore` as
   `gitignore`.
 
 To run `command-check.yml` and `command-nightly.yml` on a pull request, add one of these labels, then remove it:
@@ -3088,7 +3233,7 @@ It takes the same `<commit>` and needs the same logins and git identity as the c
 able to change the sandbox's environments and their secrets. It needs `keytool`, `openssl` and the Android SDK's build
 tools in `ANDROID_HOME`. Don't run it at the same time as another sandbox test. It takes about 10 minutes.
 
-The script puts a throwaway key into the sandbox's environments `canary` and `release`, pushes the app in
+The script puts a throwaway key into the sandbox's environment `canary`, pushes the app in
 `.github/android-apk/tests/sandbox/` to its `main` and checks:
 
 - **A canary without signing secrets** ends green and publishes nothing.
@@ -3098,6 +3243,11 @@ The script puts a throwaway key into the sandbox's environments `canary` and `re
 
 A pass exits 0 and prints a line that starts with `Passed: a canary, a nightly and the release`. When you change the
 sample caller `android-release.yml`, change the example under [Promoting a signed app](#promoting-a-signed-app) too.
+
+The sandbox's `release` has no required reviewer, so these tests run unattended. To test
+[the review](#the-review-before-a-release) itself, add a [required reviewer](#setting-up-release) to the sandbox's
+`release`, start a promotion there and approve it. Then remove the reviewer in the environment's settings, or every
+later sandbox test stops at its promotion.
 
 To reproduce a Lint or detekt failure from the `tests` job, run `./gradlew lint --continue` or
 `./gradlew detektNonDebug --continue` in the consumer's Gradle build directory. Substitute the caller's `lint-task`

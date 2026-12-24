@@ -150,8 +150,8 @@ jobs:
           java-version: ${{ inputs.java-version }}
           working-directory: ${{ inputs.working-directory }}
 
-  publish:
-    name: Publish the release
+  prepare:
+    name: Prepare the release
     needs: [gate, tests, device-tests]
     if: >-
       ${{ !cancelled() && needs.gate.result == 'success'
@@ -160,10 +160,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     env:
-      TAG: ${{ github.ref_name }}
       ASSETS_ARTIFACT: ${{ inputs.assets-artifact }}
+      CHECKED_ARTIFACT: .checked-release
       SCRIPTS: .release/workflows/.github/prerelease
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -185,6 +187,8 @@ jobs:
           pattern: ${{ inputs.assets-artifact }}
           path: ${{ env.ASSETS_DIR }}
           merge-multiple: false
+      - name: Leave out the release that an earlier attempt checked
+        run: rm -rf "${ASSETS_DIR:?}/$CHECKED_ARTIFACT"
       - name: Add the repository's files
         if: inputs.repo-files != ''
         env:
@@ -204,13 +208,49 @@ jobs:
           if [ "$DRY_RUN" = true ] && [ -s "$RUNNER_TEMP/assets.list" ]; then
             tr '\0' '\n' <"$RUNNER_TEMP/assets.list"
           fi
-      - name: Publish the GitHub release
+      - name: Pack the checked release
+        run: '"$SCRIPTS/pack-release.sh" "$RUNNER_TEMP/checked-release"'
+      - name: Hand the checked release to the publish job
+        id: upload
         if: ${{ !inputs.dry-run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.CHECKED_ARTIFACT }}
+          path: ${{ runner.temp }}/checked-release
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    name: Publish the release
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      SCRIPTS: .release/workflows/.github/prerelease
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release/workflows
+          sparse-checkout: .github/prerelease
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          path: ${{ runner.temp }}/checked-release
+      - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=()
-          while IFS= read -r -d '' file; do assets+=("$file"); done <"$RUNNER_TEMP/assets.list"
+          shopt -s nullglob
           "$SCRIPTS/tag-unmoved.sh" "$TAG" "$GITHUB_SHA" 'Release tag moved since the release checks.'
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "${TAG#v}" --notes-file "$NOTES_FILE" -- ${assets[@]+"${assets[@]}"}
+            --title "${TAG#v}" --notes-file "$RUNNER_TEMP/checked-release/notes.md" -- \
+            "$RUNNER_TEMP/checked-release/assets"/*

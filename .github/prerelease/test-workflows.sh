@@ -22,8 +22,10 @@ body, = [s["run"] for s in steps if key in (s.get("id"), s.get("name"))]
 print(body)' ".github/workflows/$1.yml" "$2" "$3"
 }
 
-prepare=$(step release publish 'Create the download directory')
-check_assets=$(step release publish 'Check the assets')
+prepare=$(step release prepare 'Create the download directory')
+leave_out_checked=$(step release prepare 'Leave out the release that an earlier attempt checked')
+check_assets=$(step release prepare 'Check the assets')
+pack=$(step release prepare 'Pack the checked release')
 publish=$(step release publish 'Publish the GitHub release')
 guard=$(step release gate 'Check the tag')
 for workflow in release publish-prerelease; do
@@ -103,11 +105,23 @@ ln -s "$SCRIPTS/test-workflows.sh" find
 DRY_RUN=false reject 'partial scan' "$check_assets"
 rm find
 DRY_RUN=true bash -e -c "$check_assets" | grep -qxF "$ASSETS_DIR/apk-x86/app.apk"
+mkdir "$ASSETS_DIR/.checked"
+touch "$ASSETS_DIR/.checked/app.apk"
+CHECKED_ARTIFACT=.checked bash -e -c "$leave_out_checked"
 DRY_RUN=false bash -e -c "$check_assets"
+checked_release="$RUNNER_TEMP/checked-release"
+pack_release() {
+  rm -rf "$checked_release"
+  printf 'the notes\n' >"$NOTES_FILE"
+  bash -e -c "$pack"
+}
+pack_release
 remote=def5678 reject 'moved tag' "$publish"
 [ ! -e published ] || { cat published; failed=1; }
 bash -e -c "$publish"
-grep -F "$ASSETS_DIR/apk-x86/app.apk" published
+grep -F -- "--notes-file $checked_release/notes.md -- " published
+for asset in app.apk SHA256SUMS; do grep -F " $checked_release/assets/$asset" published; done
+grep -qx 'the notes' "$checked_release/notes.md"
 
 fail() { printf '%s\n' "$1" >&2; failed=1; }
 listed_checksums() { tr '\0' '\n' <"$RUNNER_TEMP/assets.list" | grep '/SHA256SUMS$' || true; }
@@ -146,9 +160,6 @@ for kind in release prerelease; do
   uploaded_names=$(tr '\0' '\n' <"$RUNNER_TEMP/assets.list" | grep -v '/SHA256SUMS$' | sed 's|.*/||' | LC_ALL=C sort)
   [ "$uploaded_names" = "$stored_names" ] || fail "a $kind uploads names GitHub changes: $uploaded_names"
 done
-: >published
-bash -e -c "$publish"
-grep -qF "$(listed_checksums)" published || fail 'a release was published without its checksums'
 
 printf 'notes of the mac build\n' >"$ASSETS_DIR/mac/Read me.md"
 EXTRA_NOTES='Read me.md' check_assets_of prerelease
@@ -171,4 +182,8 @@ for kind in release prerelease; do
   ASSETS_ARTIFACT='' check_assets_of "$kind"
   [ ! -s "$RUNNER_TEMP/assets.list" ] || fail "a $kind without files got: $(listed_checksums)"
 done
+: >published
+pack_release
+bash -e -c "$publish"
+grep -q -- '/notes\.md --$' published || fail "a release without files attached some: $(<published)"
 exit "$failed"

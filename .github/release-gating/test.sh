@@ -134,9 +134,19 @@ for source in (Path(directory) / "release.yml", gating / "tests/action.yml", gat
                gating / "emulator/action.yml"):
     expect(f"{source.name} in {source.parent.name} names a channel", "conventionsChannel" in source.read_text(), False)
 
-missing = {"gate", "tests", "device-tests"} - set(release["publish"].get("needs", []))
+missing = {"gate", "tests", "device-tests"} - set(release["prepare"].get("needs", []))
 if missing:
-    sys.exit(f"FAIL: release.publish.needs missing {sorted(missing)}")
+    sys.exit(f"FAIL: release.prepare.needs missing {sorted(missing)}")
+
+promotion = yaml.safe_load((Path(directory) / "publish-promotion.yml").read_text())["jobs"]
+for name, jobs in (("publish-promotion", promotion), ("release", release)):
+    writers = [job for job, spec in jobs.items() if "write" in spec["permissions"].values()]
+    environments = {job: spec["environment"] for job, spec in jobs.items() if "environment" in spec}
+    expect(f"{name}: jobs that can write", writers, ["publish"])
+    expect(f"{name}: environments", environments, {"publish": "release"})
+    expect(f"{name}.publish.needs", jobs["publish"]["needs"], "prepare")
+    expect(f"{name}.publish.if", jobs["publish"]["if"].replace(chr(39), chr(34)),
+           "${{ !cancelled() && needs.prepare.result == \"success\" && !inputs.dry-run }}")
 ' "$here/../workflows" "\${{ github.repository }}" "\${{ needs.gate.outputs.commit }}" || failed=1
 
 gate_action() {

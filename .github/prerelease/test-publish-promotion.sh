@@ -68,7 +68,10 @@ if [[ ${0##*/} == gh ]]; then
       [[ " $* " == *' --verify-tag '* && " $* " != *' --target'* ]] || exit 2
       origin rev-parse --verify --quiet "refs/tags/$3" >/dev/null || exit 2
       tag=$3
-      while [ "$1" != -- ]; do shift; done
+      while [ "$1" != -- ]; do
+        if [ "$1" = --notes-file ]; then cp "$2" "$work/released-notes"; fi
+        shift
+      done
       shift
       for asset in "$@"; do
         [ -f "$asset" ] || { echo "no such file: $asset" >&2; exit 1; }
@@ -96,17 +99,20 @@ import sys, yaml
 from pathlib import Path
 
 _, workflow, directory = sys.argv
-is_real_run = '[ "${dry_run:-false}" = false ]'
 guards = {
     None: "true",
     "inputs.assets-artifact != ''": '[ -n "$ASSETS_ARTIFACT" ]',
     "inputs.repo-files != ''": '[ -n "${REPO_FILES:-}" ]',
-    "${{ !inputs.dry-run }}": is_real_run,
-    "${{ !inputs.dry-run && steps.checksums.outputs.any == 'true' }}": f'{is_real_run} && grep -qx any=true "$GITHUB_OUTPUT"',
+    "${{ !inputs.dry-run }}": '[ "${dry_run:-false}" = false ]',
+    "steps.checksums.outputs.any == 'true'": 'grep -qx any=true "$GITHUB_OUTPUT"',
 }
 fake_actions = {
     "actions/checkout": "true",
-    "actions/download-artifact": 'cp -R "$work/artifacts/." "$ASSETS_DIR/"',
+    "actions/upload-artifact": '''
+        rm -rf "$work/checked"
+        cp -R "$RUNNER_TEMP/checked-release" "$work/checked"
+        find "$work/checked" -type d -empty -delete
+    ''',
     "actions/attest": '''
         [ "${down:-}" != attest ] || { echo 'simulated attest failure' >&2; exit 1; }
         [ -s "$SUBJECT_CHECKSUMS" ] || { echo 'nothing to attest' >&2; exit 1; }
@@ -118,22 +124,32 @@ fake_actions = {
 def script_of(step):
     if "run" in step:
         return step["run"]
+    action = step["uses"].split("@")[0]
+    if action == "actions/download-artifact":
+        if step["with"].get("artifact-ids") == "${{ needs.prepare.outputs.artifact-id }}":
+            return 'cp -R "$work/checked" "$RUNNER_TEMP/checked-release"'
+        return 'cp -R "$work/artifacts/." "$ASSETS_DIR/"'
     inputs = "".join(
         f'{name.upper().replace("-", "_")}="{value.replace("${{ runner.temp }}", "$RUNNER_TEMP")}"\n'
         for name, value in step["with"].items()
         if name.startswith("subject-")
     )
-    return inputs + fake_actions[step["uses"].split("@")[0]]
+    return inputs + fake_actions[action]
 
 
-steps = yaml.safe_load(Path(workflow).read_text())["jobs"]["publish"]["steps"]
-for index, step in enumerate(steps):
-    guard = guards[step.get("if")]
-    writes = "GH_TOKEN" in step.get("env", {}) or step.get("uses", "").startswith("actions/attest@")
-    if writes != (is_real_run in guard):
-        sys.exit(f"FAIL: a step writes to GitHub exactly when a dry run skips it: {step}")
-    (Path(directory) / f"{index:02}.sh").write_text(f"{guard} || exit 0\n{script_of(step)}")
+jobs = yaml.safe_load(Path(workflow).read_text())["jobs"]
+(Path(directory) / "checked-artifact").write_text(jobs["prepare"]["env"]["CHECKED_ARTIFACT"])
+for name in ("prepare", "publish"):
+    job_directory = Path(directory) / name
+    job_directory.mkdir()
+    for index, step in enumerate(jobs[name]["steps"]):
+        writes = "GH_TOKEN" in step.get("env", {}) or step.get("uses", "").startswith("actions/attest@")
+        if writes and name != "publish":
+            sys.exit(f"FAIL: only the publish job may write to GitHub: {step}")
+        (job_directory / f"{index:02}.sh").write_text(f"{guards[step.get('if')]} || exit 0\n{script_of(step)}")
 PYTHON
+CHECKED_ARTIFACT=$(<"$work/steps/checked-artifact")
+export CHECKED_ARTIFACT
 
 cd "$work/origin"
 git init --quiet --initial-branch=main
@@ -186,29 +202,42 @@ start() {
   : >"$work/release-calls"
   : >"$work/tag-calls"
   : >"$work/released"
+  : >"$work/released-notes"
   : >"$work/attested"
 }
 
 run_step() { bash --noprofile --norc -eo pipefail "$1" >>"$work/log" 2>&1; }
 
-promote() {
+run_job() {
   local step setting
+  job=$1
   status=0
   : >"$work/log"
   : >"$GITHUB_ENV"
   : >"$GITHUB_OUTPUT"
-  : >"$GITHUB_STEP_SUMMARY"
-  rm -rf "$work/checkout"
-  git clone --quiet "$work/origin" "$work/checkout"
-  cd "$work/checkout"
-  git checkout --quiet --detach "$1"
-  export COMMIT=$1 VERSION=$2 ASSETS_ARTIFACT=${3:-}
-  for step in "$work"/steps/*.sh; do
+  unset ASSETS_DIR NOTES_FILE
+  find "$RUNNER_TEMP" -mindepth 1 -maxdepth 1 ! -name 'git-cliff-*' -exec rm -rf {} +
+  for step in "$work/steps/$job"/*.sh; do
     run_step "$step" || { status=$?; break; }
     while IFS= read -r setting; do export "${setting?}"; done <"$GITHUB_ENV"
     : >"$GITHUB_ENV"
   done
+}
+
+prepare() {
+  : >"$GITHUB_STEP_SUMMARY"
+  rm -rf "$work/checkout" "$work/checked"
+  git clone --quiet "$work/origin" "$work/checkout"
+  cd "$work/checkout"
+  git checkout --quiet --detach "$1"
+  export COMMIT=$1 VERSION=$2 ASSETS_ARTIFACT=${3:-}
+  run_job prepare
   cd "$work"
+}
+
+promote() {
+  prepare "$@"
+  if [ "$status" -eq 0 ] && [ "${dry_run:-false}" = false ]; then run_job publish; fi
 }
 
 no_tag() { ! origin rev-parse --verify --quiet "refs/tags/$1" >/dev/null; }
@@ -216,7 +245,7 @@ tag_is_on() { [ "$(origin rev-parse "refs/tags/$1^{commit}")" = "$2" ]; }
 shown_log() { awk '{ gsub(/%0A/, "\n"); print }' "$work/log"; }
 says() { shown_log | grep -F -- "$1" >/dev/null; }
 never_says() { ! says "$1"; }
-notes_have() { grep -qF -- "$1" "$NOTES_FILE"; }
+notes_have() { grep -qF -- "$1" "$GITHUB_STEP_SUMMARY"; }
 notes_lack() { ! notes_have "$1"; }
 created() { grep -qF -- "$1" "$work/release-calls"; }
 not_created() { [ ! -s "$work/release-calls" ]; }
@@ -230,10 +259,15 @@ publishes() {
   expect 'passes' passed
   expect 'the tag is on the commit' tag_is_on "v$2" "$1"
   expect 'the release has the tag and the version as its title' created "release create v$2 --repo o/r --verify-tag --latest=${3:-true} --title $2 "
+  expect 'the release has the notes of the summary' cmp "$work/released-notes" "$GITHUB_STEP_SUMMARY"
 }
 publishes_nothing() {
   expect 'stops' stopped
   expect 'creates no release' not_created
+}
+is_refused_before_the_review() {
+  publishes_nothing
+  expect 'stops before the review' [ "$job" = prepare ]
 }
 
 start 'the tag is on the given commit, not on the one the run started from'
@@ -274,7 +308,7 @@ start 'every file is attached and attested'
 build_two_files
 promote "$nightly" 1.10.0 'build-*'
 publishes_two_attested_files
-expect 'the second file has the name GitHub keeps' created desktop/the.app.arm64.zip
+expect 'the second file has the name GitHub keeps' created /the.app.arm64.zip
 expect 'their checksums' created /SHA256SUMS
 
 start 'files of the commit are attached and attested without an artifact'
@@ -283,7 +317,7 @@ publishes "$nightly" 1.10.0
 expect 'the file' released_file "$work/checkout/.github/workflows/check.yml"
 expect 'the attestation has it' attested_all_released
 expect 'their checksums' created /SHA256SUMS
-expect 'the checksums list the file' grep -qF '  check.yml' "$RUNNER_TEMP/SHA256SUMS"
+expect 'the checksums list the file' grep -qF '  check.yml' "$work/checked/assets/SHA256SUMS"
 
 start 'a blank list of files attaches and attests nothing'
 REPO_FILES=$'\n' promote "$nightly" 1.10.0
@@ -297,21 +331,31 @@ down=attest promote "$nightly" 1.10.0 'build-*'
 publishes_nothing
 expect 'no tag' no_tag_call
 expect 'shows the error' says 'simulated attest failure'
-promote "$nightly" 1.10.0 'build-*'
+run_job publish
 publishes_two_attested_files
 
-start 'an artifact pattern without files is refused before the tag'
+start 'a rerun of all jobs leaves out what an earlier attempt checked, whatever the artifact pattern'
+build_two_files
+down=release promote "$nightly" 1.10.0 '!images'
+cp -R "$work/checked" "$work/artifacts/$CHECKED_ARTIFACT"
+promote "$nightly" 1.10.0 '!images'
+publishes_two_attested_files
+
+start 'an artifact pattern without files is refused before the review'
 promote "$nightly" 1.10.0 'build-*'
-publishes_nothing
-expect 'no tag' no_tag v1.10.0
+is_refused_before_the_review
 expect 'says why' says 'No files downloaded for assets-artifact'
 
-start 'two files with one name are refused before the tag'
+start 'a listed file that the commit does not have is refused before the review'
+REPO_FILES=missing.yml promote "$nightly" 1.10.0
+is_refused_before_the_review
+expect 'says why' says 'These are not: missing.yml'
+
+start 'two files with one name are refused before the review'
 mkdir -p "$work/artifacts/arm" "$work/artifacts/x86"
 touch "$work/artifacts/arm/app.apk" "$work/artifacts/x86/app.apk"
 promote "$nightly" 1.10.0 'build-*'
-publishes_nothing
-expect 'no tag' no_tag v1.10.0
+is_refused_before_the_review
 expect 'says why' says 'Duplicate asset: app.apk'
 
 start 'a second run finishes a release that stopped after the tag'
@@ -333,14 +377,16 @@ promote "$nightly" 1.10.0
 publishes "$nightly" 1.10.0
 expect 'creates no second tag' no_tag_call
 
-start 'a tag on another commit is never moved'
+start 'a tag put on another commit during the review is never moved'
+prepare "$nightly" 1.10.0
+expect 'passes the checks before the review' passed
 git -C "$work/origin" tag v1.10.0 "$newest"
-promote "$nightly" 1.10.0
+run_job publish
 publishes_nothing
 expect 'the tag stays' tag_is_on v1.10.0 "$newest"
 expect 'names both commits' says "The tag v1.10.0 is on $newest, not on $nightly. A tag is never moved: choose a higher version."
 
-start 'a tag refused for changed workflow files is made by hand, then the job finishes'
+start 'a tag refused for changed workflow files is made by hand, then a rerun of the failed job finishes'
 promote "$before_workflow_change" 1.10.0
 publishes_nothing
 expect 'no tag' no_tag v1.10.0
@@ -354,7 +400,7 @@ expect 'says to cancel a run that gets further' says 'If it gets further, cancel
 command=$(shown_log | grep '^gh api ')
 expect 'gives one command' [ "$(wc -l <<<"$command")" -eq 1 ]
 bash -c "$command"
-promote "$before_workflow_change" 1.10.0
+run_job publish
 publishes "$before_workflow_change" 1.10.0
 
 start 'a run without the permission shows the error of GitHub and blames no workflow file'
@@ -378,11 +424,13 @@ for lookup in releases tag-lookup; do
   expect 'no tag' no_tag_call
 done
 
-start 'a released version is refused and its release stays'
-promote "$nightly" 1.10.0
-: >"$work/release-calls"
+start 'a version released during the review is refused and its release stays'
+prepare "$nightly" 1.10.0
+expect 'passes the checks before the review' passed
+git -C "$work/origin" tag v1.10.0 "$nightly"
+add_release v1.10.0
 cp "$work/releases.json" "$work/releases.before"
-promote "$nightly" 1.10.0
+run_job publish
 publishes_nothing
 expect 'says why' says 'v1.10.0 is already released, and that release stays as it is'
 expect 'the release stays' cmp -s "$work/releases.json" "$work/releases.before"
@@ -393,15 +441,13 @@ dry_run=true promote "$nightly" 1.10.0 'build-*'
 expect 'passes' passed
 expect 'attests nothing' attested_nothing
 expect 'writes the notes' notes_have 'Fix: In the nightly'
-expect 'shows the notes in the summary' cmp -s "$NOTES_FILE" "$GITHUB_STEP_SUMMARY"
 expect 'no tag' no_tag_call
 expect 'no release' not_created
 
-start 'inputs that are no full SHA and no X.Y.Z are refused'
+start 'inputs that are no full SHA and no X.Y.Z are refused before the review'
 for inputs in "${nightly:0:9} 1.10.0" "main 1.10.0" "$nightly v1.10.0" "$nightly 1.10" "$nightly 1.10.0-rc.1"; do
   promote "${inputs% *}" "${inputs#* }"
-  publishes_nothing
-  expect "no tag for $inputs" no_tag_call
+  is_refused_before_the_review
 done
 
 start 'a first release has every commit up to the promoted one'
