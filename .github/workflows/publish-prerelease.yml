@@ -23,6 +23,10 @@ on:
         description: File names the release must have, one per line, as GitHub shows them; without one of them nothing is published
         type: string
         default: ''
+      repo-files:
+        description: Paths of committed files to attach, from the repository root, one per line; each keeps its file name without a leading dot
+        type: string
+        default: ''
       extra-notes:
         description: Path of a Markdown file inside the assets download, appended to the notes and attached
         type: string
@@ -113,6 +117,11 @@ jobs:
           pattern: ${{ inputs.assets-artifact }}
           path: ${{ env.ASSETS_DIR }}
           merge-multiple: false
+      - name: Add the repository's files
+        if: steps.newer.outputs.commit == '' && inputs.repo-files != ''
+        env:
+          REPO_FILES: ${{ inputs.repo-files }}
+        run: '"$SCRIPTS/add-repo-files.sh" "$GITHUB_SHA"'
       - name: Write the notes
         if: steps.newer.outputs.commit == ''
         env:

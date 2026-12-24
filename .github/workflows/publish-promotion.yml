@@ -15,6 +15,10 @@ on:
         description: A pattern of names of artifacts from this run; every file is attested and attached, and filenames must be unique; empty attaches nothing
         type: string
         default: ''
+      repo-files:
+        description: Paths of files in the commit to attest and attach, from the repository root, one per line; each keeps its file name without a leading dot
+        type: string
+        default: ''
       dry-run:
         description: Write the notes and check the assets, but create no attestation, no tag and no release
         type: boolean
@@ -61,6 +65,11 @@ jobs:
           pattern: ${{ inputs.assets-artifact }}
           path: ${{ env.ASSETS_DIR }}
           merge-multiple: false
+      - name: Add the repository's files
+        if: inputs.repo-files != ''
+        env:
+          REPO_FILES: ${{ inputs.repo-files }}
+        run: '"$SCRIPTS/add-repo-files.sh" "$COMMIT"'
       - name: Write the notes
         run: |
           last_stable=$("$SCRIPTS/last-stable.sh" "$COMMIT" "$VERSION")
@@ -69,9 +78,12 @@ jobs:
       - name: Check the assets
         run: '"$SCRIPTS/check-assets.sh"'
       - name: List the checksums to attest
-        run: '"$SCRIPTS/checksums.sh" "$RUNNER_TEMP/assets.list" >"$RUNNER_TEMP/attested-files.sha256"'
+        id: checksums
+        run: |
+          "$SCRIPTS/checksums.sh" "$RUNNER_TEMP/assets.list" >"$RUNNER_TEMP/attested-files.sha256"
+          if [ -s "$RUNNER_TEMP/attested-files.sha256" ]; then echo 'any=true' >>"$GITHUB_OUTPUT"; fi
       - name: Attest the assets
-        if: ${{ !inputs.dry-run && inputs.assets-artifact != '' }}
+        if: ${{ !inputs.dry-run && steps.checksums.outputs.any == 'true' }}
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-checksums: ${{ runner.temp }}/attested-files.sha256
