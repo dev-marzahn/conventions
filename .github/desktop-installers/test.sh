@@ -94,7 +94,7 @@ plan LINUX_APP_TASK=app APPIMAGE_ICON=a.png
 check 'an AppImage without its desktop entry is refused' failed_with 'needs appimage-desktop-entry and appimage-icon'
 
 mkdir -p "$work/scripts" "$work/repository/app"
-cp "$here/build-installer.sh" "$here/create-dmg.sh" "$here/fakes/appimage.sh" "$work/scripts"
+cp "$here/build-installer.sh" "$here/create-dmg.sh" "$here/verify-signature.sh" "$here/fakes/appimage.sh" "$work/scripts"
 cp "$here/fakes/gradlew" "$work/repository/app"
 
 build() {
@@ -105,7 +105,7 @@ build() {
   : >"$work/calls"
   status=0
   said=$(cd "$work/repository" && env PATH="$here/fakes/bin:$PATH" RUNNER_TEMP="$work/temp" CALLS="$work/calls" FAILURES=0 \
-    FAILURE='' APP_NAME=sample LABEL=canary PLATFORM="$platform" WORKING_DIRECTORY=app MAX_INSTALLER_MB='' \
+    FAILURE='' ATTACH_FAILURE='' REFUSAL='' APP_NAME=sample LABEL=canary PLATFORM="$platform" WORKING_DIRECTORY=app MAX_INSTALLER_MB='' \
     APPIMAGE_DESKTOP_ENTRY=packaging/a.desktop APPIMAGE_ICON=packaging/a.png "$@" \
     "$work/scripts/build-installer.sh" "$format" "$task" 2>&1) || status=$?
 }
@@ -124,6 +124,10 @@ attempts() {
 
 volume_holds() {
   [ "$(<"$work/calls.volume")" = "$1" ]
+}
+
+codesign_got() {
+  [ "$(<"$work/calls.codesign")" = "$1" ]
 }
 
 build linux-x64 deb deb
@@ -158,5 +162,27 @@ check 'a disk image that stays busy fails' failed_with 'hdiutil could not create
 check 'a disk image that stays busy is tried five times' attempts 5
 build macos-arm64 dmg app FAILURES=9 FAILURE='No space left on device'
 check 'any other hdiutil failure is not retried' attempts 1
+
+build macos-arm64 dmg app ATTACH_FAILURE='image not recognised'
+check 'a dmg that cannot be opened is named with the reason' failed_with \
+  'hdiutil could not open sample-canary-macos-arm64.dmg: hdiutil: attach failed - image not recognised'
+build macos-arm64 dmg app
+check 'the signature is checked on the app in the finished dmg' codesign_got \
+  '--verify --deep --strict --verbose=1 sample-canary-macos-arm64.dmg/My App.app'
+for platform in macos-arm64 macos-x64; do
+  build "$platform" dmg app REFUSAL=$'a sealed resource is missing or invalid\nfile added: /My App.app/Contents/added'
+  check "a broken signature on $platform fails with the reason" failed_with \
+    "sample-canary-$platform.dmg: the signature of My App.app is not valid: a sealed resource is missing or invalid"
+done
+unsigned='code object is not signed at all'
+build macos-arm64 dmg app REFUSAL="$unsigned"$'\nIn architecture: arm64'
+check 'an unsigned arm64 app fails' failed_with \
+  "sample-canary-macos-arm64.dmg: the signature of My App.app is not valid: $unsigned"
+build macos-x64 dmg app REFUSAL="$unsigned"$'\nIn architecture: x86_64'
+check 'an unsigned x64 app passes and is named as unsigned' passed_with \
+  'sample-canary-macos-x64.dmg: My App.app is unsigned, which Intel Macs accept'
+build macos-x64 dmg app REFUSAL="$unsigned"$'\nIn subcomponent: /My App.app/Contents/a.dylib\nIn architecture: x86_64'
+check 'a signed x64 app with an unsigned library fails' failed_with \
+  "sample-canary-macos-x64.dmg: the signature of My App.app is not valid: $unsigned"
 
 exit "$failed"
