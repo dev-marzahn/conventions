@@ -1,0 +1,202 @@
+name: Android APK
+
+on:
+  workflow_call:
+    inputs:
+      app-name:
+        description: The first part of every file name
+        type: string
+        required: true
+      version:
+        description: The version the app is built with, X.Y.Z or, on canary and nightly, a prerelease version as prerelease-version.yml gives it; a leading v is dropped
+        type: string
+        required: true
+      channel:
+        description: canary, nightly or release; canary and nightly stand in the file names in place of the version
+        type: string
+        required: true
+      commit:
+        description: The full SHA of the commit to build; the run's own commit when empty
+        type: string
+        default: ''
+      environment:
+        description: The GitHub environment that holds the secrets; when empty, release for a release and canary for a canary or nightly
+        type: string
+        default: ''
+      apk-task:
+        description: The Gradle task that builds the signed release APK
+        type: string
+        default: ':androidApp:assembleRelease'
+      app-directory:
+        description: The app module, relative to working-directory; its build/outputs holds the APKs and the R8 mapping file
+        type: string
+        default: androidApp
+      abis:
+        description: The ABIs the build splits into, separated by spaces or line breaks; empty expects one APK
+        type: string
+        default: ''
+      attach-mapping:
+        description: Whether to upload the R8 mapping file beside the APKs
+        type: boolean
+        default: false
+      build-secret-names:
+        description: The environment variables the Gradle task reads BUILD_SECRET_1 and BUILD_SECRET_2 from, in that order, one per line; each starts with a capital letter and is not one the build already uses
+        type: string
+        default: ''
+      java-version:
+        description: The JDK the build runs on
+        type: string
+        default: '25'
+      java-distribution:
+        description: The JDK's distribution, as actions/setup-java names it
+        type: string
+        default: temurin
+      working-directory:
+        description: The directory holding the Gradle build, relative to the repository root
+        type: string
+        default: .
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        description: The keystore file, base64-encoded; without it or another signing secret a canary or nightly builds nothing and a release fails
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        description: The keystore's password
+        required: false
+      ANDROID_KEY_ALIAS:
+        description: The signing key's alias in the keystore
+        required: false
+      ANDROID_KEY_PASSWORD:
+        description: The signing key's password
+        required: false
+      BUILD_SECRET_1:
+        description: The secret for the first name in build-secret-names; without it a canary or nightly warns and a release fails
+        required: false
+      BUILD_SECRET_2:
+        description: The secret for the second name in build-secret-names
+        required: false
+    outputs:
+      built:
+        description: Whether the run left the signed files in the artifact android-apk, true or false
+        value: ${{ jobs.build.outputs.built }}
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Check the inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      label: ${{ steps.plan.outputs.label }}
+      environment: ${{ steps.plan.outputs.environment }}
+      build-secret-names: ${{ steps.plan.outputs.build-secret-names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          sparse-checkout: .github/android-apk
+          persist-credentials: false
+      - id: plan
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          APP_NAME: ${{ inputs.app-name }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          BUILD_SECRET_NAMES: ${{ inputs.build-secret-names }}
+        run: .github/android-apk/plan.sh
+  build:
+    name: Build the APK
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    environment: ${{ needs.plan.outputs.environment }}
+    outputs:
+      built: ${{ steps.upload.outcome == 'success' }}
+    env:
+      SCRIPTS: .android-apk/.github/android-apk
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      BUILD_SECRET_NAMES: ${{ needs.plan.outputs.build-secret-names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .android-apk
+          sparse-checkout: |
+            .github/android-apk
+            .github/android-signing
+          persist-credentials: false
+      - name: Check that the secrets are there
+        id: secrets
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          ENVIRONMENT: ${{ needs.plan.outputs.environment }}
+          HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != 0 || contains(secrets.ANDROID_KEYSTORE_BASE64, '0') }}
+          HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != 0 || contains(secrets.ANDROID_KEYSTORE_PASSWORD, '0') }}
+          HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != 0 || contains(secrets.ANDROID_KEY_ALIAS, '0') }}
+          HAS_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != 0 || contains(secrets.ANDROID_KEY_PASSWORD, '0') }}
+          HAS_BUILD_SECRET_1: ${{ secrets.BUILD_SECRET_1 != 0 || contains(secrets.BUILD_SECRET_1, '0') }}
+          HAS_BUILD_SECRET_2: ${{ secrets.BUILD_SECRET_2 != 0 || contains(secrets.BUILD_SECRET_2, '0') }}
+        run: '"$SCRIPTS/check-secrets.sh"'
+      - if: steps.secrets.outputs.can-sign == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: ${{ inputs.java-distribution }}
+          java-version: ${{ inputs.java-version }}
+      - if: steps.secrets.outputs.can-sign == 'true'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Prepare the signing key
+        if: steps.secrets.outputs.can-sign == 'true'
+        uses: ./.android-apk/.github/android-signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Run the Gradle task
+        if: steps.secrets.outputs.can-sign == 'true'
+        env:
+          ORG_GRADLE_PROJECT_conventionsVersion: ${{ needs.plan.outputs.version }}
+          ORG_GRADLE_PROJECT_conventionsChannel: ${{ inputs.channel }}
+          APK_TASK: ${{ inputs.apk-task }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_SECRET_1: ${{ secrets.BUILD_SECRET_1 }}
+          BUILD_SECRET_2: ${{ secrets.BUILD_SECRET_2 }}
+        run: '"$SCRIPTS/build.sh"'
+      - name: Check and name the files
+        if: steps.secrets.outputs.can-sign == 'true'
+        env:
+          APP_DIRECTORY: ${{ inputs.app-directory }}
+          APP_NAME: ${{ inputs.app-name }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          LABEL: ${{ needs.plan.outputs.label }}
+          ABIS: ${{ inputs.abis }}
+          ATTACH_MAPPING: ${{ inputs.attach-mapping }}
+        run: |
+          "$SCRIPTS/collect.sh" "$WORKING_DIRECTORY/$APP_DIRECTORY" "$APP_NAME" "$VERSION" "$LABEL" "$RUNNER_TEMP/android-apk"
+      - id: upload
+        if: steps.secrets.outputs.can-sign == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-apk
+          path: ${{ runner.temp }}/android-apk
+          if-no-files-found: error
+          overwrite: true

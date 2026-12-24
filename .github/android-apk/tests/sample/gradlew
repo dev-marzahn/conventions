@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec java -jar ../../../../gradle/wrapper/gradle-wrapper.jar "$@"

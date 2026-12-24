@@ -1,0 +1,62 @@
+name: Android release
+run-name: Android release ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z
+        type: string
+        required: true
+      nightly:
+        description: The commit of the nightly; empty takes the current nightly
+        type: string
+        default: ''
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/promote-nightly.yml@TESTED_COMMIT
+    with:
+      version: ${{ inputs.version }}
+      nightly: ${{ inputs.nightly }}
+      nightly-workflow: android-nightly.yml
+
+  apk:
+    needs: check
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/android-apk.yml@TESTED_COMMIT
+    with:
+      app-name: conventions-sandbox
+      version: ${{ needs.check.outputs.version }}
+      channel: release
+      commit: ${{ needs.check.outputs.commit }}
+      build-secret-names: SIGNING_ENVIRONMENT
+      working-directory: android
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      BUILD_SECRET_1: ${{ secrets.SIGNING_ENVIRONMENT }}
+
+  release:
+    needs: [check, apk]
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@TESTED_COMMIT
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
+      assets-artifact: android-apk

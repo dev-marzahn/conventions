@@ -63,7 +63,39 @@ refuse() {
 
 push_to_default_branch() { printf '%s %s\n' "$1" "$2" >default_branch; }
 
+compare() {
+  local base=$1 head=$2 status=DIVERGED
+  if [ "$base" = "$head" ]; then
+    status=IDENTICAL
+  elif git -C "$FAKE_GH_REMOTE" merge-base --is-ancestor "$base" "$head"; then
+    status=AHEAD
+  elif git -C "$FAKE_GH_REMOTE" merge-base --is-ancestor "$head" "$base"; then
+    status=BEHIND
+  fi
+  printf '{"status":"%s"}' "$status"
+}
+
+record_upload() {
+  local asset path
+  while [ "$1" != -- ]; do shift; done
+  shift
+  for asset in "$@"; do
+    path=${asset%%#*}
+    jq -n --arg name "${path##*/}" --arg label "${asset#*#}" '{$name, $label, state: "uploaded"}'
+  done | jq -s '{assets: .}' >inventory
+}
+
 case "$*" in
+  'api graphql '*" -f tag=refs/tags/$channel -f commit="*)
+    [ "$failure" != comparison ] || fail_gh comparison
+    if sha=$(read_tag); then
+      default_branch=$(git -C "$FAKE_GH_REMOTE" rev-parse HEAD)
+      printf '{"data":{"repository":{"channel":{"target":{"oid":"%s"},"toCommit":%s,"toDefaultBranch":%s}}}}\n' \
+        "$sha" "$(compare "$sha" "$(field commit "$@")")" "$(compare "$sha" "$default_branch")"
+    else
+      echo '{"data":{"repository":{"channel":null}}}'
+    fi
+    exit 0 ;;
   'api graphql '*'owner=o -f name=r -f commit='*)
     [ "$failure" != lookup ] || fail_gh lookup
     built=$(field commit "$@")
@@ -100,15 +132,12 @@ case "$*" in
     exit 0 ;;
   'release upload '*)
     [ "$failure" != upload ] || fail_gh upload
+    record_upload "$@"
     [ "$failure" != overtaken-at-upload ] || push_to_default_branch "$FAKE_GH_NEWEST" changed-workflows
     exit 0 ;;
   'api repos/o/r/releases/2')
     [ "$failure" != inventory ] || fail_gh inventory
-    if [ "$failure" = empty ] || [ -z "${FAKE_GH_COMMIT:-}" ]; then
-      printf '{"assets":[]}\n'
-      exit 0
-    fi
-    printf '{"assets":[{"name":"app.zip","label":"app.zip (%s)","state":"uploaded"}]}\n' "$FAKE_GH_COMMIT"
+    cat inventory
     exit 0 ;;
   'api --method POST repos/o/r/releases '*)
     [ "$failure" != first ] || fail_gh first
@@ -119,6 +148,7 @@ case "$*" in
     fi
     field tag_name "$@" >draft2_tag
     field target_commitish "$@" >draft2_sha
+    echo '{"assets":[]}' >inventory
     if body=$(field body "$@") && [[ $body == @* ]]; then
       cp "${body#@}" published-body.md
     fi

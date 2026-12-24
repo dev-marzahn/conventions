@@ -1,0 +1,61 @@
+name: Android nightly
+run-name: Android nightly of ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  version:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@TESTED_COMMIT
+
+  apk:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/android-apk.yml@TESTED_COMMIT
+    with:
+      app-name: conventions-sandbox
+      version: ${{ needs.version.outputs.version }}
+      channel: nightly
+      build-secret-names: SIGNING_ENVIRONMENT
+      working-directory: android
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      BUILD_SECRET_1: ${{ secrets.SIGNING_ENVIRONMENT }}
+
+  installer-placeholder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo 'Stands in for a desktop installer' >conventions-sandbox-nightly-linux-x64.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-installers-linux-x64
+          path: conventions-sandbox-nightly-linux-x64.txt
+          if-no-files-found: error
+
+  publish:
+    needs: [version, apk, installer-placeholder]
+    if: needs.apk.outputs.built == 'true'
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@TESTED_COMMIT
+    with:
+      channel: nightly
+      built-version: ${{ needs.version.outputs.version }}
+      assets-artifact: '{android-apk,desktop-installers-*}'
+      required-assets: |
+        conventions-sandbox-nightly.apk
+        conventions-sandbox-nightly-linux-x64.txt

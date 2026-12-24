@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+. "$(dirname "$0")/is-blank.sh"
+
 secret_names=(
   ANDROID_KEYSTORE_BASE64
   ANDROID_KEYSTORE_PASSWORD
   ANDROID_KEY_ALIAS
   ANDROID_KEY_PASSWORD
 )
-
-is_blank() {
-  [[ -z ${1//[[:space:]]/} ]]
-}
 
 missing=()
 for name in "${secret_names[@]}"; do
