@@ -27,18 +27,19 @@ on:
 permissions: {}
 
 jobs:
-  publish:
-    name: Publish the release
+  prepare:
+    name: Prepare the release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     env:
       COMMIT: ${{ inputs.commit }}
       VERSION: ${{ inputs.version }}
       ASSETS_ARTIFACT: ${{ inputs.assets-artifact }}
+      CHECKED_ARTIFACT: .checked-release
       SCRIPTS: .release/workflows/.github/prerelease
     steps:
       - name: Check the inputs
@@ -65,6 +66,8 @@ jobs:
           pattern: ${{ inputs.assets-artifact }}
           path: ${{ env.ASSETS_DIR }}
           merge-multiple: false
+      - name: Leave out the release that an earlier attempt checked
+        run: rm -rf "${ASSETS_DIR:?}/$CHECKED_ARTIFACT"
       - name: Add the repository's files
         if: inputs.repo-files != ''
         env:
@@ -77,21 +80,63 @@ jobs:
           cat "$NOTES_FILE" >>"$GITHUB_STEP_SUMMARY"
       - name: Check the assets
         run: '"$SCRIPTS/check-assets.sh"'
+      - name: Pack the checked release
+        run: '"$SCRIPTS/pack-release.sh" "$RUNNER_TEMP/checked-release"'
+      - name: Hand the checked release to the publish job
+        id: upload
+        if: ${{ !inputs.dry-run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.CHECKED_ARTIFACT }}
+          path: ${{ runner.temp }}/checked-release
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    name: Publish the release
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      COMMIT: ${{ inputs.commit }}
+      VERSION: ${{ inputs.version }}
+      SCRIPTS: .release/workflows/.github/prerelease
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release/workflows
+          sparse-checkout: .github/prerelease
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          path: ${{ runner.temp }}/checked-release
       - name: List the checksums to attest
         id: checksums
         run: |
-          "$SCRIPTS/checksums.sh" "$RUNNER_TEMP/assets.list" >"$RUNNER_TEMP/attested-files.sha256"
-          if [ -s "$RUNNER_TEMP/attested-files.sha256" ]; then echo 'any=true' >>"$GITHUB_OUTPUT"; fi
+          if [ -d "$RUNNER_TEMP/checked-release/assets" ]; then
+            cd "$RUNNER_TEMP/checked-release/assets"
+            sha256sum -- * >"$RUNNER_TEMP/attested-files.sha256"
+            echo 'any=true' >>"$GITHUB_OUTPUT"
+          fi
       - name: Attest the assets
-        if: ${{ !inputs.dry-run && steps.checksums.outputs.any == 'true' }}
+        if: steps.checksums.outputs.any == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-checksums: ${{ runner.temp }}/attested-files.sha256
       - name: Tag the commit and publish the GitHub release
-        if: ${{ !inputs.dry-run }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=()
-          while IFS= read -r -d '' file; do assets+=("$file"); done <"$RUNNER_TEMP/assets.list"
-          "$SCRIPTS/publish-promotion.sh" "$COMMIT" "$VERSION" "$NOTES_FILE" ${assets[@]+"${assets[@]}"}
+          shopt -s nullglob
+          "$SCRIPTS/publish-promotion.sh" "$COMMIT" "$VERSION" "$RUNNER_TEMP/checked-release/notes.md" \
+            "$RUNNER_TEMP/checked-release/assets"/*

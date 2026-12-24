@@ -13,19 +13,17 @@ from pathlib import Path
 
 _, workflows, directory = sys.argv
 restore_and_read_the_channel = {"previous", "newer"}
-token_steps_before_the_files = {
-    "publish-prerelease": restore_and_read_the_channel,
-    "publish-promotion": set(),
-    "release": set(),
-}
-for name, allowed in token_steps_before_the_files.items():
-    steps = yaml.safe_load((Path(workflows) / f"{name}.yml").read_text())["jobs"]["publish"]["steps"]
+job_that_adds_the_files = {"publish-prerelease": "publish", "publish-promotion": "prepare", "release": "prepare"}
+for name, job in job_that_adds_the_files.items():
+    steps = yaml.safe_load((Path(workflows) / f"{name}.yml").read_text())["jobs"][job]["steps"]
     order = [step.get("name", step.get("uses", "").split("@")[0]) for step in steps]
     add = order.index("Add the repository's files")
-    first_to_publish = next(
-        i for i, step in enumerate(steps) if "GH_TOKEN" in step.get("env", {}) and step.get("id") not in allowed
-    )
-    if not order.index("actions/download-artifact") < add < first_to_publish:
+    can_publish = [
+        i
+        for i, step in enumerate(steps)
+        if "GH_TOKEN" in step.get("env", {}) and step.get("id") not in restore_and_read_the_channel
+    ]
+    if not order.index("actions/download-artifact") < add < min(can_publish, default=len(steps)):
         sys.exit(f"FAIL: {name} must add the files after the download and before any step that can publish")
     (Path(directory) / name).write_text(steps[add]["run"])
 PYTHON
