@@ -125,7 +125,7 @@ expect_release() {
   apk=$(apk_of "$tag")
   call "downloading the files of $tag" release download "$tag" --clobber --repo "$sandbox" --dir "$(dirname "$apk")"
   CERTIFICATE_SHA256=$certificate VERSION=$version METADATA=$commit$'\n'$signing_marker \
-    "$here/sample/check.sh" "$(dirname "$apk")" "$(basename "$apk")=$(version_code_for "$version")" "$@"
+    "$here/sample/check.sh" "$(dirname "$apk")" "$(basename "$apk")=$(version_code_for "$version")" SHA256SUMS "$@"
   echo "Built from $commit, signed in the environment $signing_environment with the certificate $certificate"
   ls "$(dirname "$apk")"
 }
