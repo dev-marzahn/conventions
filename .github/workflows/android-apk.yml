@@ -102,7 +102,9 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          sparse-checkout: .github/android-apk
+          sparse-checkout: |
+            .github/android-apk
+            .github/app-build
           persist-credentials: false
       - id: plan
         env:

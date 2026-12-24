@@ -93,7 +93,9 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          sparse-checkout: .github/desktop-installers
+          sparse-checkout: |
+            .github/app-build
+            .github/desktop-installers
           persist-credentials: false
       - id: plan
         env:

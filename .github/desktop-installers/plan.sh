@@ -6,20 +6,8 @@ refuse() {
   exit 1
 }
 
-[[ $APP_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
-  refuse "app-name may hold only letters, digits, dots, dashes and underscores, since it starts every file name, not '$APP_NAME'"
-[[ $VERSION =~ ^v?([0-9]+\.[0-9]+\.[0-9]+(\+[0-9]+\.[0-9a-f]{7,40})?)$ ]] ||
-  refuse "version must be X.Y.Z or X.Y.Z+<commits>.<sha>, not '$VERSION'"
-version=${BASH_REMATCH[1]}
-case $CHANNEL in
-  canary | nightly) label=$CHANNEL ;;
-  release)
-    [[ $version != *+* ]] || refuse "a release needs a version X.Y.Z, not '$VERSION'"
-    label=$version
-    ;;
-  *) refuse "channel must be canary, nightly or release, not '$CHANNEL'" ;;
-esac
-[[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || refuse "commit must be a full commit SHA, not '$COMMIT'"
+version_and_label=$("$(dirname "$0")/../app-build/check-inputs.sh")
+read -r version label <<<"$version_and_label"
 [[ -z $MAX_INSTALLER_MB || $MAX_INSTALLER_MB =~ ^[1-9][0-9]*$ ]] ||
   refuse "max-installer-mb must be a whole number above 0, not '$MAX_INSTALLER_MB'"
 [[ -z $LINUX_APP_TASK || (-n $APPIMAGE_DESKTOP_ENTRY && -n $APPIMAGE_ICON) ]] ||
