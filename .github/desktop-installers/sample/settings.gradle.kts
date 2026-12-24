@@ -19,3 +19,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "desktop-installers-sample"
+
+include(":throwing")
+project(":throwing").buildFileName = "../build.gradle.kts"

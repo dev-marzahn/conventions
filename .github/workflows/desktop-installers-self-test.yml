@@ -21,24 +21,51 @@ jobs:
       version: 1.2.3+45.abcdef0
       channel: canary
       commit: ${{ github.event.pull_request.head.sha }}
-      macos-app-task: createReleaseDistributable
-      msi-task: packageReleaseMsi
-      deb-task: packageReleaseDeb
-      linux-app-task: createReleaseDistributable
+      macos-app-task: :createReleaseDistributable
+      msi-task: :packageReleaseMsi
+      deb-task: :packageReleaseDeb
+      linux-app-task: :createReleaseDistributable
       appimage-desktop-entry: .github/desktop-installers/sample/packaging/sample.desktop
       appimage-icon: .github/desktop-installers/sample/packaging/sample.png
       max-installer-mb: '200'
       working-directory: .github/desktop-installers/sample
-  broken:
+  no-deb:
     if: github.event.label.name == 'desktop-installers-self-test'
     permissions:
       contents: read
     uses: ./.github/workflows/desktop-installers.yml
     with:
-      app-name: broken
+      app-name: no-deb
       version: 1.2.3
       channel: release
-      deb-task: createDistributable
+      deb-task: :createDistributable
+      working-directory: .github/desktop-installers/sample
+  throwing:
+    if: github.event.label.name == 'desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-installers.yml
+    with:
+      app-name: throwing
+      version: 1.2.3
+      channel: release
+      macos-app-task: :throwing:createReleaseDistributable
+      msi-task: :throwing:packageReleaseMsi
+      deb-task: :throwing:packageReleaseDeb
+      linux-app-task: :throwing:createReleaseDistributable
+      appimage-desktop-entry: .github/desktop-installers/sample/packaging/sample.desktop
+      appimage-icon: .github/desktop-installers/sample/packaging/sample.png
+      working-directory: .github/desktop-installers/sample
+  changed-after-signing:
+    if: github.event.label.name == 'desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-installers.yml
+    with:
+      app-name: changed-after-signing
+      version: 1.2.3
+      channel: release
+      macos-app-task: :createDistributableChangedAfterSigning
       working-directory: .github/desktop-installers/sample
   installers:
     name: Check the ${{ matrix.system }} installers
@@ -79,8 +106,8 @@ jobs:
           read -ra names <<<"$NAMES"
           .github/desktop-installers/sample/check.sh installers "${names[@]}"
   expected:
-    name: Only the broken caller failed, for its own cause
-    needs: [installers, broken]
+    name: Only the broken callers failed, each for its own cause
+    needs: [sample, installers, no-deb, throwing, changed-after-signing]
     if: ${{ !cancelled() && github.event.label.name == 'desktop-installers-self-test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -88,13 +115,37 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
+      SAMPLE: ${{ needs.sample.result }}
       INSTALLERS: ${{ needs.installers.result }}
-      CAUSE: createDistributable left no .deb file in build/compose/binaries
     steps:
       - run: |
-          [ "$INSTALLERS" = success ] || { echo "::error::The check of the sample's installers ended in $INSTALLERS"; exit 1; }
-          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "broken / Build the linux-x64 installers" and .conclusion == "failure") | .id')
-          [ -n "$job" ] || { echo '::error::The broken caller did not fail in its Linux build'; exit 1; }
-          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
-          grep -F -- "##[error]$CAUSE" job.log || { echo "::error::The broken caller's log does not say: $CAUSE"; exit 1; }
+          unexpected=0
+          report() {
+            echo "::error::$1"
+            unexpected=1
+          }
+          failed_with() {
+            local caller=$1 platform=$2 cause=$3 job
+            job=$(jq -r --arg name "$caller / Build the $platform installers" \
+              '.jobs[] | select(.name == $name and .conclusion == "failure") | .id' jobs.json)
+            if [ -z "$job" ]; then
+              report "$caller did not fail on $platform"
+            elif ! gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log; then
+              report "The log of $caller on $platform could not be read"
+            elif ! grep -E -- "##\[error\]$cause" job.log; then
+              report "The log of $caller on $platform does not say: $cause"
+            fi
+          }
+
+          [ "$SAMPLE" = success ] || report "The working caller, sample, ended in $SAMPLE"
+          [ "$INSTALLERS" = success ] || report "The check of the installers from sample ended in $INSTALLERS"
+
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          failed_with no-deb linux-x64 ':createDistributable left no \.deb file in build/compose/binaries'
+          failed_with changed-after-signing macos-arm64 \
+            'changed-after-signing-1\.2\.3-macos-arm64\.dmg: the signature of Sample\.app is not valid: a sealed resource is missing or invalid'
+          for installer in macos-arm64.dmg macos-x64.dmg windows-x64.msi linux-x64.deb linux-x64.AppImage; do
+            failed_with throwing "${installer%.*}" \
+              "throwing-1\.2\.3-${installer/./\\.}: the app failed: .*java\.lang\.VerifyError: planted on the first frame"
+          done
+          exit "$unexpected"

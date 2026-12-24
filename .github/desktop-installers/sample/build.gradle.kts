@@ -25,6 +25,22 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Sample"
             packageVersion = providers.gradleProperty("conventionsPackageVersion").get()
+            modules("java.instrument")
         }
+    }
+}
+
+val macosApp = layout.buildDirectory.dir("compose/binaries/main-release/app/Sample.app")
+
+val verifySignature = tasks.register<Exec>("verifySignature") {
+    dependsOn("createReleaseDistributable")
+    commandLine("codesign", "--verify", "--deep", "--strict", macosApp.get().asFile.path)
+}
+
+tasks.register("createDistributableChangedAfterSigning") {
+    dependsOn(verifySignature)
+    val addedFile = macosApp.map { it.file("Contents/added-after-signing.txt") }
+    doLast {
+        addedFile.get().asFile.writeText("added after signing")
     }
 }
