@@ -17,7 +17,7 @@ It is internal: built for those apps alone, with no promise of support or stabil
 | The plugin `conventions.feature-flags` | `com.github.dev-marzahn.conventions:plugins` | [Feature flags](docs/flags.md) |
 | The JUnit 4 category `Heavy`, the time limit on fast tests with its `@TimeLimit`, and the test filter behind `affectedTest`, which `conventions.test-tiers` adds to the unit tests | `com.github.dev-marzahn.conventions:testing` | [Test tiers](docs/quality.md#test-tiers) |
 | The detekt rule set `conventions` | `com.github.dev-marzahn.conventions:rules` | [Detekt rules](docs/rules.md) |
-| The workflows `gradle-check.yml`, `command-check.yml`, `pr-size.yml`, `release-build.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `nightly.yml`, `command-nightly.yml`, `smoke.yml`, `desktop-installers.yml`, `retry-unacquired-jobs.yml`, `promote-nightly.yml`, `publish-promotion.yml`, `npm-package.yml`, `npm-publish.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
+| The workflows `gradle-check.yml`, `command-check.yml`, `pr-size.yml`, `release-build.yml`, `android-apk.yml`, `prerelease-version.yml`, `publish-prerelease.yml`, `nightly.yml`, `command-nightly.yml`, `smoke.yml`, `desktop-installers.yml`, `retry-unacquired-jobs.yml`, `promote-nightly.yml`, `publish-promotion.yml`, `npm-package.yml`, `npm-publish.yml`, `release.yml` | `dev-marzahn/conventions/.github/workflows/<file>` | [Reusable workflows](docs/workflows.md) |
 | The action that sets flaky tests aside in a Vitest repo | `dev-marzahn/conventions/.github/flaky-tests` | [Flaky tests in a Vitest repo](docs/workflows.md#in-a-vitest-repo) |
 | The Android signing action | `dev-marzahn/conventions/.github/android-signing` | [Signing](docs/workflows.md#signing) |
 | The drift check `drift.yml` | `dev-marzahn/conventions/.github/workflows/drift.yml` | [The drift check](docs/keeping-up.md#the-drift-check) |
@@ -33,7 +33,7 @@ A consumer names one release tag, `X.Y.Z`, everywhere it uses this repo:
 | `settings.gradle.kts`, `pluginManagement`, for every `conventions.*` id | `useModule("com.github.dev-marzahn.conventions:plugins:X.Y.Z")` | [Applying the plugins](docs/plugins.md#applying-them) |
 | A job in `.github/workflows/` | `uses: dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z` | [Reusable workflows](docs/workflows.md) |
 | The test step of a Vitest repo's pull request job in `.github/workflows/` | `uses: dev-marzahn/conventions/.github/flaky-tests@X.Y.Z` | [Flaky tests in a Vitest repo](docs/workflows.md#in-a-vitest-repo) |
-| A build job's step in `.github/workflows/` | `uses: dev-marzahn/conventions/.github/android-signing@X.Y.Z` | [Signing](docs/workflows.md#signing) |
+| A step in `.github/workflows/`, in a job of your own that signs an APK | `uses: dev-marzahn/conventions/.github/android-signing@X.Y.Z` | [Signing](docs/workflows.md#signing) |
 
 A build that applies `conventions.detekt` pins no rules artifact ([detekt](docs/quality.md#detekt)); one without it
 pins the rules as in [turning the rules on](docs/rules.md#turning-the-rules-on).

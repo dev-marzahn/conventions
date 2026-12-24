@@ -1,0 +1,47 @@
+name: Android canary
+run-name: Android canary of ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  version:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@TESTED_COMMIT
+
+  apk:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/android-apk.yml@TESTED_COMMIT
+    with:
+      app-name: conventions-sandbox
+      version: ${{ needs.version.outputs.version }}
+      channel: canary
+      build-secret-names: SIGNING_ENVIRONMENT
+      working-directory: android
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      BUILD_SECRET_1: ${{ secrets.SIGNING_ENVIRONMENT }}
+
+  publish:
+    needs: [version, apk]
+    if: needs.apk.outputs.built == 'true'
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@TESTED_COMMIT
+    with:
+      channel: canary
+      built-version: ${{ needs.version.outputs.version }}
+      assets-artifact: android-apk
+      required-assets: conventions-sandbox-canary.apk

@@ -141,6 +141,7 @@ warnings as errors.
 | `targetSdk` | | 37 | | 37 |
 | Kotlin warnings are errors | yes | yes | yes | yes |
 | [Incremental compilation of common code](#incremental-compilation-of-common-code) | off | | | |
+| Version | | [from the property `conventionsVersion`](#the-apps-version) | | |
 | Release build | | minified, resources shrunk, `proguard-android-optimize.txt`, [signed from the environment](#signing-the-release-build) | | |
 
 `conventions.android-smoke` sets only [the smoke build](#the-smoke-build).
@@ -151,9 +152,10 @@ Each plugin writes its values into the Kotlin and Android DSL when it is applied
 after it, so a value set there wins. The `-Xjdk-release` and Java `release` levels follow the JVM target the module
 ends up with.
 
-Every Android module sets its own `namespace`. An app also sets its application id, version and ProGuard files;
-`proguardFiles(...)` in its release build type adds to the shared one. Its release signing comes from the
-environment ([signing the release build](#signing-the-release-build)).
+Every Android module sets its own `namespace`. An app also sets its application id and ProGuard files;
+`proguardFiles(...)` in its release build type adds to the shared one. It sets no version, which comes from
+[a Gradle property](#the-apps-version), and no release signing, which comes from the environment
+([signing the release build](#signing-the-release-build)).
 
 A KMP library:
 
@@ -240,6 +242,66 @@ extra["kotlin.jvm.enableIncrementalCompilationOfCommonSources"] = "true"
 Don't add the workaround KT-90955 names,
 `kotlin.internal.jvm.enableKmpClasspathMetadataForIncrementalCompilation=false`. With it, common code sees the
 declarations in `jvmMain`, so correct code can fail to compile and broken code can compile.
+
+## The app's version
+
+`conventions.android-app` sets the app's `versionName` and `versionCode` from the Gradle property `conventionsVersion`.
+[`android-apk.yml`](workflows.md#signed-apk) passes it on every canary, nightly and release.
+
+| `conventionsVersion` | `versionName` | `versionCode` |
+| --- | --- | --- |
+| `102.11.0`, a release | `102.11.0` | 102120000 |
+| `102.11.0+5.abc1234`, a canary or nightly | `102.11.0+5.abc1234` | 102120000 |
+| Not set, as on a developer's machine | `0.0.0` | 10000 |
+
+A leading `v` is dropped. Any other format fails the build. The first number can be at most 2098, the other two at most
+99.
+
+**A build outside CI has to pass the property itself**, or it gets version `0.0.0`. For F-Droid, which builds from the
+release's tag, put `conventionsVersion=1.2.3` under `gradleprops` in the recipe
+([F-Droid's docs](https://f-droid.org/docs/Build_Metadata_Reference/#build_gradleprops)). On the command line:
+
+```sh
+./gradlew assembleRelease -PconventionsVersion=1.2.3
+```
+
+### How versionCodes are ordered
+
+For the version `X.Y.Z`, the `versionCode` is 10000 + X × 1000000 + Y × 10000 + Z × 100, plus a number for the ABI if
+the build [splits by ABI](https://developer.android.com/build/configure-apk-splits):
+
+| APK | Added |
+| --- | --- |
+| Without splits, or the universal APK | 0 |
+| `armeabi-v7a` | 1 |
+| `x86` | 2 |
+| `arm64-v8a` | 3 |
+| `x86_64` | 4 |
+
+The build fails on a split for any other ABI.
+
+A higher version always has a higher code, whatever the ABI, so it installs over a lower one. A canary or nightly has the
+code of the release it counts from: `102.11.0+5.abc1234` has the one of `102.11.0`. All prereleases between two releases
+therefore share a code, and Android doesn't stop someone from installing an older canary over a newer one.
+
+Before an app's first release, [its canaries count from `100.0.0`](workflows.md#prerelease-version-and-publication). A
+first release with a lower version, such as `0.1.0`, can't be installed over them.
+
+### Moving an app to it
+
+Remove the app's own `versionName` and `versionCode`, the `versionNameSuffix` of its `release` build type and product
+flavors, and any code in `androidComponents` that sets a `versionCode` for each ABI. The plugin keeps what the app sets:
+
+- **Its own `versionCode`**, in `defaultConfig`, a product flavor or `onVariants`, replaces the shared one, and no build
+  fails.
+- **Its own `versionName` or a `versionNameSuffix`** makes `android-apk.yml` fail, because the APK must have the version
+  the workflow was given.
+
+Android refuses an update with a lower `versionCode`, so check first that the next version's code is at least the highest
+one your users have.
+
+Your build script can read the shared version from `defaultConfig.versionName`, but `defaultConfig.versionCode` is null
+there: the plugin sets the code on each APK.
 
 ## Signing the release build
 
@@ -387,6 +449,8 @@ An app that moves its modules onto these plugins meets these failures, each with
   already created a signing config named `release`, so the module's `signingConfigs.create("release")` is a
   duplicate. Remove the app's signing config and its signing steps in CI, and use the
   [four variables](#signing-the-release-build).
+- **An app's own `versionName` fails its APK build in CI**, and its own `versionCode` replaces the shared one without a
+  failure. [Remove both](#moving-an-app-to-it).
 - **JUnit 4 tests**: see [how to run them in the test tiers](quality.md#test-tiers).
 - **A module's own `kotlin-test-junit` conflicts with `kotlin-test-junit5`**: both provide the capability
   `org.jetbrains.kotlin:kotlin-test-framework-impl`. Remove `kotlin-test-junit` from the module's test dependencies

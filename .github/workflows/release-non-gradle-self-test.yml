@@ -32,4 +32,5 @@ jobs:
       lint-task: ''
       nightly-workflow: ''
       assets-artifact: non-gradle-asset
+      repo-files: .gitignore
       dry-run: true

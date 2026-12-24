@@ -115,16 +115,16 @@ env:
 
 Do the same in your nightly workflow with `nightly`. Gradle reads the variable as the property `conventionsChannel`.
 Leave it out of your check and release workflows. The shared `nightly.yml` sets `nightly` for the tests it runs
-([which flags the release's tests ran with](workflows.md#with-gradle)). Two shared workflows take the channel as their
-`channel` input: [`smoke.yml`](workflows.md#the-smoke-job) and
+([which flags the release's tests ran with](workflows.md#with-gradle)). Three shared workflows take the channel as their
+`channel` input: [`smoke.yml`](workflows.md#the-smoke-job), and [`android-apk.yml`](workflows.md#signed-apk) and
 [`desktop-installers.yml`](workflows.md#desktop-installers), to which a release passes `release`.
 
 ### Reusable workflows that run Gradle
 
 GitHub does not pass a workflow's `env` to a reusable workflow it calls. Change every reusable workflow of your own
-that runs Gradle and that your canary or nightly calls: the one that builds the app, and any that runs Android Lint or
-tests. In each, declare a `channel` input under its `workflow_call`, unless it has one, and set the variable at its top
-level, beside any `env` entries already there:
+that runs Gradle and that your canary or nightly calls, such as one that runs Android Lint or tests. In each,
+declare a `channel` input under its `workflow_call`, unless it has one, and set the variable at its top level, beside any
+`env` entries already there:
 
 ```yaml
 on:
@@ -141,15 +141,10 @@ Keep the `release` fallback if the workflow also has a trigger of its own, such 
 `channel` input, and Gradle fails on an empty channel.
 
 Then pass the channel on every job that calls one of them, `canary` in your canary workflow and `nightly` in your
-nightly. For example, in a nightly, with your workflows' file names in place of `build-app.yml` and
-`android-lint.yml`:
+nightly. For example, in a nightly, with your workflow's file name in place of `android-lint.yml`:
 
 ```yaml
 jobs:
-  build:
-    uses: ./.github/workflows/build-app.yml
-    with:
-      channel: nightly
   lint:
     uses: ./.github/workflows/android-lint.yml
     with:
