@@ -29,12 +29,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - run: |
           docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color \
-            .github/workflows/*.yml .github/prerelease/tests/sandbox-promotion/.github/workflows/*.yml
+            .github/workflows/*.yml .github/prerelease/tests/sandbox-promotion/.github/workflows/*.yml \
+            .github/android-apk/tests/sandbox/.github/workflows/*.yml
       - run: |
           python3 -m venv "$RUNNER_TEMP/workflow-test"
           "$RUNNER_TEMP/workflow-test/bin/pip" install PyYAML==6.0.2
           PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/prerelease/test-workflows.sh
       - run: .github/prerelease/test-publish.sh
+      - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/prerelease/test-publish-guards.sh
       - run: .github/prerelease/test-notes.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/prerelease/test-recovery-fetch.sh
       - run: .github/prerelease/test-version.sh
@@ -54,4 +56,6 @@ jobs:
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/release-gating/test.sh
       - run: .github/release-gating/test-report/test.sh
       - run: .github/android-signing/test.sh
+      - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/android-apk/test.sh
+      - run: .github/android-apk/test-collect.sh
       - run: .github/npm/test.sh

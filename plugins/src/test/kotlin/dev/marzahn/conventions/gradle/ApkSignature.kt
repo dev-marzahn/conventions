@@ -34,16 +34,4 @@ internal fun exec(vararg command: String): ProcessOutput {
 internal fun isWindows(): Boolean =
     System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
 
-private fun apkSigner(): File {
-    val sdkRoot = requireNotNull(System.getenv("ANDROID_HOME")) {
-        "ANDROID_HOME is unset."
-    }
-    val buildTools = File(sdkRoot, "build-tools")
-    val executable = if (isWindows()) "apksigner.bat" else "apksigner"
-    val signer = buildTools.listFiles()
-        ?.filter { it.isDirectory }
-        ?.sortedByDescending { it.name }
-        ?.map { File(it, executable) }
-        ?.firstOrNull { it.isFile }
-    return requireNotNull(signer) { "No $executable found under $buildTools" }
-}
+private fun apkSigner(): File = androidBuildTool(if (isWindows()) "apksigner.bat" else "apksigner")

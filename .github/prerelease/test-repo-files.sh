@@ -12,13 +12,21 @@ import sys, yaml
 from pathlib import Path
 
 _, workflows, directory = sys.argv
-for name in ("publish-prerelease", "publish-promotion", "release"):
+restore_and_read_the_channel = {"previous", "newer"}
+token_steps_before_the_files = {
+    "publish-prerelease": restore_and_read_the_channel,
+    "publish-promotion": set(),
+    "release": set(),
+}
+for name, allowed in token_steps_before_the_files.items():
     steps = yaml.safe_load((Path(workflows) / f"{name}.yml").read_text())["jobs"]["publish"]["steps"]
     order = [step.get("name", step.get("uses", "").split("@")[0]) for step in steps]
     add = order.index("Add the repository's files")
-    first_with_token = next(i for i, step in enumerate(steps) if "GH_TOKEN" in step.get("env", {}))
-    if not order.index("actions/download-artifact") < add < first_with_token:
-        sys.exit(f"FAIL: {name} must add the files after the download and before any step that can change GitHub")
+    first_to_publish = next(
+        i for i, step in enumerate(steps) if "GH_TOKEN" in step.get("env", {}) and step.get("id") not in allowed
+    )
+    if not order.index("actions/download-artifact") < add < first_to_publish:
+        sys.exit(f"FAIL: {name} must add the files after the download and before any step that can publish")
     (Path(directory) / name).write_text(steps[add]["run"])
 PYTHON
 

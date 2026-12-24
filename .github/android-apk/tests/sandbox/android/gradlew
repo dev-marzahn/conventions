@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+git clone --quiet --depth 1 --revision="$(<conventions-commit)" https://github.com/dev-marzahn/conventions conventions
+exec conventions/gradlew "$@"
