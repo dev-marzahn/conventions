@@ -94,6 +94,24 @@ reconcile() {
   [ "$actual" != "$lost" ] || die "nothing published, but the $channel channel has its lost release of ${lost#*:} back; the next $channel run replaces it"
   [ "$actual" = "$CHANNEL_SNAPSHOT" ] || die 'unexpected channel state after recovery'
 }
+describe_channel() {
+  local release=${1%:*} tagged=${1#*:}
+  echo "${release:+release }${release:-no release} and ${tagged:+a tag on }${tagged:-no tag}"
+}
+confirm_channel() {
+  local built="$draft:$commit" waits_left state last_read
+  for ((waits_left = 12; ; waits_left--)); do
+    if state=$("$script_dir/snapshot.sh" "$repository" "$channel"); then
+      if [ "$state" = "$built" ]; then return; fi
+      last_read="the last read returned $(describe_channel "$state")"
+    else
+      last_read='the last read failed'
+    fi
+    [ "$waits_left" -gt 0 ] ||
+      die "published channel does not match the build: $last_read, expected $(describe_channel "$built")"
+    sleep 5
+  done
+}
 trap reconcile EXIT
 if [ -n "$old_id" ]; then
   [[ $previous =~ ^[0-9a-f]{40}$ ]] || die 'published release has no channel tag'
@@ -103,8 +121,7 @@ if [ -n "$old_id" ]; then
 fi
 promote "$draft"
 trap - EXIT
-actual=$("$script_dir/snapshot.sh" "$repository" "$channel")
-[ "$actual" = "$draft:$commit" ] || die 'published channel does not match the build'
+confirm_channel
 if [ -n "$superseded" ]; then
   "$script_dir/gh-call.sh" publish "DELETE $releases/$superseded (cleanup)" api --method DELETE "$releases/$superseded" >/dev/null ||
     echo "::warning::Superseded draft $superseded remains"
