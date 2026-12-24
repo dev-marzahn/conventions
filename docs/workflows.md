@@ -27,7 +27,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
 | `command-nightly.yml` | The heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
-| `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux | `contents: read` |
+| `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux and starts the app from each | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `docker-images.yml` | Builds the [Docker images](#docker-images) of a canary or nightly, checks them and pushes them without a tag | `contents: read`, `packages: write` |
 | `promote-docker-images.yml` | Puts the release's version on [the nightly's images](#promoting-an-image) | `actions: read`, `contents: read`, `packages: write` |
@@ -954,7 +954,7 @@ Gradle build:
 | `lint` in every module | no | no | yes | yes, unless a nightly passed on the commit |
 | Heavy tests, device tests | no | no | yes | yes, unless a nightly passed on the commit |
 | [The walk](#the-smoke-job) on the shrunk app | no | yes | yes, then random events | only as part of a nightly that passed on the commit |
-| [The desktop installers](#desktop-installers) build, and the AppImage starts | no | yes | yes | yes |
+| [The desktop installers](#desktop-installers) build, the app from each [draws its first screen, and its macOS signature is checked](#what-is-checked-in-each-installer) | no | yes | yes | yes |
 
 In a repo without Gradle:
 
@@ -2138,8 +2138,9 @@ It can also stop when it is about to publish:
 If the job `image-tags` fails, see [when an image run fails](#when-an-image-run-fails). If the job `apk` fails, see
 [what fails](#what-fails) in signing. If npm refuses the job `npm`, see
 [the package's settings on npm](#the-packages-settings-on-npm). If GitHub cancels a build job of `installers`, see
-[installers in a release](#installers-in-a-release). If a run fails with none of these messages, a build of your app, one
-of your own jobs or a call to GitHub failed. The log names it.
+[installers in a release](#installers-in-a-release). If a check of an installer fails there, see
+[when an installer fails a check](#when-an-installer-fails-a-check). If a run fails with none of these messages, a build
+of your app, one of your own jobs or a call to GitHub failed. The log names it.
 
 #### When GitHub refuses the tag
 
@@ -3045,7 +3046,8 @@ The workflow passes the version and the channel to Gradle as properties:
 | `conventionsChannel` | The `channel` input, which [`conventions.feature-flags`](flags.md) reads | `nightly` |
 
 Read the first two in the desktop module's `build.gradle.kts`, with a fallback for local builds. This example hands the
-full version to the app as the system property `app.version`:
+full version to the app as the system property `app.version`. It also adds the module that
+[the check of the first screen](#what-is-checked-in-each-installer) needs:
 
 ```kotlin
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
@@ -3058,6 +3060,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Example"
             packageVersion = providers.gradleProperty("conventionsPackageVersion").getOrElse("1.0.0")
+            modules("java.instrument")
         }
     }
 }
@@ -3077,12 +3080,96 @@ Icon=example
 Categories=Utility;
 ```
 
-The workflow starts the finished AppImage once on a virtual display, with an empty home directory. The build fails if
-the app exits within 10 seconds, or if it still runs 10 seconds after a SIGTERM.
+### What is checked in each installer
+
+A build job uploads its installers only after two checks:
+
+- **The macOS signature:** `codesign --verify --deep --strict` has to accept the app in the finished dmg. An unsigned
+  Apple silicon app fails, because Apple silicon Macs don't run it. An unsigned Intel app passes, and the log says that
+  it is unsigned. A broken signature fails on both. An ad hoc signature, which Compose gives an Apple silicon app that
+  has no signing identity, passes.
+- **The first screen:** the job starts the app from every installer it built, with an empty home directory. On Linux it
+  uses a virtual display. The app has 90 seconds to show a window with a drawing of at least two colours. The job reads
+  the app's output until five seconds after that. An uncaught exception or a `LinkageError`, such as a `VerifyError`,
+  fails the check even if the app keeps running. The job then asks the app to end, which it has to do within 10 seconds.
+
+If a check fails, the job fails and uploads nothing. With `installers` in the `needs` of the job that publishes, as in
+the examples for [a canary or nightly](#installers-in-a-canary-or-nightly) and [a release](#installers-in-a-release),
+nothing is published.
+
+The app needs the module `java.instrument`, through which the check sees what the app has drawn. Add it to
+`nativeDistributions`, as in [the example above](#the-version-in-the-app).
+
+The check of the first screen has limits:
+
+- An app that draws part of its first screen and then swallows an error passes.
+- A class that the app first loads on a later screen isn't checked.
+- A `LinkageError` in the output fails the check even if the app handled it.
+- On Windows, the check can miss a process that the app leaves behind, if the process that started it lived less than
+  0.1 seconds.
+
+### When an installer fails a check
+
+The run shows the error as an annotation, and `<file>` in it is the installer's name. If the app's start failed, its
+output is in the log of the step `Start the apps`, under `The output of <file>`. For a signature, the log of the step
+`Build the dmg` has all that `codesign` said.
+
+| Message | Likely cause | What to do |
+| --- | --- | --- |
+| `<file>: the app failed: ` and a `VerifyError`, `IncompatibleClassChangeError` or `ClassFormatError` | ProGuard changed a class of the release build so that Java refuses it | [Correct the ProGuard rules](#a-class-refused-after-proguard) |
+| `<file>: the app failed: ` and another exception | The app threw it and didn't catch it, or logged a `LinkageError`. After a `NoClassDefFoundError` or `NoSuchMethodError`, look for a class that ProGuard removed or a module missing from `modules(...)`. | Follow the stack trace in the output |
+| `<file>: the app did not draw its first screen within 90 seconds` | The app swallowed an error, waits for something that a fresh machine lacks, or shows no window or only one colour | Read the output, then start the packaged app with an empty home directory |
+| `<file>: the app exited with status <n> before it was asked to end` | The app crashed or ended itself | Read the output for the reason |
+| `<file>: the app was still running 10 seconds after it was asked to end` | A shutdown hook hangs, or a process that the app started still runs | Let the hook return, and end the app's processes in it |
+| `<file>: the app's runtime lacks the module java.instrument: add it to modules(...) in nativeDistributions` | The module isn't in the packaged runtime | Add `modules("java.instrument")`, as in [the example](#the-version-in-the-app) |
+| `<file>: the app could not be installed` | The installer is damaged, a deb needs a package that `apt-get` can't find, or an msi or deb doesn't hold exactly one `app/*.cfg` | Read the installer's error in the output |
+| `<file>: the check could not look at the app's first screen` | The check itself failed, for example on a skiko version that it can't read | Read the stack trace in the output and correct the check in this repository's `.github/desktop-installers/launch/` |
+| `<file>: the signature of <App>.app is not valid: a sealed resource is missing or invalid` | The build added, changed or removed files in the app's `Contents` after signing it. The log names them. | [Sign the app last](#files-added-after-signing) |
+| `<file>: the signature of <App>.app is not valid: ` and `invalid Info.plist (plist or signature have been modified)` or `invalid signature (code or signature have been modified)` | The build changed the app's `Info.plist` or its main program after signing it | [Sign the app last](#files-added-after-signing) |
+| `<file>: the signature of <App>.app is not valid: unsealed contents present in the bundle root` | The app holds a file or folder beside `Contents` | Move it into a folder in `Contents`, such as `Contents/Resources`, then [sign the app](#files-added-after-signing) |
+| `<file>: the signature of <App>.app is not valid: code object is not signed at all` | The Apple silicon app is unsigned, or a program or library in the app of either Mac is. For the second, the log names it after `In subcomponent:`. | Sign it, then [sign the app](#files-added-after-signing) |
+| `<file>: the signature of <App>.app is not valid: ` and another reason | `codesign` refused the app for that reason, for example because the build replaced the main program or removed `Contents/_CodeSignature` | Read all that `codesign` said in the log, correct what it names and [sign the app last](#files-added-after-signing) |
+| `hdiutil could not open <file>: ` and a reason | macOS couldn't open the finished dmg, so its signature wasn't checked | Rerun the failed job |
+
+#### A class refused after ProGuard
+
+Start the release build on your machine with Compose's task `runReleaseDistributable`, and the same build without
+ProGuard with `runDistributable`. If only the first one fails, ProGuard caused it. The stack trace names the class. In a
+rules file of the desktop module, keep that class with `-keep`, or switch off the optimization that broke it with
+`-optimizations`. Pass the file to Compose:
+
+```kotlin
+compose.desktop {
+    application {
+        buildTypes.release.proguard {
+            configurationFiles.from(layout.projectDirectory.file("proguard-rules.pro"))
+        }
+    }
+}
+```
+
+Open the app's other screens in the release build too, since the check only sees the first one.
+
+#### Files added after signing
+
+Compose signs an Apple silicon app when it packages it, and an Intel app only with a signing identity. If your build then
+adds or changes a file in a signed app, such as a browser's libraries, sign again as the last step of the task you pass
+as `macos-app-task`. If you added files to a bundle in the app, such as `Contents/runtime`, sign that bundle first. Put
+no files directly in `Contents` or beside it in the app's root: `codesign` refuses to sign the app then.
+
+These commands sign an app ad hoc, keep the entitlements it was signed with, and check it as the workflow does:
+
+```sh
+codesign --force --preserve-metadata=entitlements --sign - Example.app
+codesign --verify --deep --strict --verbose=1 Example.app
+```
+
+For an app with a signing identity, pass the identity to `--sign` instead of `-`, and add `--options runtime` and
+`--timestamp`, as Compose does. Apple's notarization requires both, and the workflow's check passes without them.
 
 ### What the workflow leaves out
 
-The installers are unsigned, and the AppImage is the only one the workflow starts.
+The workflow signs and notarizes nothing. An app has only the signature that its Gradle task gives it.
 
 A check that only one app needs, such as whether its native libraries are in the package, belongs in that app's Gradle
 tasks. Make it part of the task you pass, so that its failure fails the build.
@@ -3092,7 +3179,7 @@ tasks. Make it part of the task you pass, so that its failure fails the build.
 Change [the canary or nightly workflow](#canary-and-nightly) you have:
 
 1. Add the job `installers` under `jobs:`. For a nightly, set `channel: nightly`.
-2. Add `installers` to the `needs` of `publish`, so that a failed build publishes nothing.
+2. Add `installers` to the `needs` of `publish`, so that a failed build or check publishes nothing.
 3. Pass `assets-artifact: desktop-installers-*` to `publish-prerelease.yml`.
 
 For a canary with all five installers, the two jobs are then as follows. Without a `smoke` job, leave its name out.
@@ -3199,8 +3286,9 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `.github/android-apk/`, `.github/pr-size/`,
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/npm/`, `.github/docker-images/`
-and `.github/doc-examples/`. `.github/smoke/test.sh` judges recorded device logs.
+`.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`,
+`.github/npm/`, `.github/docker-images/` and `.github/doc-examples/`.
+`.github/smoke/test.sh` judges recorded device logs.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
 APK or publishes to npm.
 `.github/npm/test.sh` packs a small package and publishes it to a registry in a local container. It needs Docker,
@@ -3209,7 +3297,12 @@ Node.js, `npm` and `jq`.
 simulated GitHub. It needs Docker, `jq`, `curl` and `zip`.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
-`.github/desktop-installers/test.sh` checks the inputs, file names and size limit against a simulated Gradle build.
+`.github/desktop-installers/test.sh` checks the inputs, file names, size limit and signature check against a simulated
+Gradle build, `hdiutil` and `codesign`. It needs `jq`.
+`.github/desktop-installers/launch/test.sh` starts a stand-in app from a dmg, msi, deb and AppImage, and breaks it in
+ways that [the check of the first screen](#what-is-checked-in-each-installer) has to catch. The tools of macOS and
+Windows are simulated. It runs only on Debian or Ubuntu, installs and removes a small deb, and needs a JDK, `xvfb-run`
+and `sudo`.
 `.github/release-gating/test-report/test.sh` checks [the list of failed and skipped tests](#failed-and-skipped-tests)
 against recorded reports of Gradle, Vitest, `bun test` and Playwright, and a handwritten one for device tests.
 `.github/android-apk/test.sh` checks the inputs and secrets of `android-apk.yml` and needs Python with PyYAML.
@@ -3220,7 +3313,7 @@ against recorded reports of Gradle, Vitest, `bun test` and Playwright, and a han
 `bun` and the GitHub API are simulated. Both need `jq` and Python with PyYAML, and the first also needs Node.js.
 
 `Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
-and starts it. It runs only on x64 Linux and needs `xvfb-run`.
+and starts it with arguments. It runs only on x64 Linux.
 
 `Workflow tests` also runs two scripts for the [Vitest action](#in-a-vitest-repo). Both install Vite+ from npm and need
 Node.js, `npm` and `jq`:
@@ -3284,9 +3377,15 @@ app in `.github/smoke/fixture` once healthy and once with a planted crash at sta
 right when its last job, `Only the planted crashes failed`, passes.
 
 Add the `desktop-installers-self-test` label to a pull request to run `desktop-installers.yml` on the app in
-`.github/desktop-installers/sample`, then remove it. It builds all five installers and checks the version, channel and
-commit in each. A second caller, `broken`, passes a `deb-task` that builds no deb. The run always ends red: it is right
-when its last job, `Only the broken caller failed, for its own cause`, passes.
+`.github/desktop-installers/sample`, then remove it. The caller `sample` builds and checks all five installers and has to
+pass, and a job of its own then checks the version, channel and commit in each. Three callers have to fail:
+
+- `no-deb` passes a `deb-task` that builds no deb.
+- `throwing` builds all five installers of an app that throws a `VerifyError` on its first frame.
+- `changed-after-signing` adds a file to the macOS app after signing. Only its Apple silicon build is judged.
+
+The run always ends red: it is right when its last job, `Only the broken callers failed, each for its own cause`, passes.
+That job looks for each cause in the logs.
 
 When you change `prerelease-version.yml`, `publish-prerelease.yml`, `smoke.yml`, a script they run, a smoke plugin or
 how `conventions.feature-flags` reads the channel, push the commit and publish real canaries with it in the
