@@ -116,8 +116,9 @@ expect_conclusion() {
 }
 
 next_major() {
-  local highest
+  local highest first_major=100
   highest=$(in_sandbox tag | "$scripts/highest-stable.sh") || return
   highest=${highest#v}
-  echo $((${highest%%.*} + 1))
+  highest=${highest%%.*}
+  echo $((highest < first_major ? first_major : highest + 1))
 }

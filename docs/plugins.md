@@ -258,11 +258,11 @@ A leading `v` is dropped. Any other format fails the build. The first number can
 99.
 
 **A build outside CI has to pass the property itself**, or it gets version `0.0.0`. For F-Droid, which builds from the
-release's tag, put `conventionsVersion=1.2.3` under `gradleprops` in the recipe
+release's tag, put `conventionsVersion=102.11.0` under `gradleprops` in the recipe
 ([F-Droid's docs](https://f-droid.org/docs/Build_Metadata_Reference/#build_gradleprops)). On the command line:
 
 ```sh
-./gradlew assembleRelease -PconventionsVersion=1.2.3
+./gradlew assembleRelease -PconventionsVersion=102.11.0
 ```
 
 ### How versionCodes are ordered
@@ -284,8 +284,8 @@ A higher version always has a higher code, whatever the ABI, so it installs over
 code of the release it counts from: `102.11.0+5.abc1234` has the one of `102.11.0`. All prereleases between two releases
 therefore share a code, and Android doesn't stop someone from installing an older canary over a newer one.
 
-Before an app's first release, [its canaries count from `100.0.0`](workflows.md#prerelease-version-and-publication). A
-first release with a lower version, such as `0.1.0`, can't be installed over them.
+Before an app's first release, [its canaries count from `100.0.0`](workflows.md#prerelease-version-and-publication).
+They have the code of [the first release, `100.0.0`](workflows.md#promoting-a-nightly), so it installs over them.
 
 ### Moving an app to it
 
