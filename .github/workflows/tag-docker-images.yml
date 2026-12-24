@@ -1,0 +1,61 @@
+name: Tag Docker images
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: canary, nightly or release; call this once its prerelease or release is published
+        type: string
+        required: true
+      version:
+        description: For a release, its version, X.Y.Z without a v
+        type: string
+        default: ''
+      commit:
+        description: For a release, the full SHA of the released commit
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  tag:
+    name: Move the ${{ inputs.channel }} image tags
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: tag-docker-images-${{ inputs.channel }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .docker-images
+          sparse-checkout: |
+            .github/docker-images
+            .github/prerelease
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: docker-images
+          path: ${{ runner.temp }}/docker-images
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: Move the tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+          SCRIPTS: .docker-images/.github/docker-images
+          RECORD: ${{ runner.temp }}/docker-images/docker-images.json
+        run: |
+          names=$("$SCRIPTS/tag-names.sh" "$RECORD" "$CHANNEL" "$VERSION" "$COMMIT")
+          [ -n "$names" ] || exit 0
+          mapfile -t tags <<<"$names"
+          "$SCRIPTS/tag-images.sh" "$RECORD" "${tags[@]}"

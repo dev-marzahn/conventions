@@ -61,3 +61,4 @@ jobs:
       - run: .github/desktop-installers/test.sh
       - run: .github/desktop-installers/test-appimage.sh
       - run: .github/npm/test.sh
+      - run: .github/docker-images/test.sh

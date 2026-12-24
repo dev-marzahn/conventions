@@ -2,3 +2,6 @@ paths:
   .github/workflows/{android-apk,command-check,command-nightly,desktop-installers,gradle-check,publish-prerelease,prerelease-version,release,nightly,promote-nightly,publish-promotion,npm-package,npm-publish,pr-size,retry-unacquired-jobs,smoke}.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'
+  .github/workflows/*docker-images.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'

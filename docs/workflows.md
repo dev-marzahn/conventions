@@ -1,13 +1,18 @@
 # Reusable workflows
 
-The check, pull request size, release build, Android APK, canary, nightly, smoke, desktop installer, retry, promotion,
-npm and release workflows: their files and the inputs a consumer passes, and two actions, for
+The check, pull request size, release build, Android APK, canary, nightly, smoke, desktop installer, retry, Docker image,
+promotion, npm and release workflows: their files and the inputs a consumer passes, and two actions, for
 [flaky tests in a Vitest repo](#in-a-vitest-repo) and for [Android signing](#signing). Call each one at the release tag
 the consumer pins ([pinning a release](../README.md#pinning-a-release)).
 
-`android-apk.yml` is the only workflow that takes secrets: [the signing key and up to two of your
-own](#the-apks-secrets). The signing action reads the ones its job passes it. Grant the calling job the permissions
-in the table. `gradle-check.yml` and `command-check.yml` run with whatever the caller grants
+No workflow takes a secret, except two:
+
+- `android-apk.yml` takes [the signing key and up to two secrets of your own](#the-apks-secrets).
+- `docker-images.yml` takes one, `build-secret`, for [the build of an image](#a-build-secret). It must be a long random
+  token, never a password.
+
+The signing action reads the secrets its job passes it. Grant the calling job the permissions in the table.
+`gradle-check.yml` and `command-check.yml` run with whatever the caller grants
 ([their permissions](#the-checks-permissions)); the jobs of the other workflows ask for the least they need.
 
 | File | Runs | Caller grants |
@@ -24,6 +29,9 @@ in the table. `gradle-check.yml` and `command-check.yml` run with whatever the c
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
+| `docker-images.yml` | Builds the [Docker images](#docker-images) of a canary or nightly, checks them and pushes them without a tag | `contents: read`, `packages: write` |
+| `promote-docker-images.yml` | Puts the release's version on [the nightly's images](#promoting-an-image) | `actions: read`, `contents: read`, `packages: write` |
+| `tag-docker-images.yml` | Moves the images' tags once the prerelease or release is public | `contents: read`, `packages: write` |
 | `promote-nightly.yml` | Checks that a [nightly may become a release](#promoting-a-nightly) | `actions: read`, `contents: read` |
 | `publish-promotion.yml` | [Attests](#checking-a-releases-files) the release's files, tags the promoted nightly's commit and publishes the GitHub release | `contents: write`, `id-token: write`, `attestations: write` |
 | `npm-package.yml` | Builds and packs [an npm package](#releasing-an-npm-package) | `contents: read` |
@@ -558,9 +566,13 @@ Keep a `cliff.toml` at the root of the calling repository. You can publish befor
 A canary or nightly publishes nothing, leaves the channel as it is and still ends green when:
 
 - [a workflow change overtakes it](#when-a-workflow-change-overtakes-a-run)
-- [the channel is on a newer commit](#when-the-channel-is-on-a-newer-commit) and the run has no `npm` job, which
-  [can fail then](#the-nightly-of-a-package)
+- [the channel is on a newer commit](#when-the-channel-is-on-a-newer-commit) and the run has no job after `publish` that
+  fails then: [`npm`](#the-nightly-of-a-package) can, and so can [`image-tags`](#when-an-image-run-fails)
 - [a signing secret of its APK is missing](#the-apks-secrets)
+
+To publish [Docker images](#docker-images) on either channel, see [a canary](#a-canary-with-images) and
+[a nightly with images](#a-nightly-with-images). To attach [desktop installers](#desktop-installers), see
+[installers in a canary or nightly](#installers-in-a-canary-or-nightly).
 
 Keep GitHub's immutable releases off in a repository that publishes `canary` or `nightly`. Each publish replaces the
 release under one tag and moves that tag. GitHub locks the tag of an immutable release, so the next publish fails.
@@ -951,6 +963,7 @@ In a repo without Gradle:
 | [The check command](#a-check-without-gradle) | yes | no | no | only for a tag pushed by hand, in [the release's own `check` job](#without-gradle) |
 | [Changed lines](#pull-request-size) | yes | no | no | no |
 | [End-to-end tests and other heavy suites](#a-nightly-without-gradle) | no | no | yes | no: [promote a nightly](#promoting-a-nightly), or tag a commit whose nightly passed |
+| [Images build and answer their health address](#docker-images) | no | yes | yes | no: the release has the nightly's images |
 
 `fastCheck` and the check command also run on pushes to `main`, but no channel waits for that run.
 
@@ -1043,9 +1056,10 @@ Each API level runs in a separate job with a 30-minute limit. The emulator cold-
 - Without a reachable stable tag, the base is `100.0.0` and the count includes every commit from the start
   through the build commit. For a history of three commits, you get `100.0.0+3.abc1234`.
 
-`android-apk.yml` builds [the APK](#signed-apk) with this output. To ship other binaries, add a build job that embeds it
-and uploads artifacts, then add the job to the `needs` of `publish`. Files that are in the repository
-[need no job](#attaching-files).
+`android-apk.yml` builds [the APK](#signed-apk) with this output, `desktop-installers.yml`
+[the desktop installers](#desktop-installers) and `docker-images.yml` [the Docker images](#docker-images). To ship other
+binaries, add a build job that embeds it and uploads artifacts, then add the job to the `needs` of `publish`. Files that
+are in the repository [need no job](#attaching-files).
 
 `publish-prerelease.yml` has no outputs. It moves the channel tag to `github.sha` and replaces that channel's GitHub
 prerelease. The title is only the channel and the version without the commit: `Canary 102.11.0+5`,
@@ -1057,7 +1071,8 @@ The workflow leaves the channel as it is when [a workflow change overtakes the
 run](#when-a-workflow-change-overtakes-a-run), when [the channel is on a newer
 commit](#when-the-channel-is-on-a-newer-commit), and when a file in `required-assets` is missing. Of the three, only a
 missing required file fails the `publish` job, with `Required file missing:` and the name, once for each file. When the
-channel is on a newer commit, a nightly's `npm` job [can still fail the run](#the-nightly-of-a-package).
+channel is on a newer commit, a nightly's [`npm` job](#the-nightly-of-a-package) or the
+[`image-tags` job](#when-an-image-run-fails) can still fail the run.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -1072,9 +1087,9 @@ channel is on a newer commit, a nightly's `npm` job [can still fail the run](#th
 ### When the channel is on a newer commit
 
 While the default branch has the channel's commit, the channel doesn't move back to an older one. If you rerun an old
-canary after a newer one was published, the run publishes nothing and ends green. So does an old nightly without an
-`npm` job; [with one, the run can fail](#the-nightly-of-a-package). The `publish` job passes either way and says so in a
-notice and in the run's summary:
+canary or nightly after a newer one was published, the run publishes nothing and ends green, unless it has
+[an `npm` job](#the-nightly-of-a-package) or [an `image-tags` job](#when-an-image-run-fails), which can fail. The
+`publish` job passes either way and says so in a notice and in the run's summary:
 
 ```
 No canary published from <commit>: the canary channel stays on the newer commit <commit>.
@@ -1261,6 +1276,388 @@ If a job of yours uploads committed files so that a publish can attach them:
 4. If no step is left, delete the job and take it out of every `needs`. Delete `assets-artifact` too if no other job
    uploads an artifact for it: a pattern that finds no files stops the publish.
 
+## Docker images
+
+An app publishes its Docker images with three workflows:
+
+1. `docker-images.yml` builds the images of a canary or nightly for linux/amd64 and linux/arm64, checks them and pushes
+   them to GitHub's registry as `ghcr.io/<owner>/<name>`, without a tag.
+2. `promote-docker-images.yml` puts a release's version on the images of [the nightly it promotes](#promoting-an-image).
+   It builds nothing.
+3. `tag-docker-images.yml` moves the tags, once the prerelease or the release is public.
+
+| Channel | Tags |
+| --- | --- |
+| Canary | `canary` |
+| Nightly | `nightly` |
+| Release `1.2.3` | `1.2.3`, and `1.2`, `1` and `latest` where no higher release has them |
+
+### What an image has to do
+
+**Read its version and channel when it runs**, from two environment variables with the same names in every app:
+
+| | `APP_VERSION` | `APP_CHANNEL` |
+| --- | --- | --- |
+| Canary | `102.11.0+5.abc1234` | `canary` |
+| Nightly | `102.11.0+5.abc1234` | `nightly` |
+| Release | `102.12.0` | `release` |
+
+The workflows set them on the finished image, over any value from the Dockerfile or the base image. The build itself
+can't read them. A version or a feature flag that the build compiles in stays the nightly's in the release, so decide
+both at run time. An image that you build yourself has neither variable: give the app a default.
+
+**Build from a clean checkout, with nothing outside its Dockerfile.** The workflow checks out the run's commit, without
+its history, tags or submodules, and builds the Dockerfile. You can't run a step before that. If the image needs a
+compiled app or package, compile it in a stage of the Dockerfile.
+
+**Answer its health address on its own**, if [the images list](#the-images-list) gives it one. The workflow starts the
+image on both platforms with no variables, volumes or other containers, and waits up to 90 seconds for a 2xx status. A
+redirect doesn't count. If the image can't start alone, for example without a database, leave out `port` and
+`health-path` and check it in [a test of your own](#testing-the-images-before-the-publish).
+
+### A canary with images
+
+This canary publishes two images. `example-web` has a health address and takes a build secret, and `example-worker` has
+neither. The example starts by hand only: take `on` from [a canary without Gradle](#a-canary-without-gradle).
+
+```yaml
+name: Canary
+run-name: Canary of ${{ github.sha }}
+on:
+  workflow_dispatch:
+concurrency:
+  group: canary
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  version:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  images:
+    needs: version
+    permissions:
+      contents: read
+      packages: write
+    uses: dev-marzahn/conventions/.github/workflows/docker-images.yml@X.Y.Z
+    with:
+      version: ${{ needs.version.outputs.version }}
+      channel: canary
+      images: |
+        [
+          {
+            "name": "example-web",
+            "dockerfile": "docker/web/Dockerfile",
+            "port": 8080,
+            "health-path": "/health",
+            "build-secret-id": "catalog_token"
+          },
+          {
+            "name": "example-worker",
+            "dockerfile": "docker/worker/Dockerfile"
+          }
+        ]
+    secrets:
+      build-secret: ${{ secrets.CATALOG_TOKEN }}
+  publish:
+    needs: [version, images]
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
+    with:
+      channel: canary
+      built-version: ${{ needs.version.outputs.version }}
+  image-tags:
+    needs: publish
+    permissions:
+      contents: read
+      packages: write
+    uses: dev-marzahn/conventions/.github/workflows/tag-docker-images.yml@X.Y.Z
+    with:
+      channel: canary
+```
+
+If you have a canary already:
+
+1. Add the job `version` if the canary has none. [A canary without Gradle](#a-canary-without-gradle) has none.
+2. Add the jobs `images` and `image-tags`.
+3. Add `version` and `images` to the `needs` of `publish`, and `built-version` to its `with:`, as above.
+
+If no image takes a secret, leave out `secrets` and `build-secret-id`.
+
+### A nightly with images
+
+The nightly has one more job, `test-images`, which [tests the images](#testing-the-images-before-the-publish) before
+they are published. It fits images with a command `report-version` that prints `$APP_VERSION $APP_CHANNEL`. The example
+starts by hand and runs no other tests: take `on`, the `tests` job and the `version` job from
+[a nightly without Gradle](#a-nightly-without-gradle).
+
+```yaml
+name: Nightly
+run-name: Nightly of ${{ github.sha }}
+on:
+  workflow_dispatch:
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  version:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  images:
+    needs: version
+    permissions:
+      contents: read
+      packages: write
+    uses: dev-marzahn/conventions/.github/workflows/docker-images.yml@X.Y.Z
+    with:
+      version: ${{ needs.version.outputs.version }}
+      channel: nightly
+      images: |
+        [
+          {
+            "name": "example-web",
+            "dockerfile": "docker/web/Dockerfile",
+            "port": 8080,
+            "health-path": "/health",
+            "build-secret-id": "catalog_token"
+          },
+          {
+            "name": "example-worker",
+            "dockerfile": "docker/worker/Dockerfile"
+          }
+        ]
+    secrets:
+      build-secret: ${{ secrets.CATALOG_TOKEN }}
+  test-images:
+    needs: [version, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    env:
+      IMAGES: ${{ needs.images.outputs.images }}
+      EXPECTED: ${{ needs.version.outputs.version }} nightly
+    steps:
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+      - name: Check the version each image reports
+        run: |
+          jq --raw-output '.[] | "\(.image)@\(.digest)"' <<<"$IMAGES" >"$RUNNER_TEMP/images"
+          while read -r image; do
+            reported=$(docker run --rm "$image" report-version)
+            echo "$image reports: $reported"
+            [ "$reported" = "$EXPECTED" ] || { echo "::error::$image must report '$EXPECTED'"; exit 1; }
+          done <"$RUNNER_TEMP/images"
+  publish:
+    needs: [version, test-images]
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
+    with:
+      channel: nightly
+      built-version: ${{ needs.version.outputs.version }}
+  image-tags:
+    needs: publish
+    permissions:
+      contents: read
+      packages: write
+    uses: dev-marzahn/conventions/.github/workflows/tag-docker-images.yml@X.Y.Z
+    with:
+      channel: nightly
+```
+
+To release such a nightly, [promote it](#promoting-an-image).
+
+### Testing the images before the publish
+
+A test that needs the images, such as an upgrade test of the whole stack, goes between the build and the publish. Give
+its job `needs: images`, and add the job to the `needs` of `publish`, as `test-images` in the nightly above. If it
+fails, nothing is published and no tag moves.
+
+The images have no tag yet, so take their digests from the output `images`, which has the image, tag suffix and digest
+of each:
+
+```json
+[{"image": "ghcr.io/example/example-web", "tag-suffix": "", "digest": "sha256:<digest>"}]
+```
+
+The job needs `packages: read` and a login to pull them. A promotion needs no such job, because the nightly tested the
+same images.
+
+### Inputs and outputs
+
+`docker-images.yml`:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `images` | required | The images to build, as [a JSON list](#the-images-list) |
+| `version` | required | The `version` output of `prerelease-version.yml` |
+| `channel` | required | `canary` or `nightly` |
+
+| Secret | Default | Meaning |
+| --- | --- | --- |
+| `build-secret` | none | [A long random token](#a-build-secret) for the build of each image that names a `build-secret-id` |
+
+`promote-docker-images.yml` takes no secret:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `nightly-run-id` | required | The `nightly-run-id` output of `promote-nightly.yml` |
+| `commit` | required | The `commit` output of `promote-nightly.yml` |
+| `version` | required | The `version` output of `promote-nightly.yml` |
+
+Both have the output `images`, a JSON list with the `image`, `tag-suffix` and `digest` of each image. They also keep it
+in the run's artifact `docker-images`, where the promotion and the tagging read it. Build all images in one call: a
+second call in the same run replaces that artifact.
+
+`tag-docker-images.yml` takes no secret and has no outputs:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `channel` | required | `canary`, `nightly` or `release` |
+| `version` | empty | For a release, and only there: the `version` output of `promote-nightly.yml` |
+| `commit` | empty | For a release, and only there: the `commit` output of `promote-nightly.yml` |
+
+#### The images list
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `name` | required | The package's name on GHCR: `example-web` becomes `ghcr.io/<owner>/example-web`. Lowercase letters and digits, with dots, underscores or dashes between them. |
+| `context` | `.` | The directory the build reads its files from, from the repository root |
+| `dockerfile` | `Dockerfile` in `context` | The Dockerfile's path, from the repository root |
+| `target` | the last stage | The Dockerfile's stage to build |
+| `build-args` | none | An object of build arguments, with texts as values: `"1"`, not `1` |
+| `port` | none | The port of the health address. Set it together with `health-path`. |
+| `health-path` | none | The path that must answer with a 2xx status, such as `/health` |
+| `tag-suffix` | none | A dash and up to 60 letters, digits, dots, underscores or dashes, added to each tag: `-runtime` makes `nightly-runtime`, `1.2.3-runtime` and `latest-runtime`. Two images can share a `name` if their suffixes differ. |
+| `build-secret-id` | none | The id under which the Dockerfile mounts [the build secret](#a-build-secret) |
+
+### A build secret
+
+The images of a run can take one secret between them. Pass it as `build-secret` and name its id in the
+`build-secret-id` of each image that needs it. Other images don't get it. In the Dockerfile, mount it in the step that
+uses it, here a script `build.sh` that reads `CATALOG_TOKEN`:
+
+```dockerfile
+RUN --mount=type=secret,id=catalog_token,required=true \
+    CATALOG_TOKEN="$(cat /run/secrets/catalog_token)" ./build.sh
+```
+
+- **It must be a long random token, never a password.** The build log and the name of the layer cache show part of an
+  unsalted hash of it. Someone who guesses a password can check the guess against that.
+- **A secret that the build writes into a file of the image is public** to everyone who can pull the image. The mount
+  alone leaves nothing behind.
+- **It must be a secret of the repository or the organization.** The workflow names no environment, so it can't read an
+  environment's secrets.
+- **Without the secret, the build goes on** with a warning. With `required=true`, as above, it fails instead.
+
+### Who can pull an image
+
+A package that a workflow creates
+[takes the visibility of its repository](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions).
+In a public repository, everyone can pull the images from the first push.
+
+In a private repository, the package starts private. To make it public, an admin of the package opens its settings and
+picks **Change visibility** under **Danger Zone**. That can't be undone:
+[a public package can't be made private again](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
+
+### When an image run fails
+
+Until `image-tags` runs, every tag stays where it is. **Re-run failed jobs** on the run's page keeps the jobs that
+passed. It uses the commit and the workflow file that the run started with, so after a fix in either, start a new run.
+
+| What failed | What it leaves | What to do |
+| --- | --- | --- |
+| The job `Check the images list` | Nothing is built | The log names each mistake. Correct the list and start a new run. |
+| A build or a health check | No prerelease and no moved tag. Other images may be in the registry without a tag. | The log of a failed health check has the container's own log. Correct the image and start a new run, or rerun the failed jobs if the cause was outside the image. |
+| Your own test of the images | The same, with all images in the registry | The same |
+| `publish` of a canary or nightly | The same | It depends on [the message](#when-the-publish-of-images-fails) |
+| `image-tags` | The prerelease or release is public. The tags that had moved are put back. | Rerun the failed jobs, unless the log has [one of these messages](#when-the-image-tags-dont-move) |
+
+For a promotion that stops, see [when a promotion is refused](#when-a-promotion-is-refused).
+
+**Don't delete untagged images from the package** with a cleanup job. A nightly's images lose their tag to the next
+nightly, and a promotion needs them. Every image also consists of one untagged image for each platform.
+
+#### When the publish of images fails
+
+- **`Stable version changed since the build`**: a release came out after the run worked out its version, and the images
+  carry the old one. Rerunning the failed jobs fails again. Start a new run, or choose **Re-run all jobs** to build the
+  same commit again. Both build the images with the right version.
+- **A message about the files to attach**, such as `Required file missing:`: correct the files or the inputs and start a
+  new run.
+- **[The channel lost its release](#a-workflow-change-in-the-last-seconds)**: start a new run on the default branch.
+- **An outage of GitHub**: rerun the failed jobs.
+
+#### When the image tags don't move
+
+A tag that can't be put back is named in the log with `could not be put back`. That includes a tag that didn't exist
+before, since there is nothing to put it back to. The rerun moves all of them to the right image.
+
+**A nightly whose `image-tags` failed can't be promoted until its rerun is green**, although its prerelease is public.
+The promotion takes only green runs and stops with [`No nightly passed on`](#when-a-promotion-is-refused).
+
+If [a workflow change overtook the run](#when-a-workflow-change-overtakes-a-run), `image-tags` moves no tag and ends
+green with a notice.
+
+With these messages the job fails, no tag moves, and rerunning it alone doesn't help:
+
+| Message | What to do |
+| --- | --- |
+| `The Git tag canary is on` (`nightly` for a nightly) | [The channel is on a newer commit](#when-the-channel-is-on-a-newer-commit), whose own run moves the tags. Nothing to do; to release, promote the newer nightly. The job fails this way unless the default branch now has other workflow files: then it ends green with a notice. |
+| `is not in the registry` | Someone deleted the image after the build. Start a new run. |
+| `The images of this run are`, `version must be X.Y.Z`, `commit must be a full SHA`, `version and commit belong to a release` or `channel must be` | `image-tags` got a wrong input, or another channel, version or commit than the job that made the images. Correct your workflow and start a new run. |
+| `has no published GitHub release`, or `The release` with `is on` and another commit | Someone deleted the release or moved its tag, or `image-tags` ran too early because `release` isn't in its `needs`. Once the release is public and its tag is on the commit that the run released, rerun the failed jobs. If `release` is missing from the `needs`, add it for later runs. |
+| `and is never moved to` | The release's full version, such as `1.2.3`, is already the tag of another image that something else pushed. If nobody needs that image, delete it from the package and rerun the failed jobs. |
+
+If the release is already public, a new run of the promotion needs a higher version.
+
+### The first callers
+
+To publish images this way, Omnarr, Regent and convex-release each have to:
+
+- add the jobs above to their canary and nightly, or for convex-release only to a nightly
+- release through [the promotion](#promoting-an-image), which takes no version with a suffix
+- delete their own jobs that build, publish and tag images
+
+**Omnarr**, with `omnarr-backend`, `omnarr-worker` and `omnarr-web`:
+
+- The web and worker images read `APP_VERSION`, and the web image `APP_CHANNEL`. The backend image takes its version from
+  the build argument `OMNARR_VERSION`. Move it to convex-release 100.3.0, the first version that reads `APP_VERSION`
+  when the image starts.
+- Give `omnarr-backend` the `build-secret-id` `tmdb_token` and pass `TMDB_TOKEN` as `build-secret`.
+- Name a version tag such as `:100` in the compose files. The release writes each image's digest into them, and a
+  promotion commits nothing. `scripts/check-ports.ts` refuses an image without a digest, so change that check too.
+
+**Regent**, with the image `regent`, port `20128` and health path `/api/health`:
+
+- Read `APP_VERSION` and `APP_CHANNEL` when the app runs, in place of `REGENT_RELEASE_VERSION` and `REGENT_CHANNEL`.
+  `next.config.mjs` compiles `APP_VERSION` into the app: take it out of `env` there.
+- Build the nightly's image with `docker-images.yml`, in place of the layer that the nightly adds to the canary's image.
+  Release it with `promote-docker-images.yml`, in place of the layer that the release adds to the nightly's.
+- Set `FORKED_FROM_VERSION` in the image's `build-args` to the `forkedFrom.version` of `package.json`, and change both
+  together. Or drop the label `dev.regent.forked-from` from the Dockerfile. Regent's `docker-image.yml` reads the
+  version in a step before the build, which `docker-images.yml` can't do. Without the argument, the label says
+  `decolua/9router@unknown`.
+- Delete `docker-image.yml` and `docker-publish.yml`, which builds a released version's image again.
+
+**convex-release**, with `convex-release` and `convex-release-oneshot`, each also with the `tag-suffix` `-runtime`:
+
+- Build the package in a stage of `images/Dockerfile`. The Dockerfile copies `packages/convex-release/dist`, which the
+  release workflow builds before it.
+- Set the label `org.opencontainers.image.licenses` in the Dockerfile. The release workflow passes it to the build.
+- Tell users that the tag `runtime` becomes `latest-runtime`.
+- Change the check in `convex-release bundle` that the app and its base image have the same convex-release version. It
+  reads the image's copy of `package.json`, which has the version from the repository, not the release's. The release's
+  is in `CONVEX_RELEASE_IMAGE_VERSION`, which the image sets from its `APP_VERSION` when an app builds on it.
+- Add a nightly. The repository has neither a canary nor a nightly, and
+  [its npm package](#moving-a-library-from-its-own-release) needs a nightly too. It needs no canary.
+
 ## Release
 
 A repo that publishes nightlies releases by [promoting one](#promoting-a-nightly): the nightly that testers ran becomes
@@ -1308,14 +1705,15 @@ gh run list --workflow nightly.yml --branch main --status success --json created
 The promotion then does this, while the default branch keeps merging:
 
 1. `promote-nightly.yml` checks the version and that a nightly passed on the commit. It publishes nothing.
-2. Your own job makes the release's image or builds its files, `android-apk.yml` builds
-   [its APK](#promoting-a-signed-app), `desktop-installers.yml` builds [its installers](#installers-in-a-release), or
-   `npm-package.yml` packs [its npm package](#the-release-of-a-package). Files that are in the repository
+2. `promote-docker-images.yml` makes [the release's images](#promoting-an-image) from the nightly's, `android-apk.yml`
+   builds [its APK](#promoting-a-signed-app), `desktop-installers.yml` builds
+   [its installers](#installers-in-a-release), `npm-package.yml` packs [its npm package](#the-release-of-a-package), or
+   a job of your own builds other files. Files that are in the repository
    [need no such job](#promoting-files-from-the-repository).
 3. `publish-promotion.yml` [attests the files](#checking-a-releases-files), tags the nightly's commit `v1.2.3` and
    publishes the GitHub release, titled `1.2.3`. The notes list the commits between the last stable tag and the nightly.
-4. For an image, your own job moves the image's version tags. For an npm package, `npm-publish.yml` stages it on npm,
-   where [a maintainer approves it](#approving-a-release-on-npm).
+4. For images, `tag-docker-images.yml` moves [their tags](#docker-images). For an npm package, `npm-publish.yml` stages it
+   on npm, where [a maintainer approves it](#approving-a-release-on-npm).
 
 The version comes from the tag, so no bump commit goes in before a release, and the promotion commits nothing. If the
 repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordinary pull request after the release.
@@ -1404,9 +1802,9 @@ jobs:
         .env.example
 ```
 
-If you promote [an image](#promoting-an-image), [a signed app](#promoting-a-signed-app) or
-[an npm package](#the-release-of-a-package) too, start from that example and add only `repo-files` to the `with:` of its
-`release` job.
+If you promote [an image](#promoting-an-image), [a signed app](#promoting-a-signed-app),
+[desktop installers](#installers-in-a-release) or [an npm package](#the-release-of-a-package) too, start from that
+example and add only `repo-files` to the `with:` of its `release` job.
 
 The release gets the files as they were in the nightly's commit, even if the default branch has changed or deleted them
 since. The list of paths comes from the promotion workflow on the default branch. If it names a file that the nightly's
@@ -1414,13 +1812,9 @@ commit doesn't have, the promotion stops before it creates the tag.
 
 #### Promoting an image
 
-The release is the nightly's own image with the version added on top. Nothing is built again, so the app must read its
-version when it runs. A version compiled into the app stays the nightly's, and so do compiled-in
-[feature flags](flags.md). Build an app with either again from the nightly's commit, as for
-[a signed app](#promoting-a-signed-app).
-
-In this example the app reads the environment variable `RELEASE_VERSION`, which only a release sets, and otherwise shows
-the version its nightly was built with. In a shell script that is `${RELEASE_VERSION:-$BUILD_VERSION}`.
+The release is the nightly's own images, with the same layers and the release's version and channel set on them. Nothing
+is built again, so the app has to [read both when it runs](#what-an-image-has-to-do). The nightly must have built the
+images with [`docker-images.yml`](#a-nightly-with-images).
 
 ```yaml
 name: Promote a nightly
@@ -1440,8 +1834,6 @@ concurrency:
   group: promote
   cancel-in-progress: false
 permissions: {}
-env:
-  IMAGE: ghcr.io/${{ github.repository }}
 jobs:
   check:
     permissions:
@@ -1451,47 +1843,19 @@ jobs:
     with:
       version: ${{ inputs.version }}
       nightly: ${{ inputs.nightly }}
-  image:
+  images:
     needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
+      actions: read
+      contents: read
       packages: write
-    env:
-      NIGHTLY_RUN_ID: ${{ needs.check.outputs.nightly-run-id }}
-      VERSION: ${{ needs.check.outputs.version }}
-    outputs:
-      digest: ${{ steps.push.outputs.digest }}
-    steps:
-      - name: Log in to the registry
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-      - name: Push the nightly's image with the release version, without a tag
-        id: push
-        run: |
-          docker buildx create --use
-          docker buildx imagetools inspect "$IMAGE:nightly-$NIGHTLY_RUN_ID" --format '{{json .}}' >"$RUNNER_TEMP/nightly.json"
-          nightly=$(jq -er .manifest.digest "$RUNNER_TEMP/nightly.json")
-          platforms=$(jq -er '
-            [.image | if has("os") then . else .[] end | [.os, .architecture, .variant // empty] | join("/")] | join(",")
-          ' "$RUNNER_TEMP/nightly.json")
-          docker buildx build --provenance=false --platform "$platforms" --metadata-file "$RUNNER_TEMP/image.json" \
-            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" - <<DOCKERFILE
-          FROM $IMAGE@$nightly
-          ENV RELEASE_VERSION=$VERSION
-          DOCKERFILE
-          echo "digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >>"$GITHUB_OUTPUT"
-      - name: Check the version the image reports
-        env:
-          DIGEST: ${{ steps.push.outputs.digest }}
-        run: |
-          reported=$(docker run --rm "$IMAGE@$DIGEST")
-          echo "The image reports: $reported"
-          [ "$reported" = "example $VERSION" ] ||
-            { echo "::error::The image must report the version $VERSION, not '$reported'"; exit 1; }
+    uses: dev-marzahn/conventions/.github/workflows/promote-docker-images.yml@X.Y.Z
+    with:
+      nightly-run-id: ${{ needs.check.outputs.nightly-run-id }}
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
   release:
-    needs: [check, image]
+    needs: [check, images]
     permissions:
       contents: write
       id-token: write
@@ -1501,51 +1865,25 @@ jobs:
       commit: ${{ needs.check.outputs.commit }}
       version: ${{ needs.check.outputs.version }}
   image-tags:
-    needs: [check, image, release]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    needs: [check, release]
     permissions:
       contents: read
       packages: write
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-      DIGEST: ${{ needs.image.outputs.digest }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Log in to the registry
-        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-      - name: Move the version tags to the released image
-        run: |
-          listed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select(.draft or .prerelease | not) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))')
-          newest_release() {
-            printf '%s\n' "$listed" "v$VERSION" | awk -v prefix="v$1" 'index($0, prefix) == 1' | sort -V | tail -n 1
-          }
-          major=${VERSION%%.*}
-          minor=${VERSION%.*}
-          tags=(--tag "$IMAGE:$VERSION")
-          if [ "$(newest_release "$minor.")" = "v$VERSION" ]; then tags+=(--tag "$IMAGE:$minor"); fi
-          if [ "$(newest_release "$major.")" = "v$VERSION" ]; then tags+=(--tag "$IMAGE:$major"); fi
-          if [ "$(newest_release '')" = "v$VERSION" ]; then tags+=(--tag "$IMAGE:latest"); fi
-          docker buildx imagetools create --prefer-index=false "${tags[@]}" "$IMAGE@$DIGEST"
+    uses: dev-marzahn/conventions/.github/workflows/tag-docker-images.yml@X.Y.Z
+    with:
+      channel: release
+      version: ${{ needs.check.outputs.version }}
+      commit: ${{ needs.check.outputs.commit }}
 ```
 
-Change two things for your app: the variable after `ENV`, if yours has another name, and the check of the version. In the
-example, the image prints `example 1.2.3` when it runs.
+The promotion takes every image of the nightly's run, so it needs no list of them. `image-tags` moves
+[the release's tags](#docker-images) after the release is out, so they never point to a version that isn't released.
 
-`image-tags` gives the image the tag `1.2.3`, and `1.2`, `1` and `latest` where no higher release has them. It runs after
-the release, so these tags never point to a version that isn't released.
+A version with a suffix, such as `1.2.3-rc.1`, can't be released this way: the nightly is the prerelease.
 
-**The nightly must tag its image with its run id.** In your nightly workflow, pass this to the `docker buildx build` that
-pushes the image, and add that job to the `needs` of `publish`:
-
-```sh
---tag "ghcr.io/$GITHUB_REPOSITORY:nightly-$GITHUB_RUN_ID"
-```
-
-The `image` job finds the nightly's image by that tag, through `nightly-run-id`. A tag with the commit isn't enough: a
-second nightly on the same commit can push another image over it and then fail, and the promotion would release the image
-of the failed nightly. Keep these images in the registry for as long as you may promote them.
+`images` finds the nightly's images through the artifact `docker-images` of its run. GitHub deletes artifacts after
+[90 days, unless the repository sets another time](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#configuring-the-retention-period-for-checks-workflow-runs-commit-statuses-artifacts-and-logs-in-your-repository).
+After that you can't promote the nightly.
 
 #### Promoting a signed app
 
@@ -1641,11 +1979,14 @@ Enterprise Cloud. On another plan, a promotion with files fails before it create
 
 Do steps 2 to 5 in one pull request.
 
-1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `promote-nightly.yml` and, for
-   an Android app, `android-apk.yml`.
+1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `promote-nightly.yml`, for an
+   Android app also `android-apk.yml`, for desktop installers also `desktop-installers.yml`, and for images also
+   `promote-docker-images.yml`.
 2. Set [`tag_pattern`](#release) in `cliff.toml`.
-3. Let the version come from outside the code. An image reads it [when it runs](#promoting-an-image), and the nightly
-   tags the image with its run id. An Android app gets it from [`conventions.android-app`](plugins.md#the-apps-version).
+3. Let the version come from outside the code. An image reads it [when it runs](#what-an-image-has-to-do), and the nightly
+   builds the image [with `docker-images.yml`](#a-nightly-with-images). An Android app gets it from
+   [`conventions.android-app`](plugins.md#the-apps-version), and a desktop app reads it from
+   [Gradle properties](#the-version-in-the-app).
 4. Add the promotion workflow, and remove the check that compares the release tag with the version in the repo, such as
    the one in `package.json`, `gradle.properties` or the version catalog. Without a bump commit, that version is still an
    earlier release's.
@@ -1684,6 +2025,18 @@ The `check` job refuses before anything is made:
 | `is not higher than` | The nightly's history already has a release with a higher version. Choose one above it. |
 | `is already released` | Choose a higher version. If only `image-tags` failed after the release, rerun that job in its own run instead of starting a new one. |
 
+The `images` job of [an image's promotion](#promoting-an-image) stops before anything is public. Its messages end with
+`No image is promoted.`:
+
+| Message | What to do |
+| --- | --- |
+| `left no digest record` | That nightly didn't build its images with `docker-images.yml`. Run the nightly again on the default branch and promote the commit it passes on. |
+| `The digest record of run ... expired` | GitHub deleted the nightly's artifact. Run the nightly again on the default branch and promote the commit it passes on. |
+| `could not be read for` | The registry may no longer have the nightly's image. Rerun the failed job in case it was an outage. If it fails again, run the nightly again on the default branch and promote the commit it passes on. |
+| `was built from` | The nightly's image is from another commit than its record says. Run the nightly again on the default branch and promote the commit it passes on. |
+| `has the layers` | The release's image doesn't have the nightly's layers. Rerun the failed job. |
+| `not a nightly of`, `nightly-run-id must be`, `commit must be` or `version must be` | The job didn't get all three inputs from the same `promote-nightly.yml` job. Pass its outputs as in [the example](#promoting-an-image) and start a new run. |
+
 The `release` job can stop too:
 
 | Message | What to do |
@@ -1696,9 +2049,11 @@ The `release` job can stop too:
 | `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads, the `assets-artifact` pattern or the paths in `repo-files`, then start a new run. |
 | `repo-files takes paths of regular files in` | The nightly's commit doesn't have the files named at the end of the message. Correct the paths in `repo-files`, or name a nightly whose commit has the files, then start a new run. |
 
-If the job `apk` fails, see [what fails](#what-fails) in signing. If npm refuses the job `npm`, see
-[the package's settings on npm](#the-packages-settings-on-npm). If a run fails with none of these messages, one of your
-own jobs or a call to GitHub failed. The log names it.
+If the job `image-tags` fails, see [when an image run fails](#when-an-image-run-fails). If the job `apk` fails, see
+[what fails](#what-fails) in signing. If npm refuses the job `npm`, see
+[the package's settings on npm](#the-packages-settings-on-npm). If GitHub cancels a build job of `installers`, see
+[installers in a release](#installers-in-a-release). If a run fails with none of these messages, a build of your app, one
+of your own jobs or a call to GitHub failed. The log names it.
 
 #### When GitHub refuses the tag
 
@@ -1963,12 +2318,12 @@ workflow publishes to npm when you push a tag:
    - the check that the tag matches `package.json`
    - the job that runs the tests
    - the steps that install, build, pack and publish the package
-5. If the old workflow also pushes images, keep that job and change it:
-   - Replace its `needs` with `needs: [check, package, release]`. The images then go out only after the package has built
-     and the GitHub release exists.
-   - Check out `needs.check.outputs.commit` and use `needs.check.outputs.version` as the version. Remove every use of the
-     deleted jobs and of the deleted tag input.
-   - Add the job to the `needs` of `npm`, so that the package goes to npm after its images.
+5. If the old workflow also pushes images, delete that job too:
+   - Add the jobs `images` and `image-tags` of [a nightly with images](#a-nightly-with-images) to the nightly, and
+     `images` to the `needs` of its `publish`.
+   - Add the jobs `images` and `image-tags` of [an image's promotion](#promoting-an-image) to the release, and `images`
+     to the `needs` of its `release`.
+   - Add `image-tags` to the `needs` of `npm` in both, so that the package goes to npm after its images are tagged.
 6. If your nightly workflow isn't `nightly.yml`, pass its filename as `nightly-workflow` to `promote-nightly.yml`.
 7. After the merge and before the first nightly, change the rules of the environment as for a signed app and
    [add the nightly's publisher on npm](#the-packages-settings-on-npm).
@@ -2576,9 +2931,12 @@ the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workfl
 `.github/android-apk/`, `.github/pr-size/`,
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/` and `.github/npm/`. `.github/smoke/test.sh`
-judges recorded device logs. `.github/npm/test.sh` packs a small package and publishes it to a registry in a local
-container. It needs Docker, Node.js, `npm` and `jq`.
+`.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/npm/` and
+`.github/docker-images/`. `.github/smoke/test.sh` judges recorded device logs.
+`.github/npm/test.sh` packs a small package and publishes it to a registry in a local container. It needs Docker,
+Node.js, `npm` and `jq`.
+`.github/docker-images/test.sh` builds, promotes and tags small images in a registry in a local container, against a
+simulated GitHub. It needs Docker, `jq`, `curl` and `zip`.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
 `.github/desktop-installers/test.sh` checks the inputs, file names and size limit against a simulated Gradle build.
@@ -2710,8 +3068,14 @@ workflows pinned to `<commit>`. It then publishes nightlies and promotes them un
   failed job.
 
 A pass exits 0 and prints a line that starts with `Passed: an image and files were promoted`. The releases stay in the
-sandbox until the next canary test deletes them. When you change the sample caller `promote-image.yml`, change the
-example under [Promoting an image](#promoting-an-image) too.
+sandbox until the next canary test deletes them. The sample caller `promote-image.yml` promotes the image with steps of
+its own, so this test doesn't run the Docker image workflows.
+
+No script runs those for real. When you change `docker-images.yml`, `promote-docker-images.yml`, `tag-docker-images.yml`
+or a script they run, push the commit and use the sandbox's own callers `docker-canary.yml`, `docker-nightly.yml` and
+`docker-release.yml`. Pin them to the commit on the sandbox's `main` and start them by hand while no other test runs
+there. When you change these callers, change the examples under [Docker images](#docker-images) and
+[Promoting an image](#promoting-an-image) too.
 
 When you change `android-apk.yml` or a script it runs, push the commit and publish a canary, a nightly and a release with
 a signed APK in the same sandbox. CI doesn't run this test:
