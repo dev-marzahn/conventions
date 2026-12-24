@@ -1290,7 +1290,7 @@ An app publishes its Docker images with three workflows:
 | --- | --- |
 | Canary | `canary` |
 | Nightly | `nightly` |
-| Release `1.2.3` | `1.2.3`, and `1.2`, `1` and `latest` where no higher release has them |
+| Release `102.12.0` | `102.12.0`, and `102.12`, `102` and `latest` where no higher release has them |
 
 ### What an image has to do
 
@@ -1534,7 +1534,7 @@ second call in the same run replaces that artifact.
 | `build-args` | none | An object of build arguments, with texts as values: `"1"`, not `1` |
 | `port` | none | The port of the health address. Set it together with `health-path`. |
 | `health-path` | none | The path that must answer with a 2xx status, such as `/health` |
-| `tag-suffix` | none | A dash and up to 60 letters, digits, dots, underscores or dashes, added to each tag: `-runtime` makes `nightly-runtime`, `1.2.3-runtime` and `latest-runtime`. Two images can share a `name` if their suffixes differ. |
+| `tag-suffix` | none | A dash and up to 60 letters, digits, dots, underscores or dashes, added to each tag: `-runtime` makes `nightly-runtime`, `102.12.0-runtime` and `latest-runtime`. Two images can share a `name` if their suffixes differ. |
 | `build-secret-id` | none | The id under which the Dockerfile mounts [the build secret](#a-build-secret) |
 
 ### A build secret
@@ -1613,7 +1613,7 @@ With these messages the job fails, no tag moves, and rerunning it alone doesn't 
 | `is not in the registry` | Someone deleted the image after the build. Start a new run. |
 | `The images of this run are`, `version must be X.Y.Z`, `commit must be a full SHA`, `version and commit belong to a release` or `channel must be` | `image-tags` got a wrong input, or another channel, version or commit than the job that made the images. Correct your workflow and start a new run. |
 | `has no published GitHub release`, or `The release` with `is on` and another commit | Someone deleted the release or moved its tag, or `image-tags` ran too early because `release` isn't in its `needs`. Once the release is public and its tag is on the commit that the run released, rerun the failed jobs. If `release` is missing from the `needs`, add it for later runs. |
-| `and is never moved to` | The release's full version, such as `1.2.3`, is already the tag of another image that something else pushed. If nobody needs that image, delete it from the package and rerun the failed jobs. |
+| `and is never moved to` | The release's full version, such as `102.12.0`, is already the tag of another image that something else pushed. If nobody needs that image, delete it from the package and rerun the failed jobs. |
 
 If the release is already public, a new run of the promotion needs a higher version.
 
@@ -1685,12 +1685,12 @@ and heads the parts with their names. If the repo has release tags without a `v`
 the approval there is no GitHub release, no attestation, no image tag and nothing on npm. A promotion hasn't created its
 tag either. The release's images are already in the registry, but only under their digests.
 
-When GitHub asks for the review, these have passed:
+When GitHub asks for the review of `Publish the release`, these have passed:
 
 - **In a promotion**, the check of the version and the nightly, and every job that `release` needs, such as the build of
   the APK, the images or the npm package.
-- **For a pushed tag**, the check that it is on the default branch, the nightly or the tests that stand in for it, and
-  every job that `release` needs.
+- **For a pushed tag**, the check of its version and that it is on the default branch, the nightly or the tests that
+  stand in for it, and every job that `release` needs.
 - **In both**, the job `Prepare the release`, which checks the release's files and writes its notes. The release gets
   exactly these files and notes.
 
@@ -1702,7 +1702,9 @@ To review a release, open its run, which GitHub shows as waiting:
 
 A promotion asks for one review. Two cases ask for another:
 
-- A release from a pushed tag [with a signed APK](#with-gradle) asks before it signs and again before it publishes.
+- A release from a pushed tag [with a signed APK](#with-gradle) asks before it signs and again before it publishes. At
+  the review before signing, `release.yml` hasn't started: check yourself that the version is `100.0.0` or higher and
+  that the tag is on the default branch.
 - A rerun of `Publish the release` asks again, even if you approved the job before.
 
 While a promotion waits, the `concurrency` in the examples holds back the next one. Approve or reject the first to let
@@ -1725,9 +1727,9 @@ so after an expired review, or to release something else, start again:
   release start at the last tag, so no release would list the commits before it. Then tag the commit to release:
 
   ```sh
-  git push origin :refs/tags/v1.2.3
-  git tag --force v1.2.3 <commit>
-  git push origin v1.2.3
+  git push origin :refs/tags/v102.12.0
+  git tag --force v102.12.0 <commit>
+  git push origin v102.12.0
   ```
 
 ### Promoting a nightly
@@ -1735,14 +1737,16 @@ so after an expired review, or to release something else, start again:
 **To release a nightly**, open the repo's **Actions** tab, pick the promotion workflow and choose **Run workflow**. Leave
 the branch on the default branch and fill in:
 
-- **The version**, such as `1.2.3`. It must be higher than the last stable release in the nightly's history.
+- **The version**, such as `102.12.0`. It must be `100.0.0` or higher, since releases are numbered
+  `{EPOCH * 100 + MAJOR}.MINOR.PATCH`: major version 2 in epoch 1 is `102`. An app's first release is `100.0.0`. Each
+  later one must be higher than the last stable release in the nightly's history.
 - **The nightly**, as its commit SHA, in full or at least its first 7 digits. The notes of the nightly's prerelease start
   with it. Empty takes the current nightly, which may be newer than the one your testers ran.
 
 Or start it from a checkout, here for a workflow file named `promote.yml`:
 
 ```sh
-gh workflow run promote.yml -f version=1.2.3 -f nightly=<commit>
+gh workflow run promote.yml -f version=102.12.0 -f nightly=<commit>
 ```
 
 You can promote a nightly that tests with `nightly.yml` and one that tests with
@@ -1767,8 +1771,8 @@ The promotion then does this, while the default branch keeps merging:
    [need no such job](#promoting-files-from-the-repository).
 3. `publish-promotion.yml` checks the files and writes the notes, which list the commits between the last stable tag and
    the nightly. Then it [waits for a review](#the-review-before-a-release). Once approved, it
-   [attests the files](#checking-a-releases-files), tags the nightly's commit `v1.2.3` and publishes the GitHub release,
-   titled `1.2.3`.
+   [attests the files](#checking-a-releases-files), tags the nightly's commit `v102.12.0` and publishes the GitHub
+   release, titled `102.12.0`.
 4. For images, `tag-docker-images.yml` moves [their tags](#docker-images). For an npm package, `npm-publish.yml` stages it
    on npm, where [a maintainer approves it](#approving-a-release-on-npm).
 
@@ -1936,7 +1940,7 @@ jobs:
 The promotion takes every image of the nightly's run, so it needs no list of them. `image-tags` moves
 [the release's tags](#docker-images) after the release is out, so they never point to a version that isn't released.
 
-A version with a suffix, such as `1.2.3-rc.1`, can't be released this way: the nightly is the prerelease.
+A version with a suffix, such as `102.12.0-rc.1`, can't be released this way: the nightly is the prerelease.
 
 `images` finds the nightly's images through the artifact `docker-images` of its run. GitHub deletes artifacts after
 [90 days, unless the repository sets another time](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#configuring-the-retention-period-for-checks-workflow-runs-commit-statuses-artifacts-and-logs-in-your-repository).
@@ -2089,6 +2093,7 @@ The `check` job refuses before anything is made:
 | Message | What to do |
 | --- | --- |
 | `The version must be X.Y.Z` | Type three numbers without leading zeros and without a suffix such as `-rc.1`. |
+| `The version must be 100.0.0 or higher, not ...: releases are numbered {EPOCH * 100 + MAJOR}.MINOR.PATCH, starting at 100.0.0.` | Start a new run with [a version from `100.0.0` up](#promoting-a-nightly). |
 | `There is no nightly prerelease` | Name a commit that a nightly passed on, or run the nightly first. |
 | `The nightly must be a commit SHA of 7 to 40 lowercase hex digits` | Type the commit, not a tag or a branch. |
 | `is not a commit on the default branch` | Name a commit of the default branch that a nightly passed on. |
@@ -2140,7 +2145,7 @@ since that commit. The `release` job then stops with no tag, no release and no i
 command:
 
 ```sh
-gh api repos/OWNER/REPO/git/refs -f ref=refs/tags/v1.2.3 -f sha=<commit>
+gh api repos/OWNER/REPO/git/refs -f ref=refs/tags/v102.12.0 -f sha=<commit>
 ```
 
 Whoever runs the release runs the printed command as it is, then reruns the failed job. It asks for
@@ -2429,6 +2434,24 @@ In a repo that doesn't promote nightlies, `release.yml` publishes the release wh
 nightly. For a commit outside that history, the `gate` job reports
 `Tag <tag> (<commit>) is not on the default branch <branch>` and stops the release.
 
+The version must be `100.0.0` or higher, numbered `{EPOCH * 100 + MAJOR}.MINOR.PATCH`, and an app's first release is
+`100.0.0`. The `gate` job refuses any other tag before `release.yml` runs its own tests, with one of these messages:
+
+- `The version must be 100.0.0 or higher, not <version>: releases are numbered {EPOCH * 100 + MAJOR}.MINOR.PATCH, starting at 100.0.0.`
+- `The version must be X.Y.Z, such as 100.0.0, not <tag>.`, for example for a number with a leading zero
+
+Nothing is published then, but the jobs that `release` needs, `apk` or `check` in the examples below, have already run.
+Delete the refused tag, here and on GitHub, or
+[the notes of a later release](#when-a-release-is-rejected-or-expires) can start at it. Then push a tag from `100.0.0`
+up:
+
+```sh
+git push origin :refs/tags/<refused tag>
+git tag --delete <refused tag>
+git tag v100.0.0 <commit>
+git push origin v100.0.0
+```
+
 After the checks, the release [waits for a review](#the-review-before-a-release) in the environment `release`, which must
 [allow your release tags](#setting-up-release).
 
@@ -2438,7 +2461,7 @@ assets you supply. Its title is the version without the `v`.
 | Release input | Default | Meaning |
 | --- | --- | --- |
 | `nightly-workflow` | `nightly.yml` | Filename of your nightly workflow. An empty string skips the lookup, not the configured tests. |
-| `dry-run` | `false` | Set to `true` to skip the tag and default branch checks, apply the test gate and write `--unreleased` notes without a review or a release. |
+| `dry-run` | `false` | Set to `true` to skip the checks of the tag, its version and the default branch, apply the test gate and write `--unreleased` notes without a review or a release. |
 | `assets-artifact` | empty | An artifact name or pattern from this run. The release attaches each file in the matching artifacts, with [their checksums](#checksums-and-file-names). A name or pattern that matches no files stops publication. |
 | `repo-files` | empty | Paths of files in the tagged commit to attach, from the repository root, one per line ([the rules](#attaching-files)) |
 
@@ -2586,7 +2609,7 @@ gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-poli
 ```
 
 If it releases from [a tag pushed by hand](#pushing-a-tag-by-hand), allow the release tags instead. Unlike the push
-filter of the [release example](#with-gradle), these patterns also match prerelease tags such as `1.2.3-rc1`: `*`
+filter of the [release example](#with-gradle), these patterns also match prerelease tags such as `102.12.0-rc1`: `*`
 matches more than digits. Restrict who can create or change matching tags with a tag ruleset, or use one `POST` per
 approved tag with its exact name instead of the patterns:
 
@@ -2712,9 +2735,9 @@ variant with [`release-build.yml`](#release-build), which needs no secret.
 
 | File | Name | On a nightly, for example | On a release |
 | --- | --- | --- | --- |
-| The APK | `<app-name>-<label>.apk` | `example-nightly.apk` | `example-1.2.3.apk` |
-| The APK of an ABI, with splits | `<app-name>-<label>-<abi>.apk` | `example-nightly-arm64-v8a.apk` | `example-1.2.3-arm64-v8a.apk` |
-| The R8 mapping file, with `attach-mapping` | `<app-name>-<label>-mapping.txt` | `example-nightly-mapping.txt` | `example-1.2.3-mapping.txt` |
+| The APK | `<app-name>-<label>.apk` | `example-nightly.apk` | `example-102.12.0.apk` |
+| The APK of an ABI, with splits | `<app-name>-<label>-<abi>.apk` | `example-nightly-arm64-v8a.apk` | `example-102.12.0-arm64-v8a.apk` |
+| The R8 mapping file, with `attach-mapping` | `<app-name>-<label>-mapping.txt` | `example-nightly-mapping.txt` | `example-102.12.0-mapping.txt` |
 
 The label is `canary` or `nightly` on those channels, so a download link stays the same from build to build. On a release
 it is the version.
@@ -2909,7 +2932,7 @@ default output directory. None or several fail the build.
 | AppImage | `<app-name>-<label>-linux-x64.AppImage` | `desktop-installers-linux-x64` |
 
 The label is `canary` or `nightly` on those channels, so download links stay the same from build to build. For a release
-it is the version, as in `example-1.2.3-macos-arm64.dmg`.
+it is the version, as in `example-102.12.0-macos-arm64.dmg`.
 
 ### The version in the app
 
@@ -3203,7 +3226,8 @@ It takes the same `<commit>` and needs the same logins and git identity as the c
 at the same time. It takes about 12 minutes.
 
 The script pushes the sample app in `.github/prerelease/tests/sandbox-promotion/` to the sandbox's `main`, with the
-workflows pinned to `<commit>`. It then publishes nightlies and promotes them under the next free major version:
+workflows pinned to `<commit>`. It then publishes nightlies and promotes them under the next free major version, `100`
+or higher:
 
 - **An image**, with a second nightly on the same commit that pushes another image and is cancelled. The release's image
   must have the platforms and layers of the nightly that passed, and report the release version.
