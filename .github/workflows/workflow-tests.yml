@@ -61,6 +61,7 @@ jobs:
       - run: .github/android-apk/test-collect.sh
       - run: .github/desktop-installers/test.sh
       - run: .github/desktop-installers/test-appimage.sh
+      - run: .github/desktop-installers/launch/test.sh
       - run: .github/npm/test.sh
       - run: .github/docker-images/test.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/doc-examples/test.sh

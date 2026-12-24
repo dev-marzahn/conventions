@@ -151,6 +151,9 @@ jobs:
       - name: Build the deb
         if: runner.os == 'Linux' && inputs.deb-task != ''
         run: '"$BUILD_INSTALLER" deb "$DEB_TASK"'
+      - name: Start the apps
+        working-directory: ${{ runner.temp }}/desktop-installers
+        run: '"$GITHUB_WORKSPACE/.desktop-installers/.github/desktop-installers/launch/check.sh" ./*'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-installers-${{ matrix.platform.name }}
