@@ -29,7 +29,7 @@ permissions: {}
 jobs:
   plan:
     name: Check the images list
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -145,7 +145,7 @@ jobs:
   record:
     name: Join the platforms and record the digests
     needs: [plan, build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
