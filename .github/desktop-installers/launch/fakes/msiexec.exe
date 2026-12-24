@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+cp -R "$2/." "${4#TARGETDIR=}"

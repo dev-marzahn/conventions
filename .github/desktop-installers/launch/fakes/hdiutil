@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case $1 in
+  attach)
+    volume=${!#}
+    mkdir "$volume"
+    tar -xf "$2" -C "$volume"
+    ;;
+  detach) rm -r "$2" ;;
+esac

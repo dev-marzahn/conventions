@@ -18,7 +18,7 @@ for ((attempt = 1; ; attempt++)); do
   hdiutil create -volname "$(basename "$app" .app)" -srcfolder "$work/volume" -ov -format ULMO "$dmg" \
     >"$work/log" 2>&1 || status=$?
   cat "$work/log"
-  [ "$status" -ne 0 ] || exit 0
+  [ "$status" -ne 0 ] || break
   if [ "$attempt" -eq "$attempts" ] || ! grep -qF 'Resource busy' "$work/log"; then
     echo "::error::hdiutil could not create ${dmg##*/}: $(tail -n 1 "$work/log")"
     exit "$status"
@@ -26,3 +26,5 @@ for ((attempt = 1; ; attempt++)); do
   echo "hdiutil found the disk image busy (attempt $attempt of $attempts)"
   sleep "$seconds_between_attempts"
 done
+
+"$(dirname "$0")/verify-signature.sh" "$dmg"

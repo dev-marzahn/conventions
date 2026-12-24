@@ -62,7 +62,6 @@ install -m 644 "$icon" "$contents/$icon_name.${icon##*.}"
 
 ARCH=x86_64 "$work/appimagetool" --appimage-extract-and-run --runtime-file "$work/runtime" \
   "$contents" "$work/built.AppImage"
-xvfb-run --auto-servernum "$here/appimage/start-once.sh" "$work/built.AppImage"
 
 mkdir -p "$(dirname "$output")"
 mv "$work/built.AppImage" "$output"

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+app=${!#}
+echo "${*:1:$#-1} $(<"${app%/*}/mounted-from")/${app##*/}" >"$CALLS.codesign"
+if [ -n "$REFUSAL" ]; then
+  echo "$app: $REFUSAL" >&2
+  exit 1
+fi
+echo "$app: valid on disk" >&2
