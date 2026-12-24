@@ -21,7 +21,9 @@ commit_change() {
   in_checkout commit -q --allow-empty -m "feat: $1"
   in_checkout rev-parse HEAD
 }
-in_checkout commit -q --allow-empty -m 'chore: initial'
+echo 'KEY=' >"$checkout/.env.example"
+in_checkout add .env.example
+in_checkout commit -q -m 'chore: initial'
 in_checkout tag 100.0.0
 older=$(commit_change older)
 channel_commit=$(commit_change channel)
@@ -148,6 +150,13 @@ expect_missing app-canary.apk
 expect_channel_on "$channel_commit"
 expect_nothing_changed
 
+scenario 'a file from the repository counts as a required file under its attached name'
+channel_on "$channel_commit"
+download app-canary.apk
+run_from "$newest" assets-artifact=android-apk repo-files=.env.example required-assets=$'app-canary.apk\nenv.example'
+expect_published
+expect_attached app-canary.apk env.example
+
 scenario 'an empty download names every required file'
 channel_on "$channel_commit"
 run_from "$newest" assets-artifact=android-apk required-assets=$'app-canary-arm64-v8a.apk\napp-canary-x86_64.apk'
@@ -176,6 +185,13 @@ scenario 'an older commit leaves the channel on the newer one'
 channel_on "$channel_commit"
 download app-canary.apk
 run_from "$older" assets-artifact=android-apk
+expect_ended_for_newer "$channel_commit"
+expect_channel_on "$channel_commit"
+expect_nothing_changed
+
+scenario 'an older commit with files from the repository leaves the channel on the newer one'
+channel_on "$channel_commit"
+run_from "$older" repo-files=.env.example
 expect_ended_for_newer "$channel_commit"
 expect_channel_on "$channel_commit"
 expect_nothing_changed
