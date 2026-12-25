@@ -39,7 +39,7 @@ write_launcher() {
 
 make_dmg() {
   local contents="$work/volume/Stand In.app/Contents"
-  rm -rf "$work/volume"
+  rm -rf "$work/volume" "$work/stand-in.dmg.attempts"
   write_launcher "$contents/MacOS/Stand In" "$@"
   echo '<key>CFBundleExecutable</key><string>Stand In</string>' >"$contents/Info.plist"
   tar -cf "$work/stand-in.dmg" -C "$work/volume" .
@@ -189,6 +189,22 @@ start "$work/stand-in.dmg"
 check 'a runtime without java.instrument is told what to add' failed_with \
   "stand-in.dmg: the app's runtime lacks the module java.instrument: add it to modules(...) in nativeDistributions" \
   'java.instrument'
+
+busy='Resource temporarily unavailable'
+mkdir "$work/without-waiting"
+ln -s "$here/../fakes/bin/sleep" "$work/without-waiting/sleep"
+make_dmg draws
+PATH=$work/without-waiting:$PATH ATTACH_FAILURES=1 ATTACH_FAILURE=$busy start "$work/stand-in.dmg"
+check 'the app from a dmg that is busy once passes' passed stand-in.dmg
+check 'the log shows the busy attempt to open a dmg' grep -qF 'busy (attempt 1 of 5)' <<<"$said"
+make_dmg draws
+ATTACH_FAILURES=1 ATTACH_FAILURE='image not recognised' start "$work/stand-in.dmg"
+check 'a dmg that cannot be opened for another reason is not opened again' failed_with \
+  'stand-in.dmg: the app could not be installed' 'hdiutil: attach failed - image not recognised'
+make_dmg draws
+PATH=$work/without-waiting:$PATH ATTACH_FAILURES=9 ATTACH_FAILURE=$busy start "$work/stand-in.dmg"
+check 'a dmg that stays busy is named with the reason' failed_with \
+  'stand-in.dmg: the app could not be installed' "hdiutil: attach failed - $busy"
 
 echo 'no package' >"$work/stand-in.deb"
 start "$work/stand-in.deb"

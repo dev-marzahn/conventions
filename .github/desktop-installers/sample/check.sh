@@ -19,7 +19,7 @@ expect() {
 
 check_dmg() {
   local volume=$work/volume
-  hdiutil attach "$1" -nobrowse -readonly -mountpoint "$volume" >/dev/null
+  "$(dirname "$0")/../retry-hdiutil.sh" attach "$1" -nobrowse -readonly -mountpoint "$volume"
   expect "The Applications link in $1" "$(readlink "$volume/Applications")" /Applications
   expect "The package version of $1" \
     "$(plutil -extract CFBundleShortVersionString raw "$volume/Sample.app/Contents/Info.plist")" "$PACKAGE_VERSION"

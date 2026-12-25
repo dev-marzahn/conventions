@@ -94,7 +94,8 @@ plan LINUX_APP_TASK=app APPIMAGE_ICON=a.png
 check 'an AppImage without its desktop entry is refused' failed_with 'needs appimage-desktop-entry and appimage-icon'
 
 mkdir -p "$work/scripts" "$work/repository/app"
-cp "$here/build-installer.sh" "$here/create-dmg.sh" "$here/verify-signature.sh" "$here/fakes/appimage.sh" "$work/scripts"
+cp "$here/build-installer.sh" "$here/create-dmg.sh" "$here/retry-hdiutil.sh" "$here/verify-signature.sh" \
+  "$here/fakes/appimage.sh" "$work/scripts"
 cp "$here/fakes/gradlew" "$work/repository/app"
 
 build() {
@@ -105,7 +106,7 @@ build() {
   : >"$work/calls"
   status=0
   said=$(cd "$work/repository" && env PATH="$here/fakes/bin:$PATH" RUNNER_TEMP="$work/temp" CALLS="$work/calls" FAILURES=0 \
-    FAILURE='' ATTACH_FAILURE='' REFUSAL='' APP_NAME=sample LABEL=canary PLATFORM="$platform" WORKING_DIRECTORY=app MAX_INSTALLER_MB='' \
+    FAILURE='' ATTACH_FAILURES=0 ATTACH_FAILURE='' REFUSAL='' APP_NAME=sample LABEL=canary PLATFORM="$platform" WORKING_DIRECTORY=app MAX_INSTALLER_MB='' \
     APPIMAGE_DESKTOP_ENTRY=packaging/a.desktop APPIMAGE_ICON=packaging/a.png "$@" \
     "$work/scripts/build-installer.sh" "$format" "$task" 2>&1) || status=$?
 }
@@ -119,7 +120,11 @@ calls() {
 }
 
 attempts() {
-  [ "$(grep -c attempt "$work/calls")" -eq "$1" ]
+  [ "$(grep -cx "$1" "$work/calls")" -eq "$2" ]
+}
+
+busy_attempts_shown() {
+  [ "$(grep -c '^hdiutil found the disk image busy (attempt [1-4] of 5)$' <<<"$said")" -eq "$1" ]
 }
 
 volume_holds() {
@@ -159,13 +164,22 @@ build macos-arm64 dmg app FAILURES=4 FAILURE='Resource busy'
 check 'a busy disk image is retried' left sample-canary-macos-arm64.dmg
 build macos-arm64 dmg app FAILURES=9 FAILURE='Resource busy'
 check 'a disk image that stays busy fails' failed_with 'hdiutil could not create sample-canary-macos-arm64.dmg'
-check 'a disk image that stays busy is tried five times' attempts 5
+check 'a disk image that stays busy is tried five times' attempts create 5
 build macos-arm64 dmg app FAILURES=9 FAILURE='No space left on device'
-check 'any other hdiutil failure is not retried' attempts 1
+check 'any other hdiutil failure is not retried' attempts create 1
 
-build macos-arm64 dmg app ATTACH_FAILURE='image not recognised'
+busy='Resource temporarily unavailable'
+build macos-arm64 dmg app ATTACH_FAILURES=4 ATTACH_FAILURE="$busy"
+check 'a dmg that is busy four times is opened again' left sample-canary-macos-arm64.dmg
+check 'the log shows each busy attempt to open a dmg' busy_attempts_shown 4
+build macos-arm64 dmg app ATTACH_FAILURES=9 ATTACH_FAILURE="$busy"
+check 'a dmg that stays busy is named with the reason' failed_with \
+  "hdiutil could not open sample-canary-macos-arm64.dmg: hdiutil: attach failed - $busy"
+check 'a dmg that stays busy is opened five times' attempts attach 5
+build macos-arm64 dmg app ATTACH_FAILURES=9 ATTACH_FAILURE='image not recognised'
 check 'a dmg that cannot be opened is named with the reason' failed_with \
   'hdiutil could not open sample-canary-macos-arm64.dmg: hdiutil: attach failed - image not recognised'
+check 'a dmg that cannot be opened for another reason is not opened again' attempts attach 1
 build macos-arm64 dmg app
 check 'the signature is checked on the app in the finished dmg' codesign_got \
   '--verify --deep --strict --verbose=1 sample-canary-macos-arm64.dmg/My App.app'
