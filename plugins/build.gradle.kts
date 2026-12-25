@@ -81,8 +81,13 @@ val androidSdk: Provider<String> = providers.environmentVariable("ANDROID_HOME")
 
 val checkoutRepository = file(publishing.repositories.named<MavenArtifactRepository>("checkout").get().url)
 
+val testClassesPerSampleBuildDaemon = 5L
+val sampleBuildDaemonMetaspace = "2560m"
+
 tasks.test {
     description = "Builds sample consumers that apply each plugin as published to the repository of this checkout."
+    forkEvery = testClassesPerSampleBuildDaemon
+    systemProperty("conventions.sampleBuildDaemonMetaspace", sampleBuildDaemonMetaspace)
     dependsOn(
         listOf(":catalog", ":plugins", ":rules", ":testing").map { "$it:publishAllPublicationsToCheckoutRepository" },
     )
