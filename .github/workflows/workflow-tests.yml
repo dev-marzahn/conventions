@@ -56,6 +56,7 @@ jobs:
       - run: .github/smoke/test.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/release-gating/test.sh
       - run: .github/release-gating/test-report/test.sh
+      - run: .github/release-gating/device-tests/test.sh
       - run: .github/android-signing/test.sh
       - run: PATH="$RUNNER_TEMP/workflow-test/bin:$PATH" .github/android-apk/test.sh
       - run: .github/android-apk/test-collect.sh

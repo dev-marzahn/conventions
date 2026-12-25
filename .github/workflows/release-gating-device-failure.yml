@@ -40,3 +40,57 @@ jobs:
       device-api-levels: '[26]'
       nightly-workflow: release-gating-device-failure.yml
       dry-run: true
+  planted:
+    name: ${{ matrix.case }}
+    if: github.event.label.name == 'release-gating-device-failure'
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [StartupCrash, CutOffBetweenTests, ProcessEndsBeforeTest, HangOutsideTest]
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/nightly.yml
+    with:
+      working-directory: .github/release-gating/device-fixture
+      fast-check-task: ''
+      heavy-test-task: ''
+      lint-task: ''
+      detekt-task: ''
+      device-test-task: ':orchestrated:connected${{ matrix.case }}DebugAndroidTest'
+      device-api-levels: '[26]'
+  expected:
+    name: Every planted case failed in its device test job, for its own cause
+    needs: planted
+    if: ${{ always() && github.event.label.name == 'release-gating-device-failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_LINES: |-
+        StartupCrash=##[error]A test report holds no test, so nothing shows that the tests ran.
+        CutOffBetweenTests=##[error]The test command passed, but its reports hold a failed test.
+        ProcessEndsBeforeTest=- ` dev.marzahn.conventions.orchestratedfixture.ProcessEndsBeforeTestTest#secondTest `
+        HangOutsideTest=##[error]The device tests were ended at their time limit.
+    steps:
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          wrong=0
+          while IFS='=' read -r case line; do
+            job=$(jq --arg name "$case / Run the device tests on API 26" '.jobs[] | select(.name == $name)' jobs.json)
+            if [ -z "$job" ]; then
+              echo "::error::$case has no device test job"
+              wrong=1
+              continue
+            fi
+            conclusion=$(jq -r .conclusion <<<"$job")
+            [ "$conclusion" = failure ] ||
+              { echo "::error::$case: the device test job ended in $conclusion, not in failure"; wrong=1; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$(jq .id <<<"$job")/logs" >job.log ||
+              { echo "::error::$case: the device test job's log could not be read"; wrong=1; continue; }
+            grep -F -- "$line" job.log ||
+              { echo "::error::$case: the device test job's log does not hold: $line"; wrong=1; }
+          done <<<"$EXPECTED_LINES"
+          exit "$wrong"

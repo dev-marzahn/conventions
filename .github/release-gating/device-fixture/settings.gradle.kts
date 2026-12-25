@@ -19,3 +19,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "device-fixture"
+
+include(":orchestrated")
