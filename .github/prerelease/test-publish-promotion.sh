@@ -170,7 +170,7 @@ git tag v1.9.0
 before_workflow_change=$(commit 'feat: before the workflow change')
 echo 'name: changed' >.github/workflows/check.yml
 git rm --quiet .github/workflows/release.yml
-commit 'ci: change the workflows' >/dev/null
+workflow_change=$(commit 'ci: change the workflows')
 nightly=$(commit 'fix: in the nightly')
 echo 'name: added' >.github/workflows/added.yml
 newest=$(commit 'feat: after the nightly')
@@ -255,11 +255,22 @@ attested_all_released() { [ -s "$work/released" ] && cmp "$work/attested" "$work
 attested_nothing() { [ ! -s "$work/attested" ]; }
 passed() { [ "$status" -eq 0 ]; }
 stopped() { [ "$status" -ne 0 ]; }
-publishes() {
+publishes_release() {
   expect 'passes' passed
   expect 'the tag is on the commit' tag_is_on "v$2" "$1"
   expect 'the release has the tag and the version as its title' created "release create v$2 --repo o/r --verify-tag --latest=${3:-true} --title $2 "
+}
+publishes() {
+  publishes_release "$@"
   expect 'the release has the notes of the summary' cmp "$work/released-notes" "$GITHUB_STEP_SUMMARY"
+}
+warning='> **Warning:** the release notes list no commit. If this release changes something users notice, approve it, then add the change to the notes of the GitHub release.'
+released_notes_lack_the_warning() { ! grep -qF 'list no commit' "$work/released-notes"; }
+publishes_after_a_warning() {
+  publishes_release "$@"
+  expect 'the summary has the warning above the notes of the release' \
+    cmp <(printf '%s\n\n' "$warning"; cat "$work/released-notes") "$GITHUB_STEP_SUMMARY"
+  expect 'the release has no warning' released_notes_lack_the_warning
 }
 publishes_nothing() {
   expect 'stops' stopped
@@ -280,6 +291,88 @@ expect 'leaves out later commits' notes_lack 'After the nightly'
 expect 'leaves out released commits' notes_lack 'released'
 expect 'attaches nothing' created 'notes.md --'
 expect 'attests nothing' attested_nothing
+
+start 'notes that list no commit bring a warning in the summary, not in the release'
+origin tag v1.9.5 "$before_workflow_change"
+promote "$workflow_change" 1.10.0
+publishes_after_a_warning "$workflow_change" 1.10.0
+expect 'names the version' notes_have '## v1.10.0 ('
+
+mkdir "$work/layouts"
+cat >"$work/layouts/star bullets, a footer and no heading.toml" <<'TOML'
+[changelog]
+body = """
+{% for commit in commits %}
+* {{ commit.message }}\
+{% endfor %}
+"""
+footer = "* Installation: see the README"
+[git]
+commit_parsers = [{ message = "^ci", skip = true }, { message = ".*", group = "Changes" }]
+TOML
+cat >"$work/layouts/a template that leaves out a type and names the newest commit.toml" <<'TOML'
+[changelog]
+body = """
+{% set newest = commits | last %}Built from {{ newest.id }}
+{% for commit in commits %}
+{% if commit.raw_message is starting_with("ci:") %}{% continue %}{% endif %}
+- {{ commit.message | truncate(length=14) }}
+{% endfor %}
+"""
+[git]
+commit_parsers = [{ message = ".*", group = "Changes" }]
+TOML
+cat >"$work/layouts/a template that leaves out a group and counts the commits.toml" <<'TOML'
+[changelog]
+body = """
+{% set groups = commits | group_by(attribute="group") -%}
+{{ commits | length }} commits
+{% if not groups.Changes %}- No new features or fixes.{% endif %}
+{% for group, commits in groups %}
+{% if group == "Unlisted" %}{% continue %}{% endif %}
+**{{ group }}**
+{% for commit in commits %}
+- {{ commit.message }}
+{% endfor %}
+{% endfor %}
+"""
+trim = false
+[git]
+commit_parsers = [{ message = "^ci", group = "Unlisted" }, { message = ".*", group = "Changes" }]
+TOML
+for layout in "$work/layouts"/*.toml; do
+  name=$(basename "$layout" .toml)
+
+  start "the warning with $name"
+  origin tag v1.9.5 "$before_workflow_change"
+  GIT_CLIFF_CONFIG=$layout promote "$workflow_change" 1.10.0
+  publishes_after_a_warning "$workflow_change" 1.10.0
+
+  start "no warning when one of the commits is listed with $name"
+  origin tag v1.9.5 "$before_workflow_change"
+  GIT_CLIFF_CONFIG=$layout promote "$nightly" 1.10.0
+  publishes "$nightly" 1.10.0
+  expect 'lists the commit' notes_have 'in the nightly'
+  expect 'leaves out the skipped commit' notes_lack 'change the workflows'
+done
+
+start 'a check for listed commits that fails neither warns nor stops the promotion'
+cat >"$work/ascii-only.toml" <<'TOML'
+[changelog]
+body = """
+{% for commit in commits %}
+{% if commit.message is not matching("^[ -~]*$") %}{{ throw(message="not ASCII") }}{% endif %}
+- {{ commit.message }}
+{% endfor %}
+"""
+[git]
+commit_parsers = [{ message = ".*", group = "Changes" }]
+TOML
+GIT_CLIFF_CONFIG=$work/ascii-only.toml prepare "$nightly" 1.10.0
+expect 'the check failed' says 'not ASCII'
+run_job publish
+publishes "$nightly" 1.10.0
+expect 'lists the commit' notes_have 'in the nightly'
 
 start 'a version below the highest stable release is not the latest'
 add_release v1.20.0
