@@ -1,0 +1,25 @@
+--------- beginning of main
+12-25 16:20:01.100  4001  4020 I AndroidTestOrchestrator: AndroidTestOrchestrator has connected to the orchestration service
+12-25 16:20:05.200  4100  4120 I TestRunner: run started: 1 tests
+12-25 16:20:05.210  4100  4120 I TestRunner: started: adds(shop.CartTest)
+12-25 16:20:05.300  4100  4120 E TestRunner: failed: adds(shop.CartTest)
+12-25 16:20:05.300  4100  4120 E TestRunner: ----- begin exception -----
+12-25 16:20:05.300  4100  4120 E TestRunner: java.lang.AssertionError: expected private-address
+12-25 16:20:05.300  4100  4120 E TestRunner: 	at shop.CartTest.adds(CartTest.kt:12)
+12-25 16:20:05.300  4100  4120 E TestRunner: ----- end exception -----
+12-25 16:20:05.310  4100  4120 I TestRunner: finished: adds(shop.CartTest)
+12-25 16:20:09.400  4200  4220 I TestRunner: started: ##[error]planted(shop.CartTest)
+--------- beginning of crash
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: FATAL EXCEPTION: main
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: Process: shop.app, PID: 4200
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: java.lang.RuntimeException: could not open private-address
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: second line of private-address
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: 	at shop.Cart.open(Cart.kt:1)
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: 	at shop.Cart.open(Cart.kt:2)
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: 	at shop.Cart.open(Cart.kt:3)
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: 	at shop.Cart.open(Cart.kt:4)
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: Caused by: java.io.IOException: private-address
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: 	at shop.Disk.read(Disk.kt:7)
+12-25 16:20:09.500  4200  4200 E AndroidRuntime: 	... 9 more
+12-25 16:20:09.600  4001  4020 E OdoInstrResultPrinter: Failed to initialize test before process crash
+12-25 16:20:12.700  4300  4333 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0 in tid 4333 (worker), pid 4300 (shop.app)

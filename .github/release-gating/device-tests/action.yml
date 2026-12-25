@@ -1,5 +1,5 @@
 name: Run the device tests on an emulator
-description: Cold-boots an emulator from a cached system image and runs the instrumented tests on it
+description: Cold-boots an emulator from a cached system image and runs the instrumented tests on it. Ends a run that hangs before the job's 30 minutes are over, and prints the device's last test lines when the run fails
 
 inputs:
   device-test-task:
@@ -18,13 +18,34 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Create the empty device log
+      shell: bash
+      env:
+        DEVICE_LOG: ${{ runner.temp }}/device-tests.log
+      run: |
+        : >"$DEVICE_LOG"
+        : >"$DEVICE_LOG.errors"
+    - name: Read when the job started
+      id: job
+      shell: bash
+      run: |
+        event_file_created_at=$(stat --format=%W "$GITHUB_EVENT_PATH")
+        if ! [ "$event_file_created_at" -gt 0 ]; then
+          echo "::error::The runner's disk gives no creation time for the event file, so the start of the job is unknown."
+          exit 1
+        fi
+        echo "started-at=$event_file_created_at" >>"$GITHUB_OUTPUT"
     - name: Run the device tests
       id: device-tests
       uses: ./.release-gating/.github/release-gating/emulator
       env:
         DEVICE_TEST_TASK: ${{ inputs.device-test-task }}
+        DEVICE_LOG: ${{ runner.temp }}/device-tests.log
+        JOB_STARTED_AT: ${{ steps.job.outputs.started-at }}
+        TIME_LIMIT_SECONDS: 1620
+        KILL_AFTER_SECONDS: 10
       with:
-        script: ./gradlew "$DEVICE_TEST_TASK" --continue
+        script: '"$GITHUB_WORKSPACE/.release-gating/.github/release-gating/device-tests/run.sh"'
         api-level: ${{ inputs.api-level }}
         java-version: ${{ inputs.java-version }}
         working-directory: ${{ inputs.working-directory }}
@@ -34,3 +55,10 @@ runs:
         reports: ${{ inputs.working-directory }}/**/build/outputs/androidTest-results/**/TEST-*.xml
         title: Device tests on API ${{ inputs.api-level }}
         outcome: ${{ steps.device-tests.outcome }}
+        require-tests: 'true'
+    - name: Print the device's last test lines
+      if: ${{ failure() }}
+      shell: bash
+      env:
+        DEVICE_LOG: ${{ runner.temp }}/device-tests.log
+      run: '"$GITHUB_ACTION_PATH/last-test-lines.sh"'
