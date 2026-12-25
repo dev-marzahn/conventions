@@ -27,7 +27,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
 | `command-nightly.yml` | The heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
-| `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux and starts the app from each | `contents: read` |
+| `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux, checks the classes of the app in each and starts it | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
 | `docker-images.yml` | Builds the [Docker images](#docker-images) of a canary or nightly, checks them and pushes them without a tag | `contents: read`, `packages: write` |
 | `promote-docker-images.yml` | Puts the release's version on [the nightly's images](#promoting-an-image) | `actions: read`, `contents: read`, `packages: write` |
@@ -954,7 +954,7 @@ Gradle build:
 | `lint` in every module | no | no | yes | yes, unless a nightly passed on the commit |
 | Heavy tests, device tests | no | no | yes | yes, unless a nightly passed on the commit |
 | [The walk](#the-smoke-job) on the shrunk app | no | yes | yes, then random events | only as part of a nightly that passed on the commit |
-| [The desktop installers](#desktop-installers) build, the app from each [draws its first screen, and its macOS signature is checked](#what-is-checked-in-each-installer) | no | yes | yes | yes |
+| [The desktop installers](#desktop-installers) build, and [the classes, the first screen and the macOS signature of the app in each are checked](#what-is-checked-in-each-installer) | no | yes | yes | yes |
 
 In a repo without Gradle:
 
@@ -3071,7 +3071,7 @@ The workflow passes the version and the channel to Gradle as properties:
 
 Read the first two in the desktop module's `build.gradle.kts`, with a fallback for local builds. This example hands the
 full version to the app as the system property `app.version`. It also adds the module that
-[the check of the first screen](#what-is-checked-in-each-installer) needs:
+[the checks of each installer](#what-is-checked-in-each-installer) need:
 
 ```kotlin
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
@@ -3106,12 +3106,17 @@ Categories=Utility;
 
 ### What is checked in each installer
 
-A build job uploads its installers only after two checks:
+A build job uploads its installers only after three checks:
 
 - **The macOS signature:** `codesign --verify --deep --strict` has to accept the app in the finished dmg. An unsigned
   Apple silicon app fails, because Apple silicon Macs don't run it. An unsigned Intel app passes, and the log says that
   it is unsigned. A broken signature fails on both. An ad hoc signature, which Compose gives an Apple silicon app that
   has no signing identity, passes.
+- **The classes:** for every installer it built, the job loads each class in the app's jars on the Java runtime packed
+  with the app. No code of the app runs. A class that doesn't load, or that Java's verifier refuses, fails the check. A
+  class passes unchecked if the class it lacks is from a package of which the app ships nothing: the check takes that
+  for an optional library that the app doesn't ship. If the app ships other classes of that package, the check fails,
+  because a part of a shipped library is missing.
 - **The first screen:** the job starts the app from every installer it built, with an empty home directory. On Linux it
   uses a virtual display. The app has 90 seconds to show a window with a drawing of at least two colours. The job reads
   the app's output until five seconds after that. An uncaught exception or a `LinkageError`, such as a `VerifyError`,
@@ -3121,13 +3126,25 @@ If a check fails, the job fails and uploads nothing. With `installers` in the `n
 the examples for [a canary or nightly](#installers-in-a-canary-or-nightly) and [a release](#installers-in-a-release),
 nothing is published.
 
-The app needs the module `java.instrument`, through which the check sees what the app has drawn. Add it to
-`nativeDistributions`, as in [the example above](#the-version-in-the-app).
+The app needs the module `java.instrument`, through which the job loads the classes and sees what the app has drawn. Add
+it to `nativeDistributions`, as in [the example above](#the-version-in-the-app). The check of the classes needs nothing
+else from the app, neither an input nor a list of exceptions: an app with that module changes only its pin to get it.
+
+The check of the classes doesn't find these:
+
+- A call to a missing class or method. The class that makes the call can load, and the error comes when the call runs.
+- A whole library that was left out by mistake or that ProGuard removed. The log names a class that can't load without
+  the library, but not one that only calls it.
+- A module of the JDK that is missing from the packaged runtime. The log names a class that can't load without it, in the
+  same words as for a library.
+- A broken class outside the jars on the app's class path.
+- A broken class for another Java version in a multi-release jar. Only the classes for the app's Java version are
+  checked.
+- A broken copy of a class that the packaged runtime has too. The app uses the runtime's.
 
 The check of the first screen has limits:
 
 - An app that draws part of its first screen and then swallows an error passes.
-- A class that the app first loads on a later screen isn't checked.
 - A `LinkageError` in the output fails the check even if the app handled it.
 - On Windows, the check can miss a process that the app leaves behind, if the process that started it lived less than
   0.1 seconds.
@@ -3138,8 +3155,20 @@ The run shows the error as an annotation, and `<file>` in it is the installer's 
 output is in the log of the step `Start the apps`, under `The output of <file>`. For a signature, the log of the step
 `Build the dmg` has all that `codesign` said.
 
+Each refused class has an error of its own, and the job still checks the first screen after it.
+
+The log of `Start the apps` also names each class that passed unchecked, whether or not the job fails:
+`<file>: the app's class <class> is not checked: it needs <missing class>, whose library the app does not ship`. If the
+app needs that library, add it to the app's dependencies, or keep it in the ProGuard rules. If the missing class is one
+of the JDK's, such as `java.sql.Wrapper`, add its module to `modules(...)`.
+
 | Message | Likely cause | What to do |
 | --- | --- | --- |
+| `<file>: the app's class <class> does not load: ` and a `VerifyError`, `IncompatibleClassChangeError` or `ClassFormatError` | ProGuard changed the class so that Java refuses it | [Correct the ProGuard rules](#a-class-refused-after-proguard) |
+| `<file>: the app's class <class> does not load: java.lang.NoClassDefFoundError: ` and a missing class | The app ships other classes of the missing class's package, but not this one. ProGuard removed it, or a dependency that has it is missing or has the wrong version. | [Find out whether ProGuard removed it](#a-class-refused-after-proguard). If it did, keep the missing class. If not, correct the dependency. |
+| `<file>: the app's class <class> does not load: java.lang.UnsupportedClassVersionError: ` and a reason | The class is compiled for a newer Java than the packaged runtime | Package a newer runtime, which is the one of `java-version` unless your build sets another, or use a version of the library for the older Java |
+| `<file>: the app's class <class> does not load: ` and another error | ProGuard changed the class or one it uses, or the versions of two dependencies don't fit together. An `IllegalAccessError`, for example, can say that the class can't access its superclass. | [Find out whether ProGuard caused it](#a-class-refused-after-proguard) |
+| `<file>: the app's classes could not be checked` | The app ended before its classes were loaded, or the check itself failed. With ` within 300 seconds` at the end, loading them took longer than that. | Read the output. If its stack trace names `EveryClass`, correct the check in this repository's `.github/desktop-installers/launch/`. After the time limit, rerun the failed job once. |
 | `<file>: the app failed: ` and a `VerifyError`, `IncompatibleClassChangeError` or `ClassFormatError` | ProGuard changed a class of the release build so that Java refuses it | [Correct the ProGuard rules](#a-class-refused-after-proguard) |
 | `<file>: the app failed: ` and another exception | The app threw it and didn't catch it, or logged a `LinkageError`. After a `NoClassDefFoundError` or `NoSuchMethodError`, look for a class that ProGuard removed or a module missing from `modules(...)`. | Follow the stack trace in the output |
 | `<file>: the app did not draw its first screen within 90 seconds` | The app swallowed an error, waits for something that a fresh machine lacks, or shows no window or only one colour | Read the output, then start the packaged app with an empty home directory |
@@ -3157,9 +3186,28 @@ output is in the log of the step `Start the apps`, under `The output of <file>`.
 
 #### A class refused after ProGuard
 
-Start the release build on your machine with Compose's task `runReleaseDistributable`, and the same build without
-ProGuard with `runDistributable`. If only the first one fails, ProGuard caused it. The stack trace names the class. In a
-rules file of the desktop module, keep that class with `-keep`, or switch off the optimization that broke it with
+An error with `does not load` names the class, whichever screen uses it. For `the app failed`, the class is in the stack
+trace in the output.
+
+To find out whether ProGuard caused the error, check the app without ProGuard. If the macOS app packs the class too, you
+can do that on a Mac. Build the `.app` with Compose's task `createDistributable`, then run these commands in a checkout
+of this repository at the release you pin. They need JDK 17 or newer, and the app opens for a few seconds:
+
+```sh
+.github/desktop-installers/create-dmg.sh <app> /tmp/example.dmg
+.github/desktop-installers/launch/check.sh /tmp/example.dmg
+```
+
+A class that only the Windows or Linux app packs, for example from a dependency for that platform, gives no error on a
+Mac, with or without ProGuard. Build that platform's installer without ProGuard, for example with Compose's task
+`packageMsi` or `packageDeb`, and pass it to `launch/check.sh` there. The script takes an msi on Windows, in Git Bash,
+and a deb or AppImage on Debian or Ubuntu, where it needs `xvfb-run`. It installs a deb with `sudo` and leaves it
+installed.
+
+If the error is gone without ProGuard, ProGuard caused it. If it is still there, look for dependencies whose versions
+don't fit together.
+
+In a rules file of the desktop module, keep the class with `-keep`, or switch off the optimization that broke it with
 `-optimizations`. Pass the file to Compose:
 
 ```kotlin
@@ -3172,7 +3220,8 @@ compose.desktop {
 }
 ```
 
-Open the app's other screens in the release build too, since the check only sees the first one.
+To check your correction, repeat the check that showed the cause on a build with ProGuard. For the `.app`, that is
+Compose's task `createReleaseDistributable`.
 
 #### Files added after signing
 
@@ -3311,7 +3360,8 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
 `.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`,
-`.github/npm/`, `.github/docker-images/` and `.github/doc-examples/`.
+`.github/npm/`, `.github/docker-images/` and `.github/doc-examples/`, and
+`.github/desktop-installers/launch/test-classes.sh`.
 `.github/smoke/test.sh` judges recorded device logs.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
 APK or publishes to npm.
@@ -3324,9 +3374,10 @@ simulated GitHub. It needs Docker, `jq`, `curl` and `zip`.
 `.github/desktop-installers/test.sh` checks the inputs, file names, size limit and signature check against a simulated
 Gradle build, `hdiutil` and `codesign`. It needs `jq`.
 `.github/desktop-installers/launch/test.sh` starts a stand-in app from a dmg, msi, deb and AppImage, and breaks it in
-ways that [the check of the first screen](#what-is-checked-in-each-installer) has to catch. The tools of macOS and
-Windows are simulated. It runs only on Debian or Ubuntu, installs and removes a small deb, and needs a JDK, `xvfb-run`
-and `sudo`.
+ways that [the check of the first screen](#what-is-checked-in-each-installer) has to catch.
+`.github/desktop-installers/launch/test-classes.sh` packs classes in the stand-in app that the check of the classes has
+to refuse, accept or name as unchecked. For both, the tools of macOS and Windows are simulated. Both run only on Debian
+or Ubuntu, install and remove a small deb, and need a JDK, `xvfb-run` and `sudo`.
 `.github/release-gating/test-report/test.sh` checks [the list of failed and skipped tests](#failed-and-skipped-tests)
 against recorded reports of Gradle, Vitest, `bun test` and Playwright, and a handwritten one for device tests.
 `.github/android-apk/test.sh` checks the inputs and secrets of `android-apk.yml` and needs Python with PyYAML.
@@ -3402,10 +3453,11 @@ right when its last job, `Only the planted crashes failed`, passes.
 
 Add the `desktop-installers-self-test` label to a pull request to run `desktop-installers.yml` on the app in
 `.github/desktop-installers/sample`, then remove it. The caller `sample` builds and checks all five installers and has to
-pass, and a job of its own then checks the version, channel and commit in each. Three callers have to fail:
+pass, and a job of its own then checks the version, channel and commit in each. Four callers have to fail:
 
 - `no-deb` passes a `deb-task` that builds no deb.
 - `throwing` builds all five installers of an app that throws a `VerifyError` on its first frame.
+- `refused-class` builds all five installers of an app that draws its first screen and packs a class Java refuses.
 - `changed-after-signing` adds a file to the macOS app after signing. Only its Apple silicon build is judged.
 
 The run always ends red: it is right when its last job, `Only the broken callers failed, each for its own cause`, passes.
