@@ -21,8 +21,10 @@ class UnresolvedCode(config: Config) :
     Rule(config, "Code that detekt can't resolve hides findings of the rules that need types."), RequiresAnalysisApi {
     override fun visitKtFile(file: KtFile) {
         super.visitKtFile(file)
+        val errorsWithSidesMixed = analyze(file) { file.compilerErrors() }
+        if (errorsWithSidesMixed.isEmpty()) return
         val separateSides = (analyze(file) { useSiteModule } as? KaSourceModule)?.separateExpectsAndActuals()
-        val errors = separateSides?.compilerErrors(file) ?: analyze(file) { file.compilerErrors() }
+        val errors = separateSides?.compilerErrors(file) ?: errorsWithSidesMixed
         errors.forEach { report(it.findingIn(file)) }
     }
 }
