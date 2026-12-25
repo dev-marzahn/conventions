@@ -15,7 +15,7 @@ check_classes() {
   stop_app
   require_java_instrument
   if [ ! -e "$report" ]; then
-    print_output
+    print_output "$name"
     report_error "$problem"
     return
   fi

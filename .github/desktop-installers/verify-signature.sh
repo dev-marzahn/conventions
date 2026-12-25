@@ -12,10 +12,9 @@ clean_up() {
 }
 trap clean_up EXIT
 
-said=$(hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$volume" 2>&1) || {
+"$(dirname "$0")/retry-hdiutil.sh" attach "$dmg" -nobrowse -readonly -mountpoint "$volume" | tee "$work/log" || {
   status=$?
-  echo "$said"
-  echo "::error::hdiutil could not open ${dmg##*/}: ${said##*$'\n'}"
+  echo "::error::hdiutil could not open ${dmg##*/}: $(tail -n 1 "$work/log")"
   exit "$status"
 }
 apps=("$volume"/*.app)

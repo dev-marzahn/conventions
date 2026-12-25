@@ -38,7 +38,7 @@ write_launcher() {
 
 make_dmg() {
   local contents="$work/volume/Stand In.app/Contents"
-  rm -rf "$work/volume"
+  rm -rf "$work/volume" "$work/stand-in.dmg.attempts"
   write_launcher "$contents/MacOS/Stand In" "$@"
   echo '<key>CFBundleExecutable</key><string>Stand In</string>' >"$contents/Info.plist"
   tar -cf "$work/stand-in.dmg" -C "$work/volume" .

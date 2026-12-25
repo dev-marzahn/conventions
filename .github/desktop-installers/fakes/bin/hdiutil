@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-create() {
-  local dmg=${!#}
-  echo attempt >>"$CALLS"
-  if [ "$(grep -c attempt "$CALLS")" -le "$FAILURES" ]; then
-    echo "hdiutil: create failed - $FAILURE"
+fail_first() {
+  local command=$1 failures=$2 reason=$3
+  echo "$command" >>"$CALLS"
+  if [ "$(grep -cx "$command" "$CALLS")" -le "$failures" ]; then
+    echo "hdiutil: $command failed - $reason" >&2
     exit 1
   fi
+}
+
+create() {
+  local dmg=${!#}
+  fail_first create "$FAILURES" "$FAILURE"
   while [ "$1" != -srcfolder ]; do shift; done
   ls "$2" >"$CALLS.volume"
   tar -cf "$dmg" -C "$2" .
@@ -15,10 +20,7 @@ create() {
 
 attach() {
   local dmg=$1 volume=${!#}
-  if [ -n "$ATTACH_FAILURE" ]; then
-    echo "hdiutil: attach failed - $ATTACH_FAILURE" >&2
-    exit 1
-  fi
+  fail_first attach "$ATTACH_FAILURES" "$ATTACH_FAILURE"
   mkdir "$volume"
   tar -xf "$dmg" -C "$volume"
   echo "${dmg##*/}" >"$volume/mounted-from"

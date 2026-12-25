@@ -76,8 +76,7 @@ jobs:
       - name: Write the notes
         run: |
           last_stable=$("$SCRIPTS/last-stable.sh" "$COMMIT" "$VERSION")
-          "$SCRIPTS/git-cliff.sh" --tag "v$VERSION" --strip header "${last_stable:+$last_stable..}$COMMIT" >"$NOTES_FILE"
-          cat "$NOTES_FILE" >>"$GITHUB_STEP_SUMMARY"
+          "$SCRIPTS/release-notes.sh" --tag "v$VERSION" "${last_stable:+$last_stable..}$COMMIT"
       - name: Check the assets
         run: '"$SCRIPTS/check-assets.sh"'
       - name: Pack the checked release

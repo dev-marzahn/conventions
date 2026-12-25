@@ -4,6 +4,11 @@ set -euo pipefail
 case $1 in
   attach)
     volume=${!#}
+    echo attach >>"$2.attempts"
+    if [ "$(wc -l <"$2.attempts")" -le "${ATTACH_FAILURES:-0}" ]; then
+      echo "hdiutil: attach failed - $ATTACH_FAILURE" >&2
+      exit 1
+    fi
     mkdir "$volume"
     tar -xf "$2" -C "$volume"
     ;;

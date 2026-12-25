@@ -45,7 +45,7 @@ trap clean_up EXIT
 
 print_output() {
   local resume_commands=${work##*/}
-  echo "::group::The output of $name"
+  echo "::group::The output of $1"
   echo "::stop-commands::$resume_commands"
   cat "$log"
   echo
@@ -60,7 +60,7 @@ report_error() {
 
 fail() {
   stop_app
-  print_output
+  print_output "$name"
   report_error "$1"
   exit "$failed"
 }
@@ -86,6 +86,7 @@ require_healthy() {
 }
 
 program=$("$here/install.sh" "$installer" "$work/installed" 2>"$log") || fail 'the app could not be installed'
+print_output "installing $name"
 
 command=("$program")
 case $format in

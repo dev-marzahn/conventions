@@ -1699,7 +1699,8 @@ When GitHub asks for the review of `Publish the release`, these have passed:
 
 To review a release, open its run, which GitHub shows as waiting:
 
-1. Read the notes in the run's summary, under `Prepare the release`. The files are among the run's artifacts.
+1. Read the notes in the run's summary, under `Prepare the release`. If a warning above them says that they list no
+   commit, see [what to do](#when-the-notes-list-no-commit). The files are among the run's artifacts.
 2. Choose **Review deployments** and select `release`.
 3. Choose **Approve and deploy** to publish the release, or **Reject** to stop it.
 
@@ -1712,6 +1713,27 @@ A promotion asks for one review. Two cases ask for another:
 
 While a promotion waits, the `concurrency` in the examples holds back the next one. Approve or reject the first to let
 the next one start.
+
+#### When the notes list no commit
+
+For a promotion and for a pushed tag, the summary can show this above the notes:
+
+> **Warning:** the release notes list no commit. If this release changes something users notice, approve it, then add the
+> change to the notes of the GitHub release.
+
+It means that `cliff.toml` skips every commit since the last release: a setting under its `[git]` or its template leaves
+them all out. A skipped commit can still change something users notice, such as a commit squashed as `ci:` with a
+`feat:` in its body when `cliff.toml` skips the type `ci`.
+
+Look through the commits since the last release:
+
+- **If users won't notice a change**, approve the release.
+- **If they will**, approve it too. Once it is published, edit the GitHub release and add the change to its notes.
+  [GitHub allows that](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) for
+  an immutable release too.
+
+Rejecting the release doesn't help. The notes come from its commits, so releasing the same commit again gives the same
+notes.
 
 #### When a release is rejected or expires
 
@@ -1773,9 +1795,10 @@ The promotion then does this, while the default branch keeps merging:
    a job of your own builds other files. Files that are in the repository
    [need no such job](#promoting-files-from-the-repository).
 3. `publish-promotion.yml` checks the files and writes the notes, which list the commits between the last stable tag and
-   the nightly. Then it [waits for a review](#the-review-before-a-release). Once approved, it
-   [attests the files](#checking-a-releases-files), tags the nightly's commit `v102.12.0` and publishes the GitHub
-   release, titled `102.12.0`.
+   the nightly, except those that `cliff.toml` skips. If it skips them all, the run's summary
+   [shows a warning](#when-the-notes-list-no-commit). Then the workflow
+   [waits for a review](#the-review-before-a-release). Once approved, it [attests the files](#checking-a-releases-files),
+   tags the nightly's commit `v102.12.0` and publishes the GitHub release, titled `102.12.0`.
 4. For images, `tag-docker-images.yml` moves [their tags](#docker-images). For an npm package, `npm-publish.yml` stages it
    on npm, where [a maintainer approves it](#approving-a-release-on-npm).
 
@@ -2472,7 +2495,8 @@ git push origin v100.0.0
 ```
 
 After the checks, the release [waits for a review](#the-review-before-a-release) in the environment `release`, which must
-[allow your release tags](#setting-up-release).
+[allow your release tags](#setting-up-release). If `cliff.toml` skips every commit since the last release, the run's
+summary [shows a warning](#when-the-notes-list-no-commit) for that review.
 
 Grant the `release` job `actions: read` and `contents: write`. The GitHub release includes the notes for the tag and any
 assets you supply. Its title is the version without the `v`.
@@ -3122,14 +3146,14 @@ output is in the log of the step `Start the apps`, under `The output of <file>`.
 | `<file>: the app exited with status <n> before it was asked to end` | The app crashed or ended itself | Read the output for the reason |
 | `<file>: the app was still running 10 seconds after it was asked to end` | A shutdown hook hangs, or a process that the app started still runs | Let the hook return, and end the app's processes in it |
 | `<file>: the app's runtime lacks the module java.instrument: add it to modules(...) in nativeDistributions` | The module isn't in the packaged runtime | Add `modules("java.instrument")`, as in [the example](#the-version-in-the-app) |
-| `<file>: the app could not be installed` | The installer is damaged, a deb needs a package that `apt-get` can't find, or an msi or deb doesn't hold exactly one `app/*.cfg` | Read the installer's error in the output |
+| `<file>: the app could not be installed` | The installer is damaged, a dmg stayed busy, a deb needs a package that `apt-get` can't find, or an msi or deb doesn't hold exactly one `app/*.cfg` | Read the installer's error in the output. If it is `Resource temporarily unavailable` for a dmg, `hdiutil` was busy at all five tries: rerun the failed job. |
 | `<file>: the check could not look at the app's first screen` | The check itself failed, for example on a skiko version that it can't read | Read the stack trace in the output and correct the check in this repository's `.github/desktop-installers/launch/` |
 | `<file>: the signature of <App>.app is not valid: a sealed resource is missing or invalid` | The build added, changed or removed files in the app's `Contents` after signing it. The log names them. | [Sign the app last](#files-added-after-signing) |
 | `<file>: the signature of <App>.app is not valid: ` and `invalid Info.plist (plist or signature have been modified)` or `invalid signature (code or signature have been modified)` | The build changed the app's `Info.plist` or its main program after signing it | [Sign the app last](#files-added-after-signing) |
 | `<file>: the signature of <App>.app is not valid: unsealed contents present in the bundle root` | The app holds a file or folder beside `Contents` | Move it into a folder in `Contents`, such as `Contents/Resources`, then [sign the app](#files-added-after-signing) |
 | `<file>: the signature of <App>.app is not valid: code object is not signed at all` | The Apple silicon app is unsigned, or a program or library in the app of either Mac is. For the second, the log names it after `In subcomponent:`. | Sign it, then [sign the app](#files-added-after-signing) |
 | `<file>: the signature of <App>.app is not valid: ` and another reason | `codesign` refused the app for that reason, for example because the build replaced the main program or removed `Contents/_CodeSignature` | Read all that `codesign` said in the log, correct what it names and [sign the app last](#files-added-after-signing) |
-| `hdiutil could not open <file>: ` and a reason | macOS couldn't open the finished dmg, so its signature wasn't checked | Rerun the failed job |
+| `hdiutil could not open <file>: ` and a reason | macOS couldn't open the finished dmg, so its signature wasn't checked. If the reason ends in `Resource temporarily unavailable`, `hdiutil` was busy and the job had already tried five times, five seconds apart. For any other reason it doesn't try again. | If it was busy, rerun the failed job. For another reason, rerun it once, which makes the dmg again. If that fails too, run this repository's `.github/desktop-installers/create-dmg.sh <app> <output-file>` on a Mac with the `.app` from your `macos-app-task`. If it fails there too, the cause is in the app or in how the dmg is made: follow the script's output. If it succeeds, the cause is in the job's runner: compare the output with the log of the step `Build the dmg`. |
 
 #### A class refused after ProGuard
 
