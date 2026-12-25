@@ -139,6 +139,43 @@ class ChangedDetektTest {
     }
 
     @Test
+    fun `a changed subclass of an unchanged sealed interface passes, even where the module turns UnresolvedCode on`() {
+        val sample = SampleBuild(dir.root, "conventions.affected-check", "")
+        val detektTasksByModule = mapOf("shared" to listOf("detektMain"), "strict" to listOf("detektMain", "detektOwn"))
+        sample.include(*detektTasksByModule.keys.toTypedArray())
+        sample.write("shared/build.gradle.kts", """plugins { id("conventions.kotlin-jvm") }""")
+        sample.write(
+            "strict/build.gradle.kts",
+            """
+            plugins { id("conventions.kotlin-jvm") }
+
+            detekt { config.from(file("own.yml")) }
+
+            tasks.register<dev.detekt.gradle.Detekt>("detektOwn") {
+                setSource(file("src/main/kotlin"))
+                libraries.from(tasks.named<dev.detekt.gradle.Detekt>("detektMain").map { it.libraries })
+            }
+            """,
+        )
+        sample.write("strict/own.yml", "conventions:\n  UnresolvedCode:\n    active: true")
+        detektTasksByModule.keys.forEach { module ->
+            sample.write("$module/src/main/kotlin/sample/Shape.kt", "package sample\n\nsealed interface Shape")
+        }
+        SampleRepository(dir.root).commitAsRemoteDefaultBranch()
+        detektTasksByModule.keys.forEach { module ->
+            sample.write("$module/src/main/kotlin/sample/Circle.kt", "package sample\n\nclass Circle : Shape")
+        }
+
+        val result = sample.run("affectedCheck")
+
+        detektTasksByModule.forEach { (module, detektTasks) ->
+            detektTasks.forEach { task ->
+                assertEquals(TaskOutcome.SUCCESS, result.task(":$module:${task}Changed")?.outcome, "$module $task")
+            }
+        }
+    }
+
+    @Test
     fun `a whole module is analysed on one thread unless the app asks for more`() {
         val sample = buildPrintingDetektArguments()
         sample.writeKotlinClass("src/main/kotlin", "Sample")

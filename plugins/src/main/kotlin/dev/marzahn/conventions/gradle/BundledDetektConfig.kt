@@ -23,6 +23,13 @@ internal fun Project.registerWalkDetektConfig(): TaskProvider<WriteTextFile> =
         file.set(conventionsDetektDirectory.map { it.file("walk.yml") })
     }
 
+internal fun Project.registerChangedOnlyDetektConfig(): TaskProvider<WriteTextFile> =
+    tasks.register<WriteTextFile>("writeChangedOnlyDetektConfig") {
+        description = "Writes the detekt config that turns off the rules that need the whole module."
+        text.set(bundledDetektConfig("changed-only-detekt.yml"))
+        file.set(conventionsDetektDirectory.map { it.file("changed-only.yml") })
+    }
+
 private fun bundledDetektConfig(name: String): String =
     requireNotNull(WriteTextFile::class.java.getResource(name)) {
         "The detekt config $name is missing from the plugins artifact."

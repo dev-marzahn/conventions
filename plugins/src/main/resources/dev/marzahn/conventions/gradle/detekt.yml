@@ -71,3 +71,5 @@ conventions:
     active: true
   RealTimeWait:
     active: true
+  UnresolvedCode:
+    active: true
