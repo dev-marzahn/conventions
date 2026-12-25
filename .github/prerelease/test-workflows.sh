@@ -24,6 +24,7 @@ print(body)' ".github/workflows/$1.yml" "$2" "$3"
 
 prepare=$(step release prepare 'Create the download directory')
 leave_out_checked=$(step release prepare 'Leave out the release that an earlier attempt checked')
+release_notes=$(step release prepare 'Write the notes')
 check_assets=$(step release prepare 'Check the assets')
 pack=$(step release prepare 'Pack the checked release')
 publish=$(step release publish 'Publish the GitHub release')
@@ -48,6 +49,8 @@ mkdir -p "$SCRIPTS" "$ASSETS_DIR"
 cp .github/prerelease/*.sh "$SCRIPTS/"
 mkdir -p "$work/.release-gating/.github"
 cp -R .github/release-gating "$work/.release-gating/.github/"
+mkdir "$work/tagged"
+cp cliff.toml "$work/tagged/"
 cd "$work"
 export PATH="$work:$PATH"
 ln -s /usr/bin/false gh
@@ -198,4 +201,33 @@ done
 pack_release
 bash -e -c "$publish"
 grep -q -- '/notes\.md --$' published || fail "a release without files attached some: $(<published)"
+
+cd tagged
+git init --quiet --initial-branch=main
+git config user.name test
+git config user.email test@example.com
+git config commit.gpgsign false
+git config tag.gpgsign false
+git add cliff.toml
+commit() { git commit --quiet --allow-empty -m "$1"; }
+write_release_notes() {
+  : >"$GITHUB_STEP_SUMMARY"
+  CLIFF_RANGE=--current bash -e -c "$release_notes" || fail "the notes of $1 failed"
+}
+commit 'feat: first'
+git tag 100.0.0
+commit 'feat: listed'
+commit 'ci: skipped'
+git tag 100.1.0
+write_release_notes 100.1.0
+grep -qx -- '- Listed' "$NOTES_FILE" || fail "the notes do not list the commit: $(<"$NOTES_FILE")"
+cmp "$NOTES_FILE" "$GITHUB_STEP_SUMMARY" || fail 'the summary of a release with a listed commit is not its notes'
+commit 'ci: also skipped'
+git tag 100.2.0
+write_release_notes 100.2.0
+grep -q '^## 100\.2\.0 (' "$NOTES_FILE" || fail "the notes do not name the version: $(<"$NOTES_FILE")"
+! grep -q 'list no commit' "$NOTES_FILE" || fail 'the warning is in the published notes'
+warning='> **Warning:** the release notes list no commit. If this release changes something users notice, approve it, then add the change to the notes of the GitHub release.'
+cmp <(printf '%s\n\n' "$warning"; cat "$NOTES_FILE") "$GITHUB_STEP_SUMMARY" ||
+  fail "the summary of a release without a listed commit has no warning above its notes: $(<"$GITHUB_STEP_SUMMARY")"
 exit "$failed"

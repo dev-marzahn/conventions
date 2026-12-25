@@ -205,9 +205,7 @@ jobs:
       - name: Write the notes
         env:
           CLIFF_RANGE: ${{ inputs.dry-run && '--unreleased' || '--current' }}
-        run: |
-          "$SCRIPTS/git-cliff.sh" "$CLIFF_RANGE" --strip header >"$NOTES_FILE"
-          cat "$NOTES_FILE" >>"$GITHUB_STEP_SUMMARY"
+        run: '"$SCRIPTS/release-notes.sh" "$CLIFF_RANGE"'
       - name: Check the assets
         env:
           DRY_RUN: ${{ inputs.dry-run }}
