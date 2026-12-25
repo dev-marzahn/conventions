@@ -1,5 +1,5 @@
 name: Run Vitest and set flaky tests aside
-description: Runs a repo's Vitest tests in place of its test step. A failure the change can't reach is reported in a flaky-test issue instead of failing the job, and doesn't count while that issue is open. The job needs issues:write and a checkout with fetch-depth 0
+description: Runs a repo's Vitest tests in place of its test step. A failure the change can't reach is reported in a flaky-test issue instead of failing the job, and doesn't count while that issue is open. On a tag every failed test fails the job, and no issue is written. The job needs issues:write and a checkout with fetch-depth 0
 
 inputs:
   run:

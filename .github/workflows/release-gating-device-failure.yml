@@ -18,6 +18,7 @@ jobs:
     uses: ./.github/workflows/nightly.yml
     with:
       working-directory: .github/release-gating/device-fixture
+      fast-check-task: ''
       heavy-test-task: ':testFailingDebugUnitTest'
       lint-task: ''
       detekt-task: ''
@@ -31,6 +32,7 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       working-directory: .github/release-gating/device-fixture
+      fast-check-task: ''
       heavy-test-task: ':testFailingDebugUnitTest'
       lint-task: ''
       detekt-task: ''

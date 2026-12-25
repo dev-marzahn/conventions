@@ -16,13 +16,14 @@ SECONDS_BEFORE_THE_COMMANDS = 60
 SECONDS_PER_CHECKOUT = 10
 CONTEXT = re.compile(r"\b(?:github|jobs?|inputs|steps|needs|matrix)\.[\w.-]+")
 STATUS_FUNCTION = re.compile(r"\b(?:cancelled|failure)\(\)")
-TOOLCHAIN = ("oven-sh/setup-bun@", "actions/setup-node@")
+TOOLCHAIN = ("oven-sh/setup-bun@", "actions/setup-node@", "actions/setup-java@", "gradle/actions/setup-gradle@")
 
 
 class Runner:
     def __init__(self, workspace, event):
         self.workspace = Path(workspace)
         self.github = {"token": TOKEN, "event": event, "sha": os.environ.get("GITHUB_SHA", "")}
+        self.workflow_env = {}
         self.exported = {}
         self.checked_out_at = 0.0
 
@@ -30,6 +31,7 @@ class Runner:
         workflow = yaml.safe_load(file.read_text())
         call = workflow[True]["workflow_call"]
         inputs = inputs_of(call, given)
+        self.workflow_env = self.fill_all(workflow.get("env", {}), {"inputs": inputs})
         jobs = {}
         for name, job in workflow["jobs"].items():
             needs = {needed: jobs[needed] for needed in as_list(job.get("needs", []))}
@@ -58,7 +60,7 @@ class Runner:
         self.workspace.mkdir(parents=True)
         self.exported = {}
         self.checked_out_at = time.time() - SECONDS_BEFORE_THE_COMMANDS
-        succeeded, steps = self.run_steps(job["steps"], context, {})
+        succeeded, steps = self.run_steps(job["steps"], context, self.workflow_env)
         result = "success" if succeeded else "failure"
         print(f"job {self.fill(job.get('name', name), context)}: {result}", flush=True)
         return {"result": result, "outputs": self.fill_all(job.get("outputs", {}), context | {"steps": steps})}

@@ -25,7 +25,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
-| `command-nightly.yml` | The heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
+| `command-nightly.yml` | The check command and heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux and starts the app from each | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
@@ -193,9 +193,10 @@ workflow doesn't have: a cache between runs, an uploaded artifact, a secret, a s
 
 ## Flaky tests
 
-A failed test doesn't always fail the check [in a Gradle build](#in-a-gradle-build) with `conventions.affected-check`,
-or [in a Vitest repo](#in-a-vitest-repo) that runs its tests through `command-check.yml` or the `flaky-tests` action. It
-depends on whether the test has an open issue and whether the change can reach it:
+On a pull request, in a merge queue and on a push to `main`, a failed test doesn't always fail the check
+[in a Gradle build](#in-a-gradle-build) with `conventions.affected-check`, or [in a Vitest repo](#in-a-vitest-repo) that
+runs its tests through `command-check.yml` or the `flaky-tests` action. It depends on whether the test has an open issue
+and whether the change can reach it:
 
 | The failed test | The check |
 | --- | --- |
@@ -211,9 +212,18 @@ quarantined: it still runs, but no failure in it fails the check, on any pull re
 can reach it. On your machine it still fails, since only CI reads the issues. The check finds the issue by its label and
 exact title, so leave both as they are.
 
-**To bring the test back, close the issue** once the test is fixed. From the next run on, its failures count again:
-one the change can reach fails the check, and one it can't reach opens a new issue. If two runs reported the test at the
-same moment, it can have two issues: close both.
+**In a nightly, and in a release from [a tag pushed by hand](#pushing-a-tag-by-hand), every failed test counts**, one
+with an open issue included. A nightly with a failed test publishes nothing, and a commit without a green nightly
+[can't be promoted](#when-a-promotion-is-refused). In a repo without Gradle, the nightly runs the fast tests only if
+[its list has the check command](#the-check-command-in-the-nightly). Neither the nightly nor the release opens an issue
+or comments on one.
+
+If a flaky test fails a nightly, run the nightly again or fix the test. To test the same commit again, open the run and
+choose **Re-run failed jobs**.
+
+**To bring the test back, close the issue** once the test is fixed. From the next run on, its failures count again in
+the check: one the change can reach fails it, and one the change can't reach opens a new issue. If two runs reported the
+test at the same moment, it can have two issues: close both.
 
 Read the failure in the issue before you call the test flaky. The change may have broken it in a way the check can't
 see, in [a Gradle build](quality.md#what-it-cant-see) or [a Vitest repo](#limits-in-a-vitest-repo).
@@ -352,9 +362,10 @@ paths they need in a step of its own.
 - a package in `packages` leaves no result
 - another command in `run` fails
 - a test failed and [CI can't tell what the change reaches, or can't write issues](#flaky-tests)
+- a test failed and the run is on a tag
 
-In the first three cases the job fails even if every test passed. Except when it can't write issues, the action logs the
-cause after `No failed test can be forgiven.`
+In the first three cases the job fails even if every test passed. Except when it can't write issues or runs on a tag,
+the action logs the cause after `No failed test can be forgiven.`
 
 #### Files no test reads
 
@@ -653,7 +664,8 @@ The example skips publication when the gate skips the suite (`tested: 'false'`).
 (`workflow_dispatch`) always runs the suite (`tested: 'true'`) and publishes again on success, even on the
 same commit. Keep the normal job success check so a failed test stops publication.
 
-`nightly.yml` runs the suite on the `nightly` channel and needs no input for it. Which feature flags that turns on
+`nightly.yml` runs the fast check on no channel, as [the pull request's check](#check) does, and the rest of the suite on
+the `nightly` channel. It needs no input for either. Which feature flags are then on
 [depends on the module that owns them](flags.md#which-flags-tests-see). The example's `env` is for your own jobs, not
 for [the reusable workflows you call](flags.md#reusable-workflows-that-run-gradle).
 
@@ -752,7 +764,8 @@ builds as well, see [files that a build makes](#files-that-a-build-makes).
 
 ### A nightly without Gradle
 
-`command-nightly.yml` runs a repo's heavy suites, each in a job of its own, side by side. It sets each job up like
+`command-nightly.yml` runs the suites you list, each in a job of its own, side by side: the repo's heavy suites and
+[its check command](#the-check-command-in-the-nightly). It sets each job up like
 [`command-check.yml`](#a-check-without-gradle) and skips the suites on the same terms as
 [`nightly.yml`](#nightly-tests). A failed suite doesn't stop the others, but it stops publication. To release such a
 nightly, [promote it](#promoting-a-nightly).
@@ -777,6 +790,12 @@ jobs:
       node-version: '26.15.1'
       jobs: |
         [
+          {
+            "name": "Check",
+            "run": "bunx vitest run --exclude 'e2e/**' --exclude 'heavy/**' --reporter=default --reporter=junit --outputFile.junit=junit.xml\nbunx biome ci .",
+            "system-packages": ["ffmpeg"],
+            "junit": ["junit.xml"]
+          },
           {
             "name": "Heavy tests",
             "run": "bun test ./heavy --reporter=junit --reporter-outfile=junit.xml",
@@ -832,6 +851,21 @@ If the repo also has Vitest tests, leave the nightly's folders out of the `bunx 
 | --- | --- |
 | `tested` | `true` when this run tested the commit, `false` when it skipped a commit that a nightly has already passed on |
 
+#### The check command in the nightly
+
+Add your check command to the list as an entry of its own, like `Check` in the example, and keep your other entries.
+Every failed test counts there, also one with [an open `flaky-test` issue](#flaky-tests). **Without the entry, a failing
+fast test doesn't stop the nightly**, and the commit can be promoted.
+
+Put the commands from `run` and `run-after` of [your check workflow](#a-check-without-gradle) in the entry's `run`, one
+per line, and the packages it installs in `system-packages`. A `cd` also applies to the lines after it.
+
+Two variables of the check aren't set in the nightly:
+
+- `FLAKY_TESTS_REPORTER`: leave out `--reporter="$FLAKY_TESTS_REPORTER"`. With the `junit` reporter in its place, as in
+  the example, [the summary](#failed-and-skipped-tests) names the failed tests.
+- `BASE_SHA`: leave out a command that compares the change with that commit.
+
 #### The list of jobs
 
 | Key | Default | Meaning |
@@ -850,8 +884,8 @@ names each mistake.
 In each suite's job, the setup before `run` has a limit of its own: 30 minutes for Bun, Node.js, the Ubuntu packages and
 the dependencies together. No input changes it.
 
-The checkout has the whole history and the tags. `BASE_SHA` is not set, and what the command writes to `GITHUB_ENV`,
-`GITHUB_PATH` or `GITHUB_STEP_SUMMARY` is dropped.
+The checkout has the whole history and the tags. What the command writes to `GITHUB_ENV`, `GITHUB_PATH` or
+`GITHUB_STEP_SUMMARY` is dropped.
 
 #### A list that a command prints
 
@@ -870,12 +904,27 @@ example above, replace the `tests` job and keep the others:
       jobs-command: node e2e/list-jobs.mjs
 ```
 
-This `e2e/list-jobs.mjs` prints one job for each Playwright file in `e2e/`:
+This `e2e/list-jobs.mjs` prints [the check command](#the-check-command-in-the-nightly), the heavy tests and one job for
+each Playwright file in `e2e/`:
 
 ```js
 import { readdirSync } from "node:fs";
 
-const jobs = readdirSync("e2e")
+const check = {
+  name: "Check",
+  run: "bunx vitest run --exclude 'e2e/**' --exclude 'heavy/**' --reporter=default --reporter=junit --outputFile.junit=junit.xml\nbunx biome ci .",
+  "system-packages": ["ffmpeg"],
+  junit: ["junit.xml"],
+};
+
+const heavy = {
+  name: "Heavy tests",
+  run: "bun test ./heavy --reporter=junit --reporter-outfile=junit.xml",
+  "system-packages": ["ffmpeg"],
+  junit: ["junit.xml"],
+};
+
+const endToEnd = readdirSync("e2e")
   .filter((file) => file.endsWith(".spec.js"))
   .map((file) => ({
     name: `End-to-end ${file.replace(".spec.js", "")}`,
@@ -885,7 +934,7 @@ const jobs = readdirSync("e2e")
     "failure-artifacts": ["test-results"],
   }));
 
-console.log(JSON.stringify(jobs));
+console.log(JSON.stringify([check, heavy, ...endToEnd]));
 ```
 
 The command runs after the same setup as the suites and must print nothing but the list to its standard output. Send any
@@ -895,9 +944,9 @@ command fails or runs out of time, no suite starts and nothing is published.
 ### Failed and skipped tests
 
 The job summary of a nightly names its failed and skipped tests, and the job's log has the same text. `release.yml`
-does the same when it runs the tests itself. Each job has its own heading: `Heavy tests` or `Device tests on API 26` in
-a Gradle build, and the job's `name` in `command-nightly.yml`. A failed test comes with its exception type and source
-line, if the report has them:
+does the same when it runs the tests itself. In a Gradle build, the headings are `Fast tests`, `Heavy tests` and, for
+each API level, one such as `Device tests on API 26`. In `command-nightly.yml`, each job's `name` is its heading. A
+failed test comes with its exception type and source line, if the report has them:
 
 ```markdown
 ## End-to-end tests
@@ -947,7 +996,7 @@ Gradle build:
 
 | Check | Pull request | Canary | Nightly | Release |
 | --- | --- | --- | --- | --- |
-| [`fastCheck`](#check) | yes | no | no | no |
+| [`fastCheck`](#check) | yes, with [flaky tests](#flaky-tests) set aside | no | yes, and every failed test counts | yes, unless a nightly passed on the commit, and every failed test counts |
 | [Changed lines](#pull-request-size) | yes | no | no | no |
 | The release variant builds: R8, Lint on the app module, signing | [yes, with a throwaway key](#release-build) | [yes](#signed-apk) | [yes](#signed-apk) | [yes](#signed-apk) |
 | `detektNonDebug` | [yes](#release-build) | no | yes | yes, unless a nightly passed on the commit |
@@ -960,15 +1009,15 @@ In a repo without Gradle:
 
 | Check | Pull request | Canary | Nightly | Release |
 | --- | --- | --- | --- | --- |
-| [The check command](#a-check-without-gradle) | yes | no | no | only for a tag pushed by hand, in [the release's own `check` job](#without-gradle) |
+| [The check command](#a-check-without-gradle) | yes, with [flaky tests](#flaky-tests) set aside | no | yes, as [an entry of your list](#the-check-command-in-the-nightly), and every failed test counts | only for a tag pushed by hand, in [the release's own `check` job](#without-gradle), and every failed test counts |
 | [Changed lines](#pull-request-size) | yes | no | no | no |
 | [End-to-end tests and other heavy suites](#a-nightly-without-gradle) | no | no | yes | no: [promote a nightly](#promoting-a-nightly), or tag a commit whose nightly passed |
 | [Images build and answer their health address](#docker-images) | no | yes | yes | no: the release has the nightly's images |
 
 `fastCheck` and the check command also run on pushes to `main`, but no channel waits for that run.
 
-A [promotion](#promoting-a-nightly) runs none of the tests again, because a nightly passed on its commit, and it doesn't
-run the check command. For an image it builds no release variant either.
+A [promotion](#promoting-a-nightly) runs none of the tests again, nor `fastCheck` or the check command. It relies on the
+nightly that passed on its commit. For an image it builds no release variant either.
 
 ### The smoke job
 
@@ -1023,9 +1072,12 @@ result, not which checks you enabled. If you have no device tests, drop `device-
 examples. For a JVM-only build, set `lint-task: ''` under `with:`. If your build has no `heavyTest` task,
 set `heavy-test-task` to the name of the Gradle task that runs your heavy tests. If no module applies
 `conventions.detekt`, set `detekt-task: ''`: without the plugin there is no `detektNonDebug` task and the job fails.
+If no module applies `conventions.test-tiers`, there is no `fastCheck` task and the job fails too: set `fast-check-task`
+to the Gradle task that runs your fast tests, or to `''`. Every other repo keeps the default.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
+| `fast-check-task` | `fastCheck` | Gradle task for the check that pull requests run. Every failed test counts, also one with [an open `flaky-test` issue](#flaky-tests). An empty string skips it, and a failing fast test then stops neither the nightly nor the release. `release.yml` also skips it when `heavy-test-task` and `lint-task` are both empty. |
 | `heavy-test-task` | `heavyTest` | Gradle task for the heavy tests. An empty string skips them. |
 | `lint-task` | `lint` | Android Lint task. An empty string skips Lint. |
 | `detekt-task` | `detektNonDebug` | Gradle task for typed detekt on [the variants `check` leaves out](quality.md#which-tasks-run-where). An empty string skips detekt. `release.yml` also skips it when `heavy-test-task` and `lint-task` are both empty. |
@@ -1977,8 +2029,8 @@ After that you can't promote the nightly.
 A signed app is built again, from the nightly's commit. Its version and its [feature flags](flags.md) are compiled in, and
 the signature covers both. The nightly's own file would still call itself a nightly and have the nightly's flags on.
 
-The promotion runs no test on the new build. If a JVM module or KMP library owns feature flags, its tests
-[ran with the nightly's flags](#with-gradle), not release's.
+The promotion runs no test on the new build. If a JVM module or KMP library owns feature flags, the nightly's heavy and
+device tests [ran with the nightly's flags](#with-gradle), not release's.
 
 ```yaml
 name: Promote a nightly
@@ -2523,8 +2575,9 @@ In a repo without an Android app, leave out `apk`, `needs` and `assets-artifact`
 upload them in a build job, add it to the `needs` of `release` and pass the artifact name as `assets-artifact`. Files
 that are in the repository [need no job](#attaching-files).
 
-For [feature flags](flags.md) that a JVM module or KMP library owns, a release that skips the suite relies on tests
-that ran with the nightly's flags, not release's. When `release.yml` runs the tasks itself, they run with release's.
+For [feature flags](flags.md) that a JVM module or KMP library owns, a release that skips the suite relies on a fast
+check that ran with release's flags, and on heavy and device tests that ran with the nightly's. When `release.yml` runs
+the tasks itself, they all run with release's.
 Flags that an Android app owns are [all on](flags.md#which-flags-tests-see) in the tests of its `debug` variant in both
 cases. If the app turns on the [unit tests of another build type](quality.md#unit-tests-of-other-variants), such as
 `release`, `heavyTest` also runs their heavy ones, on the nightly's flags or release's like a library's tests.
@@ -2568,8 +2621,7 @@ its empty default so neither job sets up Java or Gradle. With `nightly-workflow:
 on your own check: `needs: check` prevents publication if that job fails.
 
 The `check` job runs [`command-check.yml`](#a-check-without-gradle) on the tagged commit. Give it the same `with:` as in
-your check workflow. Failed tests count as they do on [a push to `main`](#flaky-tests): one with an open `flaky-test`
-issue doesn't stop the release, any other does.
+your check workflow. Every failed test stops the release, also one with [an open `flaky-test` issue](#flaky-tests).
 
 `repo-files` attaches [files from the repository](#attaching-files). Leave it out if the release has none. A file that a
 build makes [needs an artifact](#files-that-a-build-makes).
