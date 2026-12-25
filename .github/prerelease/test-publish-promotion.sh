@@ -444,12 +444,23 @@ REPO_FILES=missing.yml promote "$nightly" 1.10.0
 is_refused_before_the_review
 expect 'says why' says 'These are not: missing.yml'
 
-start 'two files with one name are refused before the review'
+start 'two files with one name and different content are refused before the review'
 mkdir -p "$work/artifacts/arm" "$work/artifacts/x86"
-touch "$work/artifacts/arm/app.apk" "$work/artifacts/x86/app.apk"
+echo arm >"$work/artifacts/arm/app.apk"
+echo x86 >"$work/artifacts/x86/app.apk"
 promote "$nightly" 1.10.0 'build-*'
 is_refused_before_the_review
-expect 'says why' says 'Duplicate asset: app.apk'
+expect 'says why' says 'Duplicate asset: app.apk: the contents of x86/app.apk differ from those of another file with that name'
+
+start 'a file that two artifacts have with the same content is attached and attested once'
+mkdir -p "$work/artifacts/arm" "$work/artifacts/x86"
+echo source | tee "$work/artifacts/arm/source.zip" >"$work/artifacts/x86/source.zip"
+prepare "$nightly" 1.10.0 'build-*'
+expect 'names the file left out' says 'Left out x86/source.zip: another file named source.zip has the same content'
+run_job publish
+publishes "$nightly" 1.10.0
+expect 'attaches the file and its checksums' [ "$(cut -c 67- "$work/released")" = $'SHA256SUMS\nsource.zip' ]
+expect 'the attestation has each attached file' attested_all_released
 
 start 'a second run finishes a release that stopped after the tag'
 down=release promote "$nightly" 1.10.0

@@ -36,7 +36,7 @@ on:
         type: string
         default: .
       assets-artifact:
-        description: A pattern of artifact names; every file is attached and filenames must be unique
+        description: A pattern of artifact names; every file is attached, once if several have the same name and content; files with the same name and different content stop the publish
         type: string
         default: ''
       repo-files:
