@@ -1699,7 +1699,8 @@ When GitHub asks for the review of `Publish the release`, these have passed:
 
 To review a release, open its run, which GitHub shows as waiting:
 
-1. Read the notes in the run's summary, under `Prepare the release`. The files are among the run's artifacts.
+1. Read the notes in the run's summary, under `Prepare the release`. If a warning above them says that they list no
+   commit, see [what to do](#when-the-notes-list-no-commit). The files are among the run's artifacts.
 2. Choose **Review deployments** and select `release`.
 3. Choose **Approve and deploy** to publish the release, or **Reject** to stop it.
 
@@ -1712,6 +1713,27 @@ A promotion asks for one review. Two cases ask for another:
 
 While a promotion waits, the `concurrency` in the examples holds back the next one. Approve or reject the first to let
 the next one start.
+
+#### When the notes list no commit
+
+For a promotion and for a pushed tag, the summary can show this above the notes:
+
+> **Warning:** the release notes list no commit. If this release changes something users notice, approve it, then add the
+> change to the notes of the GitHub release.
+
+It means that `cliff.toml` skips every commit since the last release: a setting under its `[git]` or its template leaves
+them all out. A skipped commit can still change something users notice, such as a commit squashed as `ci:` with a
+`feat:` in its body when `cliff.toml` skips the type `ci`.
+
+Look through the commits since the last release:
+
+- **If users won't notice a change**, approve the release.
+- **If they will**, approve it too. Once it is published, edit the GitHub release and add the change to its notes.
+  [GitHub allows that](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) for
+  an immutable release too.
+
+Rejecting the release doesn't help. The notes come from its commits, so releasing the same commit again gives the same
+notes.
 
 #### When a release is rejected or expires
 
@@ -1773,9 +1795,10 @@ The promotion then does this, while the default branch keeps merging:
    a job of your own builds other files. Files that are in the repository
    [need no such job](#promoting-files-from-the-repository).
 3. `publish-promotion.yml` checks the files and writes the notes, which list the commits between the last stable tag and
-   the nightly. Then it [waits for a review](#the-review-before-a-release). Once approved, it
-   [attests the files](#checking-a-releases-files), tags the nightly's commit `v102.12.0` and publishes the GitHub
-   release, titled `102.12.0`.
+   the nightly, except those that `cliff.toml` skips. If it skips them all, the run's summary
+   [shows a warning](#when-the-notes-list-no-commit). Then the workflow
+   [waits for a review](#the-review-before-a-release). Once approved, it [attests the files](#checking-a-releases-files),
+   tags the nightly's commit `v102.12.0` and publishes the GitHub release, titled `102.12.0`.
 4. For images, `tag-docker-images.yml` moves [their tags](#docker-images). For an npm package, `npm-publish.yml` stages it
    on npm, where [a maintainer approves it](#approving-a-release-on-npm).
 
@@ -2472,7 +2495,8 @@ git push origin v100.0.0
 ```
 
 After the checks, the release [waits for a review](#the-review-before-a-release) in the environment `release`, which must
-[allow your release tags](#setting-up-release).
+[allow your release tags](#setting-up-release). If `cliff.toml` skips every commit since the last release, the run's
+summary [shows a warning](#when-the-notes-list-no-commit) for that review.
 
 Grant the `release` job `actions: read` and `contents: write`. The GitHub release includes the notes for the tag and any
 assets you supply. Its title is the version without the `v`.
