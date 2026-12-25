@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
 ln -s "$here/fake-gh.sh" "$work/bin/gh"
 export PATH="$work/bin:$PATH" FAKE_GITHUB="$work/github.json" GITHUB_STEP_SUMMARY="$work/summary" \
-  GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=7 GITHUB_RUN_ATTEMPT=1
+  GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=7 GITHUB_RUN_ATTEMPT=1 GITHUB_REF_TYPE=branch
 
 failed=0
 complain() { echo "FAIL: $case: $*" >&2; failed=1; }
@@ -64,11 +64,19 @@ judge passes "$(failure a.FooTest false)"
 summary_has "$reported" a.FooTest https://github.com/o/r/issues/1
 github_has '.issues | length == 1 and .[0].title == "Flaky test: a.FooTest" and .[0].labels == ["flaky-test"]'
 github_has '.issues[0].body | contains("works: lost rows") and contains("https://github.com/o/r/actions/runs/7/attempts/1")'
+github_has '.issues[0].body | contains("It still fails a nightly and a release.")'
 judge passes "$(failure a.FooTest false)"
 summary_has "$quarantined" a.FooTest https://github.com/o/r/issues/1
 judge passes "$(failure a.FooTest true 'works: lost again')"
 summary_has "$quarantined"
 github_has '.issues | length == 1 and (.[0].comments | length == 2 and (.[1] | contains("works: lost again")))'
+
+before_the_tag=$(<"$FAKE_GITHUB")
+case='a tag where a test with an open issue and one without fail'
+GITHUB_REF_TYPE=tag judge fails "$(failure a.FooTest false)" "$(failure a.NewTest false)"
+summary_has "$blocks" a.FooTest a.NewTest
+! grep -qF -e "$reported" -e "$quarantined" "$GITHUB_STEP_SUMMARY" || complain "it set a test aside: $(<"$GITHUB_STEP_SUMMARY")"
+[ "$(<"$FAKE_GITHUB")" = "$before_the_tag" ] || complain "it wrote to GitHub: $(<"$FAKE_GITHUB")"
 
 set_state closed
 case='a failure the change can reach after its issue was closed'

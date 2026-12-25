@@ -1,7 +1,10 @@
-name: Run the heavy tests, Android Lint and non-debug detekt
-description: Runs the heavy tests under a virtual display, then Lint and non-debug detekt even when an earlier step failed, on the checked-out build
+name: Run the fast check, the heavy tests, Android Lint and non-debug detekt
+description: Runs the fast check on the feature flags of a build that names no channel, then the heavy tests under a virtual display, Lint and non-debug detekt, each even when an earlier one failed, on the checked-out build
 
 inputs:
+  fast-check-task:
+    description: The Gradle task that runs the pull request's check, where every failed test counts; empty runs none
+    required: true
   heavy-test-task:
     description: The Gradle task that runs the heavy tests
     required: true
@@ -27,8 +30,26 @@ runs:
         java-version: ${{ inputs.java-version }}
     - id: gradle
       uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+    - id: fast-check
+      if: ${{ inputs.fast-check-task != '' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        FAST_CHECK_TASK: ${{ inputs.fast-check-task }}
+      run: env -u ORG_GRADLE_PROJECT_conventionsChannel ./gradlew "$FAST_CHECK_TASK" --continue
+    - if: ${{ !cancelled() && steps.fast-check.outcome != 'skipped' }}
+      uses: ./.release-gating/.github/release-gating/test-report
+      with:
+        reports: ${{ inputs.working-directory }}/**/build/test-results/**/TEST-*.xml
+        title: Fast tests
+        outcome: ${{ steps.fast-check.outcome }}
+    - name: Keep the fast tests out of the heavy tests' report
+      if: ${{ !cancelled() && steps.fast-check.outcome != 'skipped' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: find . -path '*/build/test-results/*' -name 'TEST-*.xml' -delete
     - id: heavy-tests
-      if: ${{ inputs.heavy-test-task != '' }}
+      if: ${{ !cancelled() && steps.gradle.outcome == 'success' && inputs.heavy-test-task != '' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:

@@ -3,6 +3,10 @@ name: Release
 on:
   workflow_call:
     inputs:
+      fast-check-task:
+        description: The Gradle task that runs the pull request's check when no nightly passed on the tagged commit; every failed test stops the release, also one with an open flaky-test issue; empty runs none, and it does not run when heavy-test-task and lint-task are both empty
+        type: string
+        default: fastCheck
       heavy-test-task:
         description: The Gradle task that runs the heavy tests when no nightly passed on the tagged commit; empty with an empty lint-task skips the tests job
         type: string
@@ -95,7 +99,7 @@ jobs:
           on-lookup-error: fail
 
   tests:
-    name: Run the heavy tests, Android Lint and non-debug detekt
+    name: Run the fast check, the heavy tests, Android Lint and non-debug detekt
     needs: gate
     if: needs.gate.outputs.run-tests == 'true' && (inputs.heavy-test-task != '' || inputs.lint-task != '')
     runs-on: ubuntu-latest
@@ -116,6 +120,7 @@ jobs:
           persist-credentials: false
       - uses: ./.release-gating/.github/release-gating/tests
         with:
+          fast-check-task: ${{ inputs.fast-check-task }}
           heavy-test-task: ${{ inputs.heavy-test-task }}
           lint-task: ${{ inputs.lint-task }}
           detekt-task: ${{ inputs.detekt-task }}

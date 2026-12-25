@@ -130,8 +130,7 @@ for job in ("tests", "device-tests"):
     env = {**nightly_env, **nightly[job].get("env", {}), **suite.get("env", {})}
     expect(f"nightly.{job} channel", env.get("ORG_GRADLE_PROJECT_conventionsChannel"), "nightly")
 gating = Path(directory).parent / "release-gating"
-for source in (Path(directory) / "release.yml", gating / "tests/action.yml", gating / "device-tests/action.yml",
-               gating / "emulator/action.yml"):
+for source in (Path(directory) / "release.yml", gating / "device-tests/action.yml", gating / "emulator/action.yml"):
     expect(f"{source.name} in {source.parent.name} names a channel", "conventionsChannel" in source.read_text(), False)
 
 missing = {"gate", "tests", "device-tests"} - set(release["prepare"].get("needs", []))
@@ -239,5 +238,6 @@ gate_usage 'empty default branch' push nightly.yml abc1234 fail '' 100.2.0
 gate_usage 'empty tag' push nightly.yml abc1234 fail main ''
 
 "$here/test-promote.sh" || failed=1
+"$here/test-suite.sh" || failed=1
 
 exit "$failed"
