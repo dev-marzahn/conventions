@@ -199,4 +199,44 @@ build macos-x64 dmg app REFUSAL="$unsigned"$'\nIn subcomponent: /My App.app/Cont
 check 'a signed x64 app with an unsigned library fails' failed_with \
   "sample-canary-macos-x64.dmg: the signature of My App.app is not valid: $unsigned"
 
+add_extra_files() {
+  local installers=$work/temp/desktop-installers build=$work/repository/build
+  rm -rf "$work/temp" "$build"
+  mkdir -p "$installers" "$build/other"
+  echo installer >"$installers/sample-canary-linux-x64.deb"
+  echo renamed >"$build/sample-canary-linux-x64.deb"
+  echo source >"$build/library source.tar"
+  echo other >"$build/other/library source.tar"
+  echo hidden >"$build/.notice"
+  ln -s 'library source.tar' "$build/link.tar"
+  echo outside >"$work/outside.tar"
+  echo outside >"$work/repository/..\\outside.tar"
+  status=0
+  said=$(cd "$work/repository" && RUNNER_TEMP="$work/temp" EXTRA_FILES="$1" "$here/add-extra-files.sh" 2>&1) || status=$?
+}
+
+to_upload() {
+  [ "$(cd "$work/temp/desktop-installers" && find . -type f -exec grep -H '' {} + | LC_ALL=C sort)" = "$1" ]
+}
+
+added() {
+  [ "$status" -eq 0 ] && to_upload "$1"
+}
+
+installer='./sample-canary-linux-x64.deb:installer'
+add_extra_files $'\nbuild/library source.tar\n  \nbuild/.notice\n'
+check 'extra files join the installers under their own names, blank lines ignored' added \
+  $'./.notice:hidden\n./library source.tar:source\n'"$installer"
+add_extra_files $'\n \n'
+check 'blank lines alone add nothing' added "$installer"
+add_extra_files $'build/100%25.tar\nbuild/library source.tar\nbuild/other\nbuild/link.tar\n/etc/hosts\n../outside.tar\nbuild/../../outside.tar\n..\\outside.tar'
+check 'one error names every path that is no regular file in the repository' failed_with \
+  'These are not: build/100%2525.tar, build/other, build/link.tar, /etc/hosts, ../outside.tar, build/../../outside.tar, ..\outside.tar'
+add_extra_files build/sample-canary-linux-x64.deb
+check 'an extra file with the name of an installer is refused' failed_with 'has the name of: build/sample-canary-linux-x64.deb'
+check 'an extra file does not replace an installer' to_upload "$installer"
+add_extra_files $'build/library source.tar\nbuild/other/library source.tar'
+check 'an extra file with the name of another is refused' failed_with 'has the name of: build/other/library source.tar'
+check 'an extra file does not replace another' to_upload $'./library source.tar:source\n'"$installer"
+
 exit "$failed"
