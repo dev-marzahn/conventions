@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuites tests="3" failures="3" errors="0" skipped="0" time="0.000" timestamp="2026-12-23T20:15:27" hostname="localhost">
+  <testsuite name="dev.sample.CartDeviceTest" tests="3" failures="3" errors="0" skipped="0" time="0.390" timestamp="2026-12-23T20:15:27" hostname="localhost">
+    <properties>
+      <property name="device" value="test(AVD) - 8.0.0" />
+    </properties>
+    <testcase name="emptiesTheCart" classname="dev.sample.CartDeviceTest" time="0.390">
+      <failure>java.lang.Throwable: Test instrumentation process crashed. Check dev.sample.CheckoutDeviceTest#paysTheTotal.txt for details
+	at androidx.test.orchestrator.listeners.OrchestrationListenerManager.testProcessFinished(OrchestrationListenerManager.java:88)
+	at dev.sample.CartDeviceTest.secret(CartDeviceTest.kt:18)
+</failure>
+    </testcase>
+    <testcase name="showsTheTotal" classname="dev.sample.CartDeviceTest" time="0.000">
+      <failure>java.lang.Throwable: Test instrumentation process crashed. Check dev.sample.CartDeviceTest$WithDiscount#showsTheTotal[1].txt for details</failure>
+    </testcase>
+    <testcase name="opensTheCart" classname="dev.sample.CartDeviceTest" time="0.000">
+      <failure>java.lang.Throwable: Test instrumentation process crashed. Check dev.sample.CartDeviceTest#opensTheCart.txt for details</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

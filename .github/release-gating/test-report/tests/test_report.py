@@ -2,9 +2,9 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
@@ -16,6 +16,26 @@ GITHUB_SUMMARY_LIMIT = 1024 * 1024
 COMMAND_FAILED = "The test command failed or could not start. The job's log says why."
 NO_REPORT = "No test report of this run was found."
 NO_FAILED_TEST = "The reports name no failed or skipped test. Reports read: 1."
+NO_REPORT_PROVES_TESTS = "No test report of this run was found, so nothing shows that the tests ran."
+REPORT_WITHOUT_TESTS = "A test report holds no test, so nothing shows that the tests ran."
+UNREADABLE_REPORT = "A test report could not be read, so nothing shows that its tests ran."
+FAILED_TEST_IN_PASSED_RUN = "The test command passed, but its reports hold a failed test."
+STOPPED_COMMANDS = r"::stop-commands::(?P<token>[\w-]{36})\n(?P<printed>.*)::(?P=token)::\n"
+
+
+@dataclass
+class Report:
+    exit_status: int
+    summary: str
+    commands: list[str]
+
+
+def device_report(message: str) -> str:
+    return (
+        '<testsuites><testsuite><properties><property name="device" value="test(AVD) - 8.0.0"/></properties>'
+        f'<testcase classname="dev.sample.Shown" name="before"><failure>{message}</failure></testcase>'
+        "</testsuite></testsuites>"
+    )
 
 
 class TestReport(unittest.TestCase):
@@ -32,14 +52,37 @@ class TestReport(unittest.TestCase):
     def write(self, path: str, content: str):
         (self.repository / path).write_text(content, encoding="utf-8")
 
+    def report(self, reports: str, run_start: str, outcome: str, require_tests: str) -> Report:
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory, "summary.md")
+            result = subprocess.run(
+                [ACTION / "report.sh", "Heavy tests", outcome, reports, run_start, require_tests],
+                env=os.environ | {"GITHUB_STEP_SUMMARY": str(summary)},
+                cwd=self.repository, capture_output=True, encoding="utf-8", timeout=30,
+            )
+            self.assertEqual(result.stderr, "")
+            self.assertNotIn("secret", result.stdout.lower())
+            stopped = re.fullmatch(STOPPED_COMMANDS + r"(?P<commands>.*)", result.stdout, re.DOTALL)
+            self.assertIsNotNone(stopped, result.stdout)
+            return Report(result.returncode, summary.read_text(encoding="utf-8"), stopped["commands"].splitlines())
+
     def summary(self, reports: str = "**/*.xml", run_start: float = RUN_START, outcome: str = "success") -> str:
-        result = subprocess.run(
-            [sys.executable, "-I", "-X", "utf8", ACTION / "report.py", "Heavy tests", outcome, reports, str(run_start)],
-            cwd=self.repository, capture_output=True, encoding="utf-8", timeout=30,
-        )
-        self.assertEqual((result.returncode, result.stderr), (0, ""))
-        self.assertNotIn("secret", result.stdout.lower())
-        return result.stdout
+        report = self.report(reports, str(run_start), outcome, require_tests="false")
+        self.assertEqual((report.exit_status, report.commands), (0, []))
+        return report.summary
+
+    def assert_required_tests_fail(self, *reasons: str, run_start: float = RUN_START, outcome: str = "success") -> str:
+        report = self.report("**/*.xml", str(run_start), outcome, require_tests="true")
+        self.assertEqual((report.exit_status, report.commands), (1, [f"::error::{reason}" for reason in reasons]))
+        for reason in reasons:
+            self.assertIn(f"\n{reason}\n", report.summary)
+        self.assertNotIn("The reports name no failed or skipped test.", report.summary)
+        return report.summary
+
+    def assert_required_tests_pass(self, outcome: str = "success") -> str:
+        report = self.report("**/*.xml", str(RUN_START), outcome, require_tests="true")
+        self.assertEqual((report.exit_status, report.commands), (0, []))
+        return report.summary
 
     def assert_summary_matches(self, expected: str):
         self.assertEqual(self.summary().strip(), (HERE / "expected" / expected).read_text(encoding="utf-8").strip())
@@ -149,6 +192,86 @@ class TestReport(unittest.TestCase):
         self.assertIn(f"\n{5000 - listed} more left out: the summary is at GitHub's size limit.", summary)
         self.assertIn("Skipped tests (1)\n\n\n1 more left out", summary)
 
+    def test_required_tests_fail_without_a_report(self):
+        self.assert_required_tests_fail(NO_REPORT_PROVES_TESTS)
+
+    def test_required_tests_fail_when_every_report_is_an_earlier_runs(self):
+        self.place("vitest.xml", "junit.xml")
+        self.assert_required_tests_fail(NO_REPORT_PROVES_TESTS, run_start=RUN_START + 3600)
+
+    def test_required_tests_fail_on_a_report_without_tests_beside_one_with_tests(self):
+        self.place("device-without-tests.xml", "app/TEST-a.xml", origin="handwritten")
+        self.write("junit.xml", '<testsuite><testcase name="works"/></testsuite>')
+        summary = self.assert_required_tests_fail(REPORT_WITHOUT_TESTS)
+        self.assertIn("### Reports without a test (1)\n\n- ` app/TEST-a.xml `\n", summary)
+
+    def test_a_report_without_tests_reads_as_before_when_tests_are_not_required(self):
+        self.place("device-without-tests.xml", "junit.xml", origin="handwritten")
+        self.assertEqual(self.summary(), f"## Heavy tests\n\n{NO_FAILED_TEST}\n\n")
+
+    def test_required_tests_fail_on_an_unreadable_report_beside_a_readable_one(self):
+        self.write("a.xml", "<testsuite><testcase")
+        self.write("b.xml", '<testsuite><testcase name="works"/></testsuite>')
+        self.assert_required_tests_fail(UNREADABLE_REPORT)
+
+    def test_required_tests_fail_on_a_run_cut_off_between_tests_though_its_command_passed(self):
+        self.place("device-cut-off.xml", "junit.xml", origin="handwritten")
+        summary = self.assert_required_tests_fail(FAILED_TEST_IN_PASSED_RUN)
+        self.assertIn("### Failed tests (1)\n\n- ` android-test#testRunFailed `\n", summary)
+
+    def test_required_tests_add_no_error_to_a_failed_command_that_reports_its_failed_test(self):
+        self.place("device.xml", "junit.xml", origin="handwritten")
+        self.assertIn("### Failed tests (2)", self.assert_required_tests_pass(outcome="failure"))
+
+    def test_required_tests_fail_for_every_reason_at_once(self):
+        self.write("a.xml", "<testsuites/>")
+        self.write("b.xml", "")
+        self.place("device.xml", "c.xml", origin="handwritten")
+        self.assert_required_tests_fail(REPORT_WITHOUT_TESTS, UNREADABLE_REPORT, FAILED_TEST_IN_PASSED_RUN)
+
+    def test_required_tests_pass_with_passed_and_skipped_tests(self):
+        self.write("junit.xml", '<testsuite><testcase name="a"/><testcase name="b"><skipped/></testcase></testsuite>')
+        self.assert_required_tests_pass()
+
+    def test_required_tests_pass_when_every_test_is_skipped(self):
+        self.write("junit.xml", '<testsuite><testcase name="a"><skipped/></testcase></testsuite>')
+        self.assert_required_tests_pass()
+
+    def test_required_tests_fail_when_the_report_script_breaks(self):
+        report = self.report("**/*.xml", "", "success", require_tests="true")
+        self.assertEqual((report.exit_status, report.commands), (1, []))
+
+    def test_a_test_whose_process_ended_before_it_started_is_named_by_its_own_name(self):
+        self.place("device-process-ended.xml", "junit.xml", origin="handwritten")
+        self.assert_summary_matches("device-process-ended.md")
+
+    def test_a_process_ended_between_tests_is_listed_as_the_test_it_was_to_run(self):
+        self.place("device-process-ended-between-tests.xml", "junit.xml", origin="handwritten")
+        summary = self.assert_required_tests_fail(FAILED_TEST_IN_PASSED_RUN)
+        self.assertIn("### Failed tests (1)\n\n- ` dev.sample.CheckoutDeviceTest#paysTheTotal `\n", summary)
+        self.assertNotIn("testRunFailed", summary)
+
+    def test_a_message_without_a_class_and_method_changes_no_name(self):
+        for message in ("Check testCollection.txt", "Check .txt", "Check a.B#.txt", "Check #c.txt", "Check the a.B#c.txt",
+                        "Check a.B#secret words.txt", "a.B#c.txt", "Check a.B#c", "Check order#2026-12-25.txt",
+                        "Check invoice#4711.txt", "Check 12#34.txt", "Check 1a.B#c.txt", "Check a.1B#c.txt",
+                        "Check a.B#1c.txt", "Check a.B#-c.txt", "Check a.B#4711[1].txt"):
+            with self.subTest(message):
+                self.write("junit.xml", device_report(message))
+                self.assertIn("\n- ` dev.sample.Shown#before `\n", self.summary())
+
+    def test_only_the_index_of_a_parameterized_test_is_printed_from_its_brackets(self):
+        for method, listed in (("c[12]", "c[12]"), ("c[the secret words of a user]", "c"), ("c[1: secret]", "c"),
+                               ("c[secret]", "c"), ("c[]", "c")):
+            with self.subTest(method):
+                self.write("junit.xml", device_report(f"Check a.B#{method}.txt for details"))
+                self.assertIn(f"### Failed tests (1)\n\n- ` a.B#{listed} `\n", self.summary())
+
+    def test_only_a_device_report_names_the_test_of_an_ended_process(self):
+        failure = "<failure>Check a.B#c.txt</failure>"
+        self.write("junit.xml", f'<testsuite><testcase classname="d.E" name="f">{failure}</testcase></testsuite>')
+        self.assertIn("\n- ` d.E#f `\n", self.summary())
+
 
 class ToSummaryAndLog(unittest.TestCase):
     def setUp(self):
@@ -167,7 +290,7 @@ class ToSummaryAndLog(unittest.TestCase):
         return result.stdout
 
     def printed_while_commands_are_stopped(self, log: str) -> str:
-        stopped = re.fullmatch(r"::stop-commands::(?P<token>[\w-]{36})\n(?P<printed>.*)::(?P=token)::\n", log, re.DOTALL)
+        stopped = re.fullmatch(STOPPED_COMMANDS, log, re.DOTALL)
         self.assertIsNotNone(stopped, log)
         return stopped["printed"]
 

@@ -1,5 +1,5 @@
 name: Name the failed and skipped tests in the job summary
-description: Reads the JUnit reports this job's tests wrote and lists the failed and skipped tests in the job summary and the job's log, with exception types and source lines but no messages or output. Never fails the job. Check out this action before the tests run, since older reports count as an earlier run's
+description: Reads the JUnit reports this job's tests wrote and lists the failed and skipped tests in the job summary and the job's log, with exception types and source lines but no messages or output. Fails the job only with require-tests. Check out this action before the tests run, since older reports count as an earlier run's
 
 inputs:
   reports:
@@ -11,18 +11,21 @@ inputs:
   outcome:
     description: The outcome of the step that ran the tests, success or failure. On failure the summary says that the command failed
     required: true
+  require-tests:
+    description: With true, the step fails when the reports don't prove that the tests ran and passed, which is when none of this run is found, one holds no test, one can't be read, or one holds a failed test though the outcome is success. With false, the step never fails the job
+    default: 'false'
 
 runs:
   using: composite
   steps:
     - name: List the failed and skipped tests
-      continue-on-error: true
+      continue-on-error: ${{ inputs.require-tests != 'true' }}
       shell: bash
       env:
         REPORTS: ${{ inputs.reports }}
         TITLE: ${{ inputs.title }}
         OUTCOME: ${{ inputs.outcome }}
+        REQUIRE_TESTS: ${{ inputs.require-tests == 'true' }}
       run: |
         action_checked_out_at=$(stat --format=%Z "$GITHUB_ACTION_PATH/action.yml")
-        "$GITHUB_ACTION_PATH/to-summary-and-log.sh" \
-          python3 -I -X utf8 "$GITHUB_ACTION_PATH/report.py" "$TITLE" "$OUTCOME" "$REPORTS" "$action_checked_out_at"
+        "$GITHUB_ACTION_PATH/report.sh" "$TITLE" "$OUTCOME" "$REPORTS" "$action_checked_out_at" "$REQUIRE_TESTS"
