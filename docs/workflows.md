@@ -962,11 +962,18 @@ failed test comes with its exception type and source line, if the report has the
 ```
 
 The summary is on the run's page. To read the text in a terminal, search the log for the heading once the run has ended.
-Use `--log`: `--log-failed` prints only failed steps, and the step that writes this text doesn't fail.
+Use `--log`, which has the text of every job:
 
 ```sh
 gh run view RUN_ID --log
 ```
+
+`--log-failed` leaves out the jobs that passed, and with them their skipped tests. It is enough for a failed job of
+`nightly.yml` or `release.yml`, device tests included: there, the tests and this text are one step of the job. In
+`command-nightly.yml`, the text has a step of its own, which doesn't fail with the tests.
+
+Writing the list fails a job only in the device tests, and only when
+[their reports don't show that tests ran and passed](#when-the-reports-fail-a-device-test-job).
 
 **The summary leaves out failure messages and test output.** They can contain the data a test worked with, and anyone
 can open the runs of a public repository. The job's log still has them, as far as the test command prints them, so keep
@@ -974,6 +981,25 @@ secrets and personal data out of your tests.
 
 A job of `command-nightly.yml` gets a summary if it has `junit` or fails. When it fails without a report, the summary
 says that the command failed and that no test report was found.
+
+#### When the reports fail a device test job
+
+Gradle can pass although no device test ran, for example when the app crashes as it starts and the
+[AndroidX Test Orchestrator](https://developer.android.com/training/testing/instrumented-tests/androidx-test-libraries/runner#use-android)
+runs the tests. A device test job therefore reads every
+`build/outputs/androidTest-results/**/TEST-*.xml` under `working-directory` and fails with one or more of these errors.
+They are in the log, and in the summary under a heading such as `Device tests on API 26`:
+
+| Error | Cause | What to do |
+| --- | --- | --- |
+| `A test report holds no test, so nothing shows that the tests ran.` | The app's process ended before its tests were listed, the module's device test sources hold no test, or a filter left all of them out. | Find the module in the path under `Reports without a test`. Look for a crash in [the device's last test lines](#the-devices-last-test-lines). If there is none, check whether the module has a test to run. If it has one, look at what runs as the app starts: a process that was killed, for example, logs no crash. If it has none, give it a test or leave its task out of `device-test-task`. |
+| `The test command passed, but its reports hold a failed test.` | The run was cut off between two tests, or a test's process ended before the test started. | Look under `Failed tests`. If a test of yours is there, look at what runs before it, such as the app's start and `@BeforeClass`. `android-test#testRunFailed` stands for the run: the device's last test lines show which test ran last. |
+| `No test report of this run was found, so nothing shows that the tests ran.` | The build or the emulator failed before the tests, the run was ended, or no module that `device-test-task` runs has device tests. | Fix the first error above it in the log. If Gradle passed, check `device-test-task` and `working-directory`. |
+| `A test report could not be read, so nothing shows that its tests ran.` | A file is damaged or is not a JUnit report. | Find the file under `Reports that could not be read`, and look further up in the log for what ended the run or wrote the file. |
+
+A module without device test sources writes no report. It fails nothing as long as another module writes one.
+
+A run that takes too long ends with [an error of its own](#the-time-limit-of-a-device-test-run).
 
 #### Writing the JUnit file
 
@@ -1098,6 +1124,67 @@ otherwise the `.0` image of the same major version (37.0 for 37.1).
 Copy `<level>` into the JSON array, quoting dotted levels to preserve the minor version: `[26, "37.0"]`.
 
 Each API level runs in a separate job with a 30-minute limit. The emulator cold-boots even on a cache hit.
+
+#### The time limit of a device test run
+
+A device test run that is still going 27 minutes after its job started is ended, and the job fails with
+`The device tests were ended at their time limit.` The setup, the emulator's boot and the build count towards the 27
+minutes. No input changes the limit. The other 3 minutes are for the list of failed tests and the device's last test
+lines. A run that was ended may have left no report, so
+[`No test report of this run was found`](#when-the-reports-fail-a-device-test-job) can stand below the error. The time
+limit is then its cause.
+
+Compare the time of [the device's last test line](#the-devices-last-test-lines) with the time of the error:
+
+- **Tests were still starting and finishing**: the job has more tests than fit in its time.
+- **Minutes lie between them**: the run probably hung after that line. After `started`, it can also be one long test.
+  After `run finished`, Gradle may have been building the next module: look at its output above the error.
+- **There is no test line**: the setup, the boot or the build probably used up the time. The times in the log show
+  which of them took long.
+
+The 27 minutes count from the time at which the runner created the file with the run's event. If the runner's disk
+doesn't record that time, the job fails before the emulator starts, with
+`The runner's disk gives no creation time for the event file, so the start of the job is unknown.` The errors about
+missing reports and `None were read.` then only follow from it. Your build is not the cause, and no input changes this.
+Choose **Re-run failed jobs** to get another runner. If the error comes back, the runner image doesn't record the time,
+and `.github/release-gating/device-tests/action.yml` in this repository needs another way to read the job's start.
+
+#### The device's last test lines
+
+When the device tests fail, for whatever reason, the job's log shows up to 60 lines from the device under
+`The device's last test lines:`. This is a run in which the process of `secondTest` ended before the test started, here
+without the times and process ids:
+
+```text
+The device's last test lines:
+AndroidTestOrchestrator: AndroidTestOrchestrator has connected to the orchestration service
+TestRunner: run started: 2 tests
+TestRunner: started: firstTest(com.example.CartTest)
+TestRunner: finished: firstTest(com.example.CartTest)
+TestRunner: started: secondTest(com.example.CartTest)
+TestRunner: finished: secondTest(com.example.CartTest)
+TestRunner: run finished: 2 tests, 0 failed, 0 ignored
+TestRunner: run started: 1 tests
+TestRunner: started: firstTest(com.example.CartTest)
+TestRunner: finished: firstTest(com.example.CartTest)
+TestRunner: run finished: 1 tests, 0 failed, 0 ignored
+TestRunner: run started: 1 tests
+```
+
+- **The first run is only a list** when the orchestrator runs the tests. It logs `started` and `finished` for every
+  test, but none of them runs. Each test then has a run of its own, `run started: 1 tests`.
+- **The last line shows where the run stopped:**
+  - `run started: 1 tests`: before the test, for example in `@BeforeClass`.
+  - `started`: in that test.
+  - `finished`: after that test, for example in `@AfterClass`.
+  - `run finished`: between two tests, or after all of them.
+  - A line of a crash: at that crash. The line before the crash shows where that was, as in this list. If no
+    `run started` stands before it, the app crashed as it started.
+- **The last crash is kept** even if many tests ran after it: `FATAL EXCEPTION` with the exception types and the first
+  lines of each stack trace, or `Fatal signal` for native code. The messages of exceptions are left out.
+- **`None were read.`** means that the job read no such line from the device. Either the run stopped before the emulator
+  was up or before a test run started, or `adb` could not read the device's log. If `adb` printed errors, the first few
+  stand below.
 
 ### Prerelease version and publication
 
@@ -3472,6 +3559,7 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `test-*.sh` scripts in `.github/prerelease/` and `.github/android-apk/`, and the `test.sh` in each of
 `.github/android-apk/`, `.github/pr-size/`,
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
+`.github/release-gating/device-tests/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
 `.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`,
 `.github/npm/`, `.github/docker-images/` and `.github/doc-examples/`, and
@@ -3494,7 +3582,11 @@ ways that [the check of the first screen](#what-is-checked-in-each-installer) ha
 to refuse, accept or name as unchecked. For both, the tools of macOS and Windows are simulated. Both run only on Debian
 or Ubuntu, install and remove a small deb, and need a JDK, `xvfb-run` and `sudo`.
 `.github/release-gating/test-report/test.sh` checks [the list of failed and skipped tests](#failed-and-skipped-tests)
-against recorded reports of Gradle, Vitest, `bun test` and Playwright, and a handwritten one for device tests.
+against recorded reports of Gradle, Vitest, `bun test` and Playwright, and handwritten ones for device tests. It also
+checks [when the reports fail a job](#when-the-reports-fail-a-device-test-job).
+`.github/release-gating/device-tests/test.sh` checks [the time limit](#the-time-limit-of-a-device-test-run) and
+[the device's last test lines](#the-devices-last-test-lines) with a simulated Gradle and `adb` and a handwritten device
+log. It needs `timeout` and `uuidgen`.
 `.github/android-apk/test.sh` checks the inputs and secrets of `android-apk.yml` and needs Python with PyYAML.
 `.github/android-apk/test-collect.sh` checks and names small APKs that it makes with the Android SDK in `ANDROID_HOME`.
 
@@ -3519,8 +3611,19 @@ run uses `dry-run: true`, which skips the job `publish` and its review.
 - `release-gating-self-test`: on a fresh commit, check that the Android fixture passes on API 26 and 37.0
   and the rules jobs start no emulator. After a successful run, reapply the label on the same commit to see
   both workflows skip the suite.
-- `release-gating-device-failure`: check that the failing fixture on API 26 fails the nightly and the release
-  skips its `prepare` job.
+- `release-gating-device-failure`: run a failing device test in a nightly and a release, and four planted cases in a
+  nightly each, all on API 26. The run always ends red, after about half an hour. It is right when both of these hold:
+  - The device test jobs of `nightly` and `release` fail and name `OutcomeDeviceTest#passesOnlyInThePassingFlavor`, and
+    `release` skips its `prepare` job. No job checks this for you.
+  - The last job, `Every planted case failed in its device test job, for its own cause`, passes. Otherwise its errors name
+    each wrong case, with how its job ended or the line its log lacks.
+
+  | Planted case | What its device test job has to show |
+  | --- | --- |
+  | `StartupCrash`: the app crashes as it starts | `A test report holds no test, so nothing shows that the tests ran.` |
+  | `CutOffBetweenTests`: the run ends between two tests | `The test command passed, but its reports hold a failed test.` |
+  | `ProcessEndsBeforeTest`: a test's process ends before the test starts | `ProcessEndsBeforeTestTest#secondTest` as a failed test |
+  | `HangOutsideTest`: the run hangs before a test starts | `The device tests were ended at their time limit.` |
 - `release-non-gradle-self-test`: check that a release [without Gradle](#without-gradle) skips the `tests` and
   `device-tests` jobs and lists two files in the `prepare` job's log: the artifact's, and the repo's `.gitignore` as
   `gitignore`.
