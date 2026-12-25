@@ -5,6 +5,8 @@ native_path() {
 }
 
 start_app() {
+  local java_options=$1
+  shift
   set -m
   "${environment[@]}" JAVA_TOOL_OPTIONS="$java_options" "$@" &
   app=$!

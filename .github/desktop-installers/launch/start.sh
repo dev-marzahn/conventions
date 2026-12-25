@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[ $# -eq 2 ] || { echo 'start: usage: start.sh <installer> <first-screen.jar>' >&2; exit 2; }
+[ $# -eq 2 ] || { echo 'start: usage: start.sh <installer> <directory-of-the-agents>' >&2; exit 2; }
 installer=$(cd "$(dirname "$1")" && pwd)/${1##*/}
-agent=$2
+agents=$2
 name=${installer##*/}
 format=${name##*.}
 
@@ -19,7 +19,12 @@ home=$work/home
 signals=$work/signals
 mkdir "$home" "$signals" "$work/installed" "$work/tmp"
 app=
+failed=0
 
+environment=(env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME)
+environment+=(HOME="$home" CFFIXED_USER_HOME="$home" TMPDIR="$work/tmp")
+
+source "$here/classes.sh"
 case $format in
   msi) source "$here/processes-windows.sh" ;;
   *) source "$here/processes-unix.sh" ;;
@@ -29,6 +34,7 @@ stop_app() {
   [ -n "$app" ] || return 0
   kill_everything
   wait "$app" 2>/dev/null || true
+  app=
 }
 
 clean_up() {
@@ -47,19 +53,27 @@ print_output() {
   echo '::endgroup::'
 }
 
+report_error() {
+  echo "::error::$name: $1"
+  failed=1
+}
+
 fail() {
   stop_app
   print_output
-  echo "::error::$name: $1"
-  exit 1
+  report_error "$1"
+  exit "$failed"
+}
+
+require_java_instrument() {
+  if grep -qE 'Module java\.instrument (not found|may be missing)' "$log"; then
+    fail "the app's runtime lacks the module java.instrument: add it to modules(...) in nativeDistributions"
+  fi
 }
 
 require_healthy() {
   local state=running failure exit_status
   app_runs || state=ended
-  if grep -qE 'Module java\.instrument (not found|may be missing)' "$log"; then
-    fail "the app's runtime lacks the module java.instrument: add it to modules(...) in nativeDistributions"
-  fi
   failure=$(awk -f "$here/failure.awk" "$log")
   if [ -n "$failure" ]; then
     sleep "$pause_seconds"
@@ -73,17 +87,22 @@ require_healthy() {
 
 program=$("$here/install.sh" "$installer" "$work/installed" 2>"$log") || fail 'the app could not be installed'
 
-java_options="-javaagent:\"$(native_path "$agent")\"=\"$(native_path "$signals")\""
-java_options+=" -Duser.home=\"$(native_path "$home")\""
-environment=(env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME)
-environment+=(HOME="$home" CFFIXED_USER_HOME="$home" TMPDIR="$work/tmp")
 command=("$program")
 case $format in
   deb) command=(xvfb-run --auto-servernum "$program") ;;
   AppImage) command=(xvfb-run --auto-servernum "$program" --appimage-extract-and-run) ;;
 esac
-start_app "${command[@]}" >"$log" 2>&1 </dev/null
 
+start_with_agent() {
+  local java_options
+  java_options="-javaagent:\"$(native_path "$agents/$1")\"=\"$(native_path "$2")\""
+  java_options+=" -Duser.home=\"$(native_path "$home")\""
+  start_app "$java_options" "${command[@]}" >"$log" 2>&1 </dev/null
+}
+
+check_classes
+
+start_with_agent first-screen.jar "$signals"
 started=$SECONDS
 until [ -e "$signals/first-screen" ]; do
   require_healthy
@@ -108,3 +127,4 @@ while anything_runs; do
 done
 
 echo "$name: the app drew its first screen after $((drawn - started)) seconds and ended when it was asked to"
+exit "$failed"
