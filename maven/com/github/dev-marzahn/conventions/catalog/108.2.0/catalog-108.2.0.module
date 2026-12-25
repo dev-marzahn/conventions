@@ -1,0 +1,36 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "catalog",
+    "version": "108.2.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.4"
+    }
+  },
+  "variants": [
+    {
+      "name": "versionCatalogElements",
+      "attributes": {
+        "org.gradle.category": "platform",
+        "org.gradle.usage": "version-catalog"
+      },
+      "files": [
+        {
+          "name": "catalog-108.2.0.toml",
+          "url": "catalog-108.2.0.toml",
+          "size": 5495,
+          "sha512": "340cd80105759af7e5a7ec2bc806657d849f241565cb80724250195c8b87b2db9d16b9049109f480eed0a22890e6a21eced34eb2d0125fe77cf4557fec0aee18",
+          "sha256": "d436afd38d2a67da8961b1d05ee710d572ae27f9ba93437598c7179218e65fa3",
+          "sha1": "29a19dbd247d611422cfc273c12ff5d16d098377",
+          "md5": "60260162093a7b9e06692e4e38609417"
+        }
+      ]
+    }
+  ]
+}
