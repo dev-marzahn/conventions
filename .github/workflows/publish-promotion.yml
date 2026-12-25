@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       assets-artifact:
-        description: A pattern of names of artifacts from this run; every file is attested and attached, and filenames must be unique; empty takes no artifact
+        description: A pattern of names of artifacts from this run; every file is attested and attached, once if several have the same name and content; files with the same name and different content stop the publish; empty takes no artifact
         type: string
         default: ''
       repo-files:

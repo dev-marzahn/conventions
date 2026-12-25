@@ -47,6 +47,10 @@ on:
         description: The most megabytes (1,000,000 bytes) an installer may have; empty sets no limit
         type: string
         default: ''
+      extra-files:
+        description: Paths of files to upload with the installers, from the repository root, one per line; every build job has to leave each one, and each keeps its file name
+        type: string
+        default: ''
       java-version:
         description: The JDK the build runs on
         type: string
@@ -154,9 +158,15 @@ jobs:
       - name: Start the apps
         working-directory: ${{ runner.temp }}/desktop-installers
         run: '"$GITHUB_WORKSPACE/.desktop-installers/.github/desktop-installers/launch/check.sh" ./*'
+      - name: Add the extra files
+        if: inputs.extra-files != ''
+        env:
+          EXTRA_FILES: ${{ inputs.extra-files }}
+        run: .desktop-installers/.github/desktop-installers/add-extra-files.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-installers-${{ matrix.platform.name }}
           path: ${{ runner.temp }}/desktop-installers
           if-no-files-found: error
+          include-hidden-files: ${{ inputs.extra-files != '' }}
           overwrite: true

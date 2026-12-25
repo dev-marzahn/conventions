@@ -30,6 +30,20 @@ compose.desktop {
     }
 }
 
+val writeLibrarySource = tasks.register("writeLibrarySource") {
+    val version = providers.gradleProperty("conventionsVersion")
+    val librarySource = layout.buildDirectory.file("extra files/library source.txt")
+    inputs.property("version", version)
+    outputs.file(librarySource)
+    doLast {
+        librarySource.get().asFile.writeText("The library source for ${version.get()}")
+    }
+}
+
+tasks.named { it in setOf("createReleaseDistributable", "packageReleaseMsi", "packageReleaseDeb") }.configureEach {
+    dependsOn(writeLibrarySource)
+}
+
 val macosApp = layout.buildDirectory.dir("compose/binaries/main-release/app/Sample.app")
 
 val verifySignature = tasks.register<Exec>("verifySignature") {

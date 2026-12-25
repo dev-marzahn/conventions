@@ -1130,10 +1130,10 @@ channel is on a newer commit, a nightly's [`npm` job](#the-nightly-of-a-package)
 | --- | --- | --- |
 | `channel` | required | `canary` or `nightly` |
 | `built-version` | empty | Refuse to publish if the computed version does not match the build |
-| `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached, with [their checksums](#checksums-and-file-names). `#` in a path or control characters in a filename stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
+| `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached, with [their checksums](#checksums-and-file-names). `#` in a path, control characters in a filename or [one name with different content](#checksums-and-file-names) stop publication. Use stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
 | `required-assets` | empty | The file names the prerelease must have, one per line, whether the files come from `assets-artifact` or `repo-files`. A name here attaches nothing by itself, and files from those two inputs are attached without one too. Write each name [as it is attached](#checksums-and-file-names): `env.example` for `.env.example` from `repo-files`, `My.App.dmg` for `My App.dmg`. |
 | `repo-files` | empty | Paths of files in the run's commit to attach, from the repository root, one per line ([the rules](#attaching-files)) |
-| `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`: the file must come from an artifact, even if it is committed, and must not be in `repo-files`. |
+| `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`: the file must come from an artifact, even if it is committed. |
 | `app-name` | empty | Ignored. It is accepted so that a call written for `release-workflows` runs. |
 
 ### When the channel is on a newer commit
@@ -1269,8 +1269,8 @@ Nothing is published when:
 
 - a path is not a regular file in that commit, such as a missing file, a folder or a symbolic link. The error names every
   such path.
-- two files would have the same name, whether they are listed or come from an artifact. `.env.example` and `env.example`
-  clash too.
+- two files would have [the same name and different content](#checksums-and-file-names), whether they are listed or come
+  from an artifact. `.env.example` and `env.example` count as the same name.
 - a file name has a `#` or a control character. For a file from an artifact, a `#` in the artifact's name or in a folder
   inside it counts too.
 
@@ -1281,9 +1281,11 @@ a release.
 
 A file that is not in the repository needs a job that builds it and uploads it as an artifact: `android-apk.yml` for
 [an APK](#signed-apk), `desktop-installers.yml` for [desktop installers](#desktop-installers), a job of your own for
-anything else. Name the artifact in `assets-artifact`. One call can take
-both: this `publish` job of [the canary](#canary-and-nightly) attaches the listed files beside the APK from the job
-`apk`.
+anything else. If the build of your installers makes the file too, such as the source archive of a bundled library, name
+it in [`extra-files`](#extra-files-with-the-installers) instead of adding a job.
+
+Name the artifact in `assets-artifact`. One call can take both kinds of file: this `publish` job of
+[the canary](#canary-and-nightly) attaches the listed files beside the APK from the job `apk`.
 
 ```yaml
   publish:
@@ -1880,7 +1882,7 @@ repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordi
 | --- | --- | --- |
 | `commit` | required | The `commit` output of `promote-nightly.yml` |
 | `version` | required | The `version` output of `promote-nightly.yml` |
-| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them and [their checksums](#checksums-and-file-names), each with an [attestation](#checking-a-releases-files). No files, duplicate filenames, `#` in a path or control characters in a filename stop the release before the review. Empty takes no artifact. |
+| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them and [their checksums](#checksums-and-file-names), each with an [attestation](#checking-a-releases-files). No files, [one name with different content](#checksums-and-file-names), `#` in a path or control characters in a filename stop the release before the review. Empty takes no artifact. |
 | `repo-files` | empty | Paths of files in the nightly's commit to attach, from the repository root, one per line ([the rules](#attaching-files)). Each gets a checksum and an attestation too. |
 | `dry-run` | `false` | Set to `true` to write the notes and check the files without a review, an attestation, a tag or a release |
 
@@ -2196,7 +2198,8 @@ The `release` job stops before the review if its files are wrong:
 
 | Message | What to do |
 | --- | --- |
-| `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads, the `assets-artifact` pattern or the paths in `repo-files`, then start a new run. |
+| `No files downloaded for assets-artifact` or `Unsupported asset path` | Correct the files your job uploads, the `assets-artifact` pattern or the paths in `repo-files`, then start a new run. |
+| `Duplicate asset:` | Two files have [the same name and different content](#checksums-and-file-names). Rename one, leave one out or make their content the same, then start a new run. If the fix is in the repository's build or in a file that `repo-files` names, name a nightly whose commit has it. |
 | `repo-files takes paths of regular files in` | The nightly's commit doesn't have the files named at the end of the message. Correct the paths in `repo-files`, or name a nightly whose commit has the files, then start a new run. |
 
 It can also stop when it is about to publish:
@@ -2799,7 +2802,14 @@ In a [promoted release](#promoting-a-nightly), every file and `SHA256SUMS` itsel
 [an attestation](#checking-a-releases-files), which shows where a file comes from. The checksums alone don't.
 
 The files are attached under the names GitHub keeps, and `SHA256SUMS` lists those: `My App.dmg` becomes `My.App.dmg`.
-Two files that end up with the same name stop publication, even from different directories or artifacts.
+
+Files that end up with the same name, even from different directories or artifacts, are compared:
+
+- **With the same content**, the file is attached once. The log names each copy it leaves out, in a line that starts with
+  `Left out`.
+- **With different content**, nothing is published. The log says
+  `Duplicate asset: <name>: the contents of <path> differ from those of another file with that name`. `<path>` starts
+  with the artifact's name, or with `repo-files/` for a file from the repository.
 
 ## Signed APK
 
@@ -3071,8 +3081,9 @@ For failures during the Gradle build, see [the plugin's signing cases](plugins.m
 ## Desktop installers
 
 `desktop-installers.yml` builds the installers of a Compose Desktop app from the app's own Gradle tasks. It is built for
-Gloriana and Tessera, its first callers. It publishes nothing: it uploads the installers as artifacts of the run, and
-the job that publishes the channel or the release attaches them.
+Gloriana and Tessera, its first callers. It publishes nothing: it uploads the installers, and any
+[extra files](#extra-files-with-the-installers) you name, as artifacts of the run, and the job that publishes the channel
+or the release attaches them.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -3087,6 +3098,7 @@ the job that publishes the channel or the release attaches them.
 | `appimage-desktop-entry` | empty | The AppImage's desktop entry, relative to the repository root. Required with `linux-app-task`. |
 | `appimage-icon` | empty | The AppImage's icon, relative to the repository root. Required with `linux-app-task`. |
 | `max-installer-mb` | empty | The most megabytes (1,000,000 bytes each) an installer may have, a whole number. A bigger one fails the build. Empty sets no limit. |
+| `extra-files` | empty | Paths of [files to upload with the installers](#extra-files-with-the-installers), from the repository root, one per line. Every build job has to leave each file. |
 | `java-version` | `25` | The JDK the build runs on |
 | `java-distribution` | `zulu` | The JDK's distribution, as [`actions/setup-java`](https://github.com/actions/setup-java#supported-distributions) names it. Compose's release tasks need a JDK with a `jmods` folder, which Temurin 25 lacks. |
 | `working-directory` | `.` | The directory holding the Gradle build, relative to the repository root |
@@ -3300,7 +3312,8 @@ feature flags are compiled into the app, so the nightly's own files would show t
 run a second time.
 
 Add the job `installers` between the job that calls `promote-nightly.yml`, here `check`, and the one that calls
-`publish-promotion.yml`, here `release`. Pass the same tasks and AppImage files as in your nightly:
+`publish-promotion.yml`, here `release`. Pass the same tasks, AppImage files and
+[`extra-files`](#extra-files-with-the-installers) as in your nightly:
 
 ```yaml
   installers:
@@ -3334,6 +3347,55 @@ Add the job `installers` between the job that calls `promote-nightly.yml`, here 
 
 If GitHub cancels a build job because it has no runner, nothing is published: re-run the failed jobs of the release run by
 hand.
+
+### Extra files with the installers
+
+If the Gradle build of your installers also makes other files, name them in `extra-files`. They are then attached to the
+canary, nightly or release beside the installers.
+
+This canary job builds the dmgs of an app that bundles ffmpeg, and attaches the library's source archive with them:
+
+```yaml
+  installers:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/desktop-installers.yml@X.Y.Z
+    with:
+      app-name: example
+      version: ${{ needs.version.outputs.version }}
+      channel: canary
+      macos-app-task: ':desktopApp:createReleaseDistributable'
+      extra-files: |
+        desktopApp/build/ffmpeg/ffmpeg-source.tar.gz
+```
+
+The job `publish` needs no change if its `assets-artifact` already takes `desktop-installers-*`, as in
+[the canary with all five installers](#installers-in-a-canary-or-nightly): each file is in the same artifact as the
+installers, under its own name.
+
+Write one path per line, from the repository root even if you set `working-directory`, with forward slashes. A path can
+have spaces. Folders, symbolic links, patterns such as `*.tar.gz` and paths with `..` don't work. The files aren't
+checked like the installers and don't count towards `max-installer-mb`.
+
+**Every build job of the call has to leave each file.** There is one job for each artifact in
+[the table of names](#installer-names), so `macos-app-task` alone already starts two. The workflow runs only the tasks
+you pass, so let them depend on the task that writes the file.
+
+The jobs' copies must also have the same content, or the publish stops with
+[`Duplicate asset:`](#checksums-and-file-names). An archive that records when it was packed differs from job to job.
+
+**If only one system makes a file**, call the workflow twice, from two jobs with names of their own: once with that
+system's tasks and `extra-files`, and once with the other tasks. Keep `deb-task` and `linux-app-task` in the same call,
+since both upload the artifact `desktop-installers-linux-x64` and the later upload replaces the earlier one. Add both jobs
+to the `needs` of the job that publishes. Its pattern `desktop-installers-*` takes the artifacts of both.
+
+A build job fails and uploads nothing, its installers included, with one of these errors:
+
+| Message | What to do |
+| --- | --- |
+| `extra-files takes paths of regular files that the build leaves, from the repository root. These are not: <paths>` | Correct the paths, or make the tasks you pass write the files on every system of the call |
+| `extra-files must each have a file name of their own. An installer or another extra file has the name of: <paths>` | Give each file a name that no other file in the job has. On macOS and Windows, names that differ only in upper and lower case clash too. |
 
 ## Moving from release-workflows
 
@@ -3373,8 +3435,9 @@ Node.js, `npm` and `jq`.
 simulated GitHub. It needs Docker, `jq`, `curl` and `zip`.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
-`.github/desktop-installers/test.sh` checks the inputs, file names, size limit and signature check against a simulated
-Gradle build, `hdiutil` and `codesign`. It needs `jq`.
+`.github/desktop-installers/test.sh` checks the inputs, file names, size limit, signature check and
+[extra files](#extra-files-with-the-installers) against a simulated Gradle build, `hdiutil` and `codesign`. It needs
+`jq`.
 `.github/desktop-installers/launch/test.sh` starts a stand-in app from a dmg, msi, deb and AppImage, and breaks it in
 ways that [the check of the first screen](#what-is-checked-in-each-installer) has to catch. The tools of macOS and
 Windows are simulated. It runs only on Debian or Ubuntu, installs and removes a small deb, and needs a JDK, `xvfb-run`
@@ -3454,8 +3517,11 @@ right when its last job, `Only the planted crashes failed`, passes.
 
 Add the `desktop-installers-self-test` label to a pull request to run `desktop-installers.yml` on the app in
 `.github/desktop-installers/sample`, then remove it. The caller `sample` builds and checks all five installers and has to
-pass, and a job of its own then checks the version, channel and commit in each. Three callers have to fail:
+pass, and a job of its own then checks the version, channel and commit in each. `sample` also names an
+[extra file](#extra-files-with-the-installers), `library source.txt`, which its Gradle build writes, and the same job
+checks that every artifact holds it with the right content. These callers have to fail:
 
+- `no-extra-file` names an extra file that its build doesn't leave.
 - `no-deb` passes a `deb-task` that builds no deb.
 - `throwing` builds all five installers of an app that throws a `VerifyError` on its first frame.
 - `changed-after-signing` adds a file to the macOS app after signing. Only its Apple silicon build is judged.

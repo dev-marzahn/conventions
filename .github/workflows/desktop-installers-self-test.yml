@@ -28,6 +28,19 @@ jobs:
       appimage-desktop-entry: .github/desktop-installers/sample/packaging/sample.desktop
       appimage-icon: .github/desktop-installers/sample/packaging/sample.png
       max-installer-mb: '200'
+      extra-files: .github/desktop-installers/sample/build/extra files/library source.txt
+      working-directory: .github/desktop-installers/sample
+  no-extra-file:
+    if: github.event.label.name == 'desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-installers.yml
+    with:
+      app-name: no-extra-file
+      version: 1.2.3
+      channel: release
+      deb-task: :packageReleaseDeb
+      extra-files: .github/desktop-installers/sample/build/not-made.txt
       working-directory: .github/desktop-installers/sample
   no-deb:
     if: github.event.label.name == 'desktop-installers-self-test'
@@ -107,7 +120,7 @@ jobs:
           .github/desktop-installers/sample/check.sh installers "${names[@]}"
   expected:
     name: Only the broken callers failed, each for its own cause
-    needs: [sample, installers, no-deb, throwing, changed-after-signing]
+    needs: [sample, installers, no-extra-file, no-deb, throwing, changed-after-signing]
     if: ${{ !cancelled() && github.event.label.name == 'desktop-installers-self-test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -141,6 +154,8 @@ jobs:
           [ "$INSTALLERS" = success ] || report "The check of the installers from sample ended in $INSTALLERS"
 
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          failed_with no-extra-file linux-x64 \
+            'extra-files takes .* These are not: \.github/desktop-installers/sample/build/not-made\.txt'
           failed_with no-deb linux-x64 ':createDistributable left no \.deb file in build/compose/binaries'
           failed_with changed-after-signing macos-arm64 \
             'changed-after-signing-1\.2\.3-macos-arm64\.dmg: the signature of Sample\.app is not valid: a sealed resource is missing or invalid'
