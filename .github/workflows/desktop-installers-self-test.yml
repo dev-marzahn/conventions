@@ -69,6 +69,22 @@ jobs:
       appimage-desktop-entry: .github/desktop-installers/sample/packaging/sample.desktop
       appimage-icon: .github/desktop-installers/sample/packaging/sample.png
       working-directory: .github/desktop-installers/sample
+  refused-class:
+    if: github.event.label.name == 'desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-installers.yml
+    with:
+      app-name: refused-class
+      version: 1.2.3
+      channel: release
+      macos-app-task: :refused-class:createDistributable
+      msi-task: :refused-class:packageMsi
+      deb-task: :refused-class:packageDeb
+      linux-app-task: :refused-class:createDistributable
+      appimage-desktop-entry: .github/desktop-installers/sample/packaging/sample.desktop
+      appimage-icon: .github/desktop-installers/sample/packaging/sample.png
+      working-directory: .github/desktop-installers/sample
   changed-after-signing:
     if: github.event.label.name == 'desktop-installers-self-test'
     permissions:
@@ -120,7 +136,7 @@ jobs:
           .github/desktop-installers/sample/check.sh installers "${names[@]}"
   expected:
     name: Only the broken callers failed, each for its own cause
-    needs: [sample, installers, no-extra-file, no-deb, throwing, changed-after-signing]
+    needs: [sample, installers, no-extra-file, no-deb, throwing, refused-class, changed-after-signing]
     if: ${{ !cancelled() && github.event.label.name == 'desktop-installers-self-test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -138,15 +154,18 @@ jobs:
             unexpected=1
           }
           failed_with() {
-            local caller=$1 platform=$2 cause=$3 job
+            local caller=$1 platform=$2 job line
+            shift 2
             job=$(jq -r --arg name "$caller / Build the $platform installers" \
               '.jobs[] | select(.name == $name and .conclusion == "failure") | .id' jobs.json)
             if [ -z "$job" ]; then
               report "$caller did not fail on $platform"
             elif ! gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log; then
               report "The log of $caller on $platform could not be read"
-            elif ! grep -E -- "##\[error\]$cause" job.log; then
-              report "The log of $caller on $platform does not say: $cause"
+            else
+              for line in "$@"; do
+                grep -E -- "$line" job.log || report "The log of $caller on $platform does not say: $line"
+              done
             fi
           }
 
@@ -155,12 +174,18 @@ jobs:
 
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
           failed_with no-extra-file linux-x64 \
-            'extra-files takes .* These are not: \.github/desktop-installers/sample/build/not-made\.txt'
-          failed_with no-deb linux-x64 ':createDistributable left no \.deb file in build/compose/binaries'
+            '##\[error\]extra-files takes .* These are not: \.github/desktop-installers/sample/build/not-made\.txt'
+          failed_with no-deb linux-x64 '##\[error\]:createDistributable left no \.deb file in build/compose/binaries'
           failed_with changed-after-signing macos-arm64 \
-            'changed-after-signing-1\.2\.3-macos-arm64\.dmg: the signature of Sample\.app is not valid: a sealed resource is missing or invalid'
+            '##\[error\]changed-after-signing-1\.2\.3-macos-arm64\.dmg: the signature of Sample\.app is not valid: a sealed resource is missing or invalid'
+          refused='dev\.marzahn\.conventions\.desktopinstallers\.RefusedClass'
           for installer in macos-arm64.dmg macos-x64.dmg windows-x64.msi linux-x64.deb linux-x64.AppImage; do
-            failed_with throwing "${installer%.*}" \
-              "throwing-1\.2\.3-${installer/./\\.}: the app failed: .*java\.lang\.VerifyError: planted on the first frame"
+            platform=${installer%.*}
+            file=1\\.2\\.3-${installer/./\\.}
+            failed_with throwing "$platform" \
+              "##\[error\]throwing-$file: the app failed: .*java\.lang\.VerifyError: planted on the first frame"
+            failed_with refused-class "$platform" \
+              "##\[error\]refused-class-$file: the app's class $refused does not load: java\.lang\.IncompatibleClassChangeError: " \
+              "refused-class-$file: the app drew its first screen after [0-9]+ seconds and ended when it was asked to"
           done
           exit "$unexpected"
