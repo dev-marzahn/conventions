@@ -7,11 +7,12 @@ import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 
 internal val checkoutRepository: File
-    get() = File(
-        requireNotNull(System.getProperty("conventions.checkoutRepository")) {
-            "System property conventions.checkoutRepository is unset: run through ./gradlew :plugins:test."
-        },
-    )
+    get() = File(propertyOfTestTask("conventions.checkoutRepository"))
+
+private fun propertyOfTestTask(name: String): String =
+    requireNotNull(System.getProperty(name)) {
+        "System property $name is unset: run through ./gradlew :plugins:test."
+    }
 
 class SampleBuild private constructor(
     private val dir: File,
@@ -37,7 +38,8 @@ class SampleBuild private constructor(
     )
 
     init {
-        write("gradle.properties", "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g")
+        val metaspace = propertyOfTestTask("conventions.sampleBuildDaemonMetaspace")
+        write("gradle.properties", "org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=$metaspace")
         write("settings.gradle.kts", settingsScript)
         write("build.gradle.kts", buildScript)
     }

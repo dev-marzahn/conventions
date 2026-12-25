@@ -1,5 +1,6 @@
 package dev.marzahn.conventions.rules
 
+import dev.detekt.api.Issue
 import dev.detekt.tooling.api.DetektCli
 import dev.detekt.tooling.api.IssuesFound
 import java.io.File
@@ -38,18 +39,36 @@ internal fun TemporaryFolder.findingsByRule(
         }
 }
 
-private fun detekt(input: File, configArgs: List<String>, libraries: Array<out Class<*>>) = run {
-    val args = mutableListOf("--input", input.path, "--debug") + configArgs
-    val classpathArgs = if (libraries.isEmpty()) emptyList() else {
-        val classpath = (libraries.toList() + Unit::class.java).joinToString(File.pathSeparator) {
-            File(it.protectionDomain.codeSource.location.toURI()).path
-        }
-        listOf("--analysis-mode", "full", "--classpath", classpath)
+internal fun TemporaryFolder.unresolvedCode(): List<String> {
+    val sharedConfig = System.getProperty("conventions.sharedConfig")
+    val args = listOf("--config", sharedConfig, "--run-rule", "conventions:UnresolvedCode")
+    return runDetekt(root, args + fullAnalysis()).issues
+        .sortedWith(compareBy({ it.location.path }, { it.location.source.line }, { it.location.source.column }))
+        .map { "${it.location.path.fileName}:${it.location.source.line}: ${it.message}" }
+}
+
+private fun detekt(input: File, configArgs: List<String>, libraries: Array<out Class<*>>): List<Issue> {
+    val analysisArgs = if (libraries.isEmpty()) emptyList() else fullAnalysis(*libraries)
+    val run = runDetekt(input, configArgs + analysisArgs)
+    check("compiler error" !in run.output) { run.output }
+    return run.issues
+}
+
+private fun fullAnalysis(vararg libraries: Class<*>): List<String> {
+    val classpath = (libraries.toList() + Unit::class.java).joinToString(File.pathSeparator) {
+        File(it.protectionDomain.codeSource.location.toURI()).path
     }
+    return listOf("--analysis-mode", "full", "--classpath", classpath)
+}
+
+private class DetektRun(val issues: List<Issue>, val output: String)
+
+private fun runDetekt(input: File, args: List<String>): DetektRun {
     val output = StringBuilder()
-    val result = DetektCli.load().run((args + classpathArgs).toTypedArray(), output, output)
+    val allArgs = listOf("--input", input.path, "--debug") + args
+    val result = DetektCli.load().run(allArgs.toTypedArray(), output, output)
     val failure = result.error
     if (failure != null && failure !is IssuesFound) throw AssertionError(output.toString(), failure)
-    check("compiler error" !in output) { output.toString() }
-    checkNotNull(result.container) { output.toString() }.issues
+    val issues = checkNotNull(result.container) { output.toString() }.issues
+    return DetektRun(issues, output.toString())
 }

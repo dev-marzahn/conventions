@@ -28,10 +28,11 @@ internal fun Project.registerChangedDetekt(
     wholeModuleTasks: NamedDomainObjectCollection<Detekt>,
     sharedConfig: TaskProvider<WriteTextFile>,
 ) {
+    val changedOnlyConfig = registerChangedOnlyDetektConfig()
     tasks.addRule("Pattern: detekt<Compilation>$CHANGED_ONLY_SUFFIX: Runs detekt<Compilation> on the changed files.") {
         val wholeModuleTask = removeSuffix(CHANGED_ONLY_SUFFIX)
         if (wholeModuleTask != this && wholeModuleTask in wholeModuleTasks.names) {
-            registerChangedOnly(wholeModuleTask, sharedConfig).get()
+            registerChangedOnly(wholeModuleTask, sharedConfig, changedOnlyConfig).get()
         }
     }
     val detektChanged = tasks.register(DETEKT_CHANGED_TASK) {
@@ -45,6 +46,7 @@ internal fun Project.registerChangedDetekt(
 private fun Project.registerChangedOnly(
     wholeModuleTask: String,
     sharedConfig: TaskProvider<WriteTextFile>,
+    changedOnlyConfig: TaskProvider<WriteTextFile>,
 ): TaskProvider<Detekt> {
     val changedFilesTask = rootProject.tasks.named<WriteTextFile>(CHANGED_FILES_TASK)
     val rootDirectory = rootDir
@@ -58,6 +60,7 @@ private fun Project.registerChangedOnly(
         description = "Runs $wholeModuleTask on the files that differ from the base branch."
         analyseLike(tasks.named<Detekt>(wholeModuleTask).get())
         parallel.set(false)
+        config.from(changedOnlyConfig)
         unchangedClassesConfigTask?.let { config.from(it) }
         dependsOn(changedFilesTask)
         writeReportsTo(conventionsDetektDirectory,neverEmptyAfter = sharedConfig)

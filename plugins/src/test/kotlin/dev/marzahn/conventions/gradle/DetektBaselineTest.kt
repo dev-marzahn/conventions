@@ -204,6 +204,38 @@ class DetektBaselineTest {
     }
 
     @Test
+    fun `code that detekt can't resolve passes once a baseline records it`() {
+        val sample = SampleBuild(
+            dir.root,
+            "conventions.kotlin-jvm",
+            """
+            dependencies { implementation(conventions.kotlinx.serialization.json) }
+
+            detekt {
+                baseline = file("detekt-baseline.xml")
+            }
+            """,
+            catalogPlugins = listOf("kotlin.serialization"),
+        )
+        sample.write(
+            "src/main/kotlin/sample/Note.kt",
+            """
+            package sample
+
+            @kotlinx.serialization.Serializable
+            class Note(val text: String)
+
+            val noteSerializer = Note.serializer()
+            """,
+        )
+
+        sample.run("detektBaselineMain")
+
+        assertContains(sample.read("detekt-baseline-main.xml"), "UnresolvedCode:Note.kt")
+        assertEquals(TaskOutcome.SUCCESS, sample.run("detektMain").task(":detektMain")?.outcome)
+    }
+
+    @Test
     fun `an Android app keeps detekt-baseline-debug xml`() {
         val sample = SampleBuild(
             dir.root,

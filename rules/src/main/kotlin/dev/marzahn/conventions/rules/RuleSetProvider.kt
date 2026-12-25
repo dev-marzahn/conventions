@@ -20,6 +20,7 @@ class ConventionsRuleSetProvider : RuleSetProvider {
             ::MigrationCallsLiveCode,
             ::MeasuredTimeAssertion,
             ::RealTimeWait,
+            ::UnresolvedCode,
         ),
     )
 }

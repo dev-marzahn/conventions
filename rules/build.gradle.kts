@@ -20,6 +20,9 @@ dependencies {
     compileOnly("org.jetbrains.kotlin:kotlin-analysis-api-implementation:${libs.versions.kotlin.get()}") {
         isTransitive = false
     }
+    compileOnly("org.jetbrains.kotlin:kotlin-analysis-api-platform-interface:${libs.versions.kotlin.get()}") {
+        isTransitive = false
+    }
     testImplementation("dev.detekt:detekt-test:${libs.versions.detekt.get()}")
     testImplementation("dev.detekt:detekt-tooling:${libs.versions.detekt.get()}")
     testRuntimeOnly("dev.detekt:detekt-cli:${libs.versions.detekt.get()}")

@@ -208,7 +208,7 @@ A module sets neither input itself. In tests and outside Android, `NewApi` stays
 flags repeated blocks of at least 17 Kotlin tokens within a module. It compares `.kt` files across the module's main
 source sets, including shared and platform code in KMP and the static Kotlin and Java source directories of Android
 app variants. It skips imports, test and test fixture source sets, and generated files under the module's build
-directory.
+directory. In a `com.android.library` or `com.android.test` module it compares no files and passes.
 
 **On adoption**, existing duplicates fail both checks. To accept those copies, run this from the consumer's root:
 
@@ -228,7 +228,7 @@ For all matches, run `cpdReport` and open the module's `build/reports/cpd/duplic
 
 ## Test tiers
 
-In Kotlin JVM modules, Kotlin Multiplatform modules with one JVM target and Android apps,
+In Kotlin JVM modules, Kotlin Multiplatform modules with one JVM target and Android apps without product flavors,
 `conventions.test-tiers` adds these dependencies to the unit tests: the JUnit BOM at
 the catalog's `junit` version, `kotlin-test-junit5`, `junit-platform-launcher`, the JUnit Vintage engine and
 `com.github.dev-marzahn.conventions:testing` at the version of the plugins. It splits one unit-test task into two
@@ -509,14 +509,15 @@ CI runs most of the rest. With the [shared workflows](workflows.md#what-each-cha
 | --- | --- |
 | Fast tests your change breaks in a way [the check can't see](#what-it-cant-see), and, in modules with [test tiers](#test-tiers), typed detekt on the whole module and the [copy-paste check](#copy-paste-check) | The pull request's [check](workflows.md#check), which runs `fastCheck` |
 | The release variant of an Android app, and [`detektNonDebug`](#which-tasks-run-where) | The pull request's [release build](workflows.md#release-build) |
-| [The walk](workflows.md#the-smoke-job) on the shrunk app | The canary and the nightly |
-| [Heavy tests](#marking-a-test-heavy), device tests and `lint` in every module | The nightly, or the release if no nightly passed on its commit |
+| [The walk](workflows.md#the-smoke-job) on the shrunk app | The canary and the nightly, if they have the `smoke` job |
+| [Heavy tests](#marking-a-test-heavy) and `lint` in every module, and the device tests that the app's `device-test-task` input names | The nightly, or the release if no nightly passed on its commit |
 
 **By default, no shared workflow runs the other tests outside the fast tier**: Android host tests and other variants'
 unit tests not marked heavy, a KMP library's other targets such as `iosTest`, unit tests in modules without test tiers,
 and tests with a tag of your own. Run `check` or your own task for them, as the table under
-[What it can't see](#what-it-cant-see) says. `check` is also what runs whole-module detekt and the copy-paste check in a
-module without test tiers.
+[What it can't see](#what-it-cant-see) says. In a module without test tiers, `check` is also what runs
+[whole-module detekt](#which-tasks-run-where) and the [copy-paste check](#copy-paste-check), as far as that kind of
+module has them.
 
 To see what the pull request's check would report before you push, run `fastCheck`. If the app's pull requests run no
 `fastCheck` on CI, run it yourself before you merge:
@@ -627,8 +628,8 @@ If `affectedCheck` can't write a run's time there, it prints a warning and goes 
 
 `affectedCheck` runs `detektChanged` in each module with `conventions.detekt`. For each typed task
 [`check` runs](#which-tasks-run-where), such as `detektMain`, it runs one on the changed `.kt` and `.kts` files alone,
-here `detektMainChanged`, with the same config and baseline. A module without such a change runs no analysis. The
-whole-module run stays in `fastCheck` and `check`. To run only this part:
+here `detektMainChanged`, with the same baseline and the same config, except that `UnresolvedCode` is off. A module
+without such a change runs no analysis. The whole-module run stays in `fastCheck` and `check`. To run only this part:
 
 ```sh
 ./gradlew detektChanged
@@ -636,6 +637,10 @@ whole-module run stays in `fastCheck` and `check`. To run only this part:
 
 It can miss findings that the pull request's check reports:
 
+- **Code that detekt can't resolve.** [`UnresolvedCode`](rules.md#conventions--unresolvedcode) is off here, even if your
+  config turns it on; `check` and `fastCheck` run it. Detekt reads your unchanged files as compiled classes from outside
+  the module, so correct code can get compiler errors. For example, a changed subclass of an unchanged sealed interface
+  gets `SEALED_INHERITOR_IN_DIFFERENT_MODULE`.
 - **Findings in a file you didn't change**, even if your change causes them.
 - **Findings that depend on the source of an unchanged file**, which these rules read:
   [`FreshRememberKey`](rules.md#conventions--freshrememberkey),

@@ -22,7 +22,78 @@ dependencies {
 Set `active: true` on `conventions` and on each rule you want under it, as in the
 [NewApi config](#config). Run a task with type resolution, such as `detektDebug`.
 The plain `detekt` task runs without types and reports none of the `conventions` findings.
-Unless a section lists other keys, the rule takes no custom settings.
+Unless a section lists other keys, the rule has no other setting for you to change.
+
+## `conventions` / `UnresolvedCode`
+
+Rules that need types can miss findings in code that detekt can't resolve. This rule reports each
+compiler error in detekt's analysis at its place in the file, with the compiler's name and message
+for it:
+
+```text
+detekt can't resolve this code: UNRESOLVED_REFERENCE: Unresolved reference 'serializer'.
+```
+
+Compiler warnings pass, as do errors that the source suppresses for the compiler, for example with
+`@Suppress("UNRESOLVED_REFERENCE")`. One cause can give several findings: after a call that detekt
+can't resolve, code that uses the result can get errors such as `CANNOT_INFER_PARAMETER_TYPE`.
+
+Code that compiles can still report, because detekt's analysis differs from the compiler's: it lacks
+[generated code from compiler plugins](#generated-serializers), and it
+[mixes the source sets of a KMP module](#expect-and-actual).
+
+`check` and `fastCheck` run this rule, as does [`detektNonDebug`](quality.md#which-tasks-run-where) on the code
+it analyses. [`affectedCheck` doesn't](quality.md#detekt-on-the-changed-files).
+
+### Generated serializers
+
+Detekt runs no compiler plugins ([detekt#7531](https://github.com/detekt/detekt/issues/7531)), so the
+`serializer()` that the serialization plugin generates doesn't exist in its analysis. For a
+`@Serializable` class `Note` in the same module, `Note.serializer()` reports. Replace it with the
+library function `serializer<Note>()`:
+
+```kotlin
+import kotlinx.serialization.serializer
+
+val noteSerializer = serializer<Note>()
+```
+
+### `expect` and `actual`
+
+Detekt analyses all source sets of a KMP compilation as one module
+([detekt#9602](https://github.com/detekt/detekt/issues/9602)), so correct `expect`/`actual` pairs get
+compiler errors. Until that issue is fixed, the rule skips two errors by name:
+`EXPECT_AND_ACTUAL_IN_THE_SAME_MODULE` and `ACTUAL_WITHOUT_EXPECT`.
+
+Code that uses an `actual` class or enum can get other errors from the same mix. Until the fix, the
+rule checks a file with such errors again, with the two sides apart:
+
+- It checks an `expect` declaration without its `actual`.
+- It checks all other code against the `actual`, with the default arguments that the `expect` declares.
+
+It reports only the errors that remain. A call to a member that only the `actual` class has passes, as
+does a `when` without `else` that covers every entry of an `actual` enum. `Note.serializer()` inside an
+`actual` class still reports.
+
+The rule pairs functions by name and number of parameters. If several overloads match, it compares
+their receiver and parameter types as written. A type spelled differently on the two sides, for
+example through an import alias, can then make correct code report.
+
+The other typed rules see the mixed source sets and can miss findings in code that this rule lets pass.
+Detekt's own line `There were N compiler errors found during analysis` counts the skipped errors too.
+
+### Code you can't rewrite
+
+Record the findings in [a baseline](quality.md#existing-findings), or turn the rule off in
+[your detekt config](quality.md#settings-and-config-files):
+
+```yaml
+conventions:
+  UnresolvedCode:
+    active: false
+```
+
+Either way, the other typed rules can still miss findings in that code.
 
 ## `conventions` / `RestatedDesignValue`
 
@@ -245,8 +316,8 @@ conventions:
 | `apiDatabase` | The compile SDK's `data/api-versions.xml`, the file that records when each platform class and member was added |
 
 A typed run without a positive `minSdk` or a readable `apiDatabase` fails.
-Include the compile SDK's `android.jar` on the analysis classpath: an unresolved
-reference gets no finding.
+Include the compile SDK's `android.jar` on the analysis classpath: `NewApi` reports
+nothing for an unresolved reference.
 
 ### What it flags
 
@@ -294,8 +365,9 @@ member is used:
   `when` entry after entries that rule out lower levels;
 - the right side of `&&` whose left side proves it, or of `||` whose left
   side proves the opposite;
-- an earlier `if` in an enclosing block that returns or throws below the
-  level: `if (SDK_INT < 33) return`;
+- an earlier `if` in an enclosing block that ends in a `return` or `throw`
+  below the level: `if (SDK_INT < 33) return`. A call that throws, such as
+  `error("…")`, doesn't count;
 - `@RequiresApi` (`androidx.annotation`) or `@TargetApi`
   (`android.annotation`) on the enclosing function, class or other
   declaration.

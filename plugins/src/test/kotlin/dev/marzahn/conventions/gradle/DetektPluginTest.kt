@@ -37,6 +37,36 @@ class DetektPluginTest {
     }
 
     @Test
+    fun `check and fastCheck fail on a generated serializer, and pass on the serializer function`() {
+        val sample = serializationSample("Note.serializer()")
+
+        listOf("check", "fastCheck").forEach { task ->
+            val result = sample.runAndFail(task)
+
+            assertEquals(TaskOutcome.FAILED, result.task(":detektMain")?.outcome, task)
+            assertContains(result.output, "Execution failed for task ':detektMain'")
+            assertContains(
+                result.output,
+                "Note.kt:9:27 detekt can't resolve this code: UNRESOLVED_REFERENCE: Unresolved reference 'serializer'.",
+            )
+        }
+
+        writeNote(sample, "serializer<Note>()")
+
+        val resolved = sample.run("check", "fastCheck")
+
+        assertEquals(TaskOutcome.SUCCESS, resolved.task(":detektMain")?.outcome)
+    }
+
+    @Test
+    fun `an app turns UnresolvedCode off in its own config`() {
+        val sample = serializationSample("Note.serializer()")
+        sample.write("config/detekt/detekt.yml", "conventions:\n  UnresolvedCode:\n    active: false")
+
+        assertEquals(TaskOutcome.SUCCESS, sample.run("detektMain").task(":detektMain")?.outcome)
+    }
+
+    @Test
     fun `untyped detekt stays out of check, and a build that wires it back in fails`() {
         val sample = SampleBuild(
             dir.root,
@@ -307,6 +337,34 @@ class DetektPluginTest {
                 ":benchmark:detektDebug",
             ),
             checkTasks = listOf("check"),
+        )
+    }
+
+    private fun serializationSample(serializerOfNote: String): SampleBuild {
+        val sample = SampleBuild(
+            dir.root,
+            "conventions.kotlin-jvm",
+            "dependencies { implementation(conventions.kotlinx.serialization.json) }",
+            catalogPlugins = listOf("kotlin.serialization"),
+        )
+        writeNote(sample, serializerOfNote)
+        return sample
+    }
+
+    private fun writeNote(sample: SampleBuild, serializerOfNote: String) {
+        sample.write(
+            "src/main/kotlin/sample/Note.kt",
+            """
+            package sample
+
+            import kotlinx.serialization.Serializable
+            import kotlinx.serialization.serializer
+
+            @Serializable
+            class Note(val text: String)
+
+            val noteSerializer = $serializerOfNote
+            """,
         )
     }
 
