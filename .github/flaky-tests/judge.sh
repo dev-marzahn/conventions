@@ -35,7 +35,7 @@ ensure_label() {
   "$prerelease/gh-get.sh" "$repository/labels/$label" >/dev/null || status=$?
   [ "$status" -eq 1 ] || return "$status"
   jq -n --arg name "$label" '{
-    $name, color: "d4c5f9", description: "While open, a failure of the test it names does not fail the check"
+    $name, color: "d4c5f9", description: "While open, a failure of the test it names fails only a nightly or a release"
   }' | call --method POST "$repository/labels" --input - >/dev/null
 }
 
@@ -45,7 +45,7 @@ open_issue() {
 
 $(as_code_block "$failure")
 
-While this issue is open, a failure of this test doesn't fail the check. Close it once the test is fixed: from then on its failures count again."
+While this issue is open, a failure of this test doesn't fail the check on a pull request or on the default branch. It still fails a nightly and a release. Close the issue once the test is fixed: from then on its failures count everywhere again."
   ensure_label &&
     jq -n --arg title "$title" --arg body "$body" --arg label "$label" '{$title, $body, labels: [$label]}' |
     call --method POST "$repository/issues" --input - | jq -er .html_url
@@ -84,6 +84,11 @@ judge() {
   fi
 }
 
+block_every_failure() {
+  local reason=$1 failure
+  while read -r failure; do list_under blocking "$reason" "$failure"; done <"$work/failures"
+}
+
 summarize() {
   local outcome=$1 heading=$2
   [ -e "$work/$outcome" ] || return 0
@@ -94,12 +99,12 @@ jq -ce '.failures | if type == "array" then . else error("failures is not a list
   jq -c '.[]' >"$work/failures"
 [ -s "$work/failures" ] || { echo 'No test failed.'; exit 0; }
 
-if open_issues=$(list_open_issues); then
+if [ "$GITHUB_REF_TYPE" = tag ]; then
+  block_every_failure 'Every failed test counts on a tag.'
+elif open_issues=$(list_open_issues); then
   while read -r failure; do judge "$failure"; done <"$work/failures"
 else
-  while read -r failure; do
-    list_under blocking "GitHub's $label issues could not be read, so it counts." "$failure"
-  done <"$work/failures"
+  block_every_failure "GitHub's $label issues could not be read, so it counts."
 fi
 
 summarize blocking 'Failed tests that fail this check'

@@ -28,7 +28,7 @@ git push -q origin main
 
 export PATH="$work/bin:$PATH" FAKE_GITHUB="$work/github.json" FAKE_GH_REFUSE='' RUNNER_TEMP="$work/temp" \
   GITHUB_STEP_SUMMARY="$work/summary" GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=7 \
-  GITHUB_RUN_ATTEMPT=1
+  GITHUB_RUN_ATTEMPT=1 GITHUB_REF_TYPE=branch
 
 action() {
   local event

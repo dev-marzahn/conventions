@@ -2,7 +2,7 @@
 set -euo pipefail
 
 inventory="$RUNNER_TEMP/assets.list"
-find "$ASSETS_DIR" -type f -print0 >"$inventory"
+find "$ASSETS_DIR" -type f -print0 | LC_ALL=C sort -z >"$inventory"
 if [ -n "$ASSETS_ARTIFACT" ] && [ ! -s "$inventory" ]; then
   echo '::error::No files downloaded for assets-artifact' >&2
   exit 1
@@ -21,25 +21,30 @@ if kept != name and "." not in kept:
 print(kept)' "$1"
 }
 
+attached=$(mktemp -d "$RUNNER_TEMP/attached.XXXXXXXX")
 assets=()
 extra=''
 while IFS= read -r -d '' file; do
   [[ $file != *'#'* && ${file##*/} != *[[:cntrl:]]* ]] || { echo 'Unsupported asset path' >&2; exit 1; }
   name=$(name_github_keeps "${file##*/}")
-  for asset in ${assets[@]+"${assets[@]}"}; do
-    [ "${asset##*/}" != "$name" ] || { echo "Duplicate asset: $name" >&2; exit 1; }
-  done
-  renamed=${file%/*}/$name
-  [ "$file" = "$renamed" ] || mv "$file" "$renamed"
-  assets+=("$renamed")
+  asset=$attached/$name
   relative=${file#"$ASSETS_DIR/"}
-  if [ "${relative#*/}" = "${EXTRA_NOTES:-}" ]; then extra=$renamed; fi
+  if [ ! -e "$asset" ]; then
+    ln "$file" "$asset"
+    assets+=("$asset")
+  elif cmp -s "$file" "$asset"; then
+    echo "Left out $relative: another file named $name has the same content"
+  else
+    echo "Duplicate asset: $name: the contents of $relative differ from those of another file with that name" >&2
+    exit 1
+  fi
+  if [ "${relative#*/}" = "${EXTRA_NOTES:-}" ]; then extra=$asset; fi
 done <"$inventory"
 
 if [ "${#assets[@]}" -gt 0 ]; then
   printf '%s\0' "${assets[@]}" >"$inventory"
-  if ! printf '%s\n' "${assets[@]##*/}" | grep -xF SHA256SUMS >/dev/null; then
-    checksums="$RUNNER_TEMP/SHA256SUMS"
+  checksums="$attached/SHA256SUMS"
+  if [ ! -e "$checksums" ]; then
     "${BASH_SOURCE[0]%/*}/checksums.sh" "$inventory" | LC_ALL=C sort -k 2 >"$checksums"
     printf '%s\0' "$checksums" >>"$inventory"
   fi

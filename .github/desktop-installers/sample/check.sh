@@ -44,8 +44,14 @@ unpack_appimage() {
 }
 
 directory=$(cd "$directory" && pwd)
-expect "The set of installers" "$(find "$directory" -type f -exec basename {} \; | sort | xargs)" \
+extra_file='library source.txt'
+expect "The set of installers" "$(find "$directory" -type f ! -name "$extra_file" -exec basename {} \; | sort | xargs)" \
   "$(printf '%s\n' "$@" | sort | xargs)"
+for artifact in "$directory"/*; do
+  [ -f "$artifact/$extra_file" ] || fail "${artifact##*/} holds no $extra_file"
+  expect "$extra_file in ${artifact##*/}" "$(<"$artifact/$extra_file")" "The library source for $VERSION"
+  echo "ok: ${artifact##*/} holds $extra_file"
+done
 
 for name in "$@"; do
   installer=$(find "$directory" -type f -name "$name")

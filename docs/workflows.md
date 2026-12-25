@@ -25,7 +25,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
-| `command-nightly.yml` | The heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
+| `command-nightly.yml` | The check command and heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux, checks the classes of the app in each and starts it | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
@@ -193,9 +193,10 @@ workflow doesn't have: a cache between runs, an uploaded artifact, a secret, a s
 
 ## Flaky tests
 
-A failed test doesn't always fail the check [in a Gradle build](#in-a-gradle-build) with `conventions.affected-check`,
-or [in a Vitest repo](#in-a-vitest-repo) that runs its tests through `command-check.yml` or the `flaky-tests` action. It
-depends on whether the test has an open issue and whether the change can reach it:
+On a pull request, in a merge queue and on a push to `main`, a failed test doesn't always fail the check
+[in a Gradle build](#in-a-gradle-build) with `conventions.affected-check`, or [in a Vitest repo](#in-a-vitest-repo) that
+runs its tests through `command-check.yml` or the `flaky-tests` action. It depends on whether the test has an open issue
+and whether the change can reach it:
 
 | The failed test | The check |
 | --- | --- |
@@ -211,9 +212,18 @@ quarantined: it still runs, but no failure in it fails the check, on any pull re
 can reach it. On your machine it still fails, since only CI reads the issues. The check finds the issue by its label and
 exact title, so leave both as they are.
 
-**To bring the test back, close the issue** once the test is fixed. From the next run on, its failures count again:
-one the change can reach fails the check, and one it can't reach opens a new issue. If two runs reported the test at the
-same moment, it can have two issues: close both.
+**In a nightly, and in a release from [a tag pushed by hand](#pushing-a-tag-by-hand), every failed test counts**, one
+with an open issue included. A nightly with a failed test publishes nothing, and a commit without a green nightly
+[can't be promoted](#when-a-promotion-is-refused). In a repo without Gradle, the nightly runs the fast tests only if
+[its list has the check command](#the-check-command-in-the-nightly). Neither the nightly nor the release opens an issue
+or comments on one.
+
+If a flaky test fails a nightly, run the nightly again or fix the test. To test the same commit again, open the run and
+choose **Re-run failed jobs**.
+
+**To bring the test back, close the issue** once the test is fixed. From the next run on, its failures count again in
+the check: one the change can reach fails it, and one the change can't reach opens a new issue. If two runs reported the
+test at the same moment, it can have two issues: close both.
 
 Read the failure in the issue before you call the test flaky. The change may have broken it in a way the check can't
 see, in [a Gradle build](quality.md#what-it-cant-see) or [a Vitest repo](#limits-in-a-vitest-repo).
@@ -352,9 +362,10 @@ paths they need in a step of its own.
 - a package in `packages` leaves no result
 - another command in `run` fails
 - a test failed and [CI can't tell what the change reaches, or can't write issues](#flaky-tests)
+- a test failed and the run is on a tag
 
-In the first three cases the job fails even if every test passed. Except when it can't write issues, the action logs the
-cause after `No failed test can be forgiven.`
+In the first three cases the job fails even if every test passed. Except when it can't write issues or runs on a tag,
+the action logs the cause after `No failed test can be forgiven.`
 
 #### Files no test reads
 
@@ -653,7 +664,8 @@ The example skips publication when the gate skips the suite (`tested: 'false'`).
 (`workflow_dispatch`) always runs the suite (`tested: 'true'`) and publishes again on success, even on the
 same commit. Keep the normal job success check so a failed test stops publication.
 
-`nightly.yml` runs the suite on the `nightly` channel and needs no input for it. Which feature flags that turns on
+`nightly.yml` runs the fast check on no channel, as [the pull request's check](#check) does, and the rest of the suite on
+the `nightly` channel. It needs no input for either. Which feature flags are then on
 [depends on the module that owns them](flags.md#which-flags-tests-see). The example's `env` is for your own jobs, not
 for [the reusable workflows you call](flags.md#reusable-workflows-that-run-gradle).
 
@@ -752,7 +764,8 @@ builds as well, see [files that a build makes](#files-that-a-build-makes).
 
 ### A nightly without Gradle
 
-`command-nightly.yml` runs a repo's heavy suites, each in a job of its own, side by side. It sets each job up like
+`command-nightly.yml` runs the suites you list, each in a job of its own, side by side: the repo's heavy suites and
+[its check command](#the-check-command-in-the-nightly). It sets each job up like
 [`command-check.yml`](#a-check-without-gradle) and skips the suites on the same terms as
 [`nightly.yml`](#nightly-tests). A failed suite doesn't stop the others, but it stops publication. To release such a
 nightly, [promote it](#promoting-a-nightly).
@@ -777,6 +790,12 @@ jobs:
       node-version: '26.15.1'
       jobs: |
         [
+          {
+            "name": "Check",
+            "run": "bunx vitest run --exclude 'e2e/**' --exclude 'heavy/**' --reporter=default --reporter=junit --outputFile.junit=junit.xml\nbunx biome ci .",
+            "system-packages": ["ffmpeg"],
+            "junit": ["junit.xml"]
+          },
           {
             "name": "Heavy tests",
             "run": "bun test ./heavy --reporter=junit --reporter-outfile=junit.xml",
@@ -832,6 +851,21 @@ If the repo also has Vitest tests, leave the nightly's folders out of the `bunx 
 | --- | --- |
 | `tested` | `true` when this run tested the commit, `false` when it skipped a commit that a nightly has already passed on |
 
+#### The check command in the nightly
+
+Add your check command to the list as an entry of its own, like `Check` in the example, and keep your other entries.
+Every failed test counts there, also one with [an open `flaky-test` issue](#flaky-tests). **Without the entry, a failing
+fast test doesn't stop the nightly**, and the commit can be promoted.
+
+Put the commands from `run` and `run-after` of [your check workflow](#a-check-without-gradle) in the entry's `run`, one
+per line, and the packages it installs in `system-packages`. A `cd` also applies to the lines after it.
+
+Two variables of the check aren't set in the nightly:
+
+- `FLAKY_TESTS_REPORTER`: leave out `--reporter="$FLAKY_TESTS_REPORTER"`. With the `junit` reporter in its place, as in
+  the example, [the summary](#failed-and-skipped-tests) names the failed tests.
+- `BASE_SHA`: leave out a command that compares the change with that commit.
+
 #### The list of jobs
 
 | Key | Default | Meaning |
@@ -850,8 +884,8 @@ names each mistake.
 In each suite's job, the setup before `run` has a limit of its own: 30 minutes for Bun, Node.js, the Ubuntu packages and
 the dependencies together. No input changes it.
 
-The checkout has the whole history and the tags. `BASE_SHA` is not set, and what the command writes to `GITHUB_ENV`,
-`GITHUB_PATH` or `GITHUB_STEP_SUMMARY` is dropped.
+The checkout has the whole history and the tags. What the command writes to `GITHUB_ENV`, `GITHUB_PATH` or
+`GITHUB_STEP_SUMMARY` is dropped.
 
 #### A list that a command prints
 
@@ -870,12 +904,27 @@ example above, replace the `tests` job and keep the others:
       jobs-command: node e2e/list-jobs.mjs
 ```
 
-This `e2e/list-jobs.mjs` prints one job for each Playwright file in `e2e/`:
+This `e2e/list-jobs.mjs` prints [the check command](#the-check-command-in-the-nightly), the heavy tests and one job for
+each Playwright file in `e2e/`:
 
 ```js
 import { readdirSync } from "node:fs";
 
-const jobs = readdirSync("e2e")
+const check = {
+  name: "Check",
+  run: "bunx vitest run --exclude 'e2e/**' --exclude 'heavy/**' --reporter=default --reporter=junit --outputFile.junit=junit.xml\nbunx biome ci .",
+  "system-packages": ["ffmpeg"],
+  junit: ["junit.xml"],
+};
+
+const heavy = {
+  name: "Heavy tests",
+  run: "bun test ./heavy --reporter=junit --reporter-outfile=junit.xml",
+  "system-packages": ["ffmpeg"],
+  junit: ["junit.xml"],
+};
+
+const endToEnd = readdirSync("e2e")
   .filter((file) => file.endsWith(".spec.js"))
   .map((file) => ({
     name: `End-to-end ${file.replace(".spec.js", "")}`,
@@ -885,7 +934,7 @@ const jobs = readdirSync("e2e")
     "failure-artifacts": ["test-results"],
   }));
 
-console.log(JSON.stringify(jobs));
+console.log(JSON.stringify([check, heavy, ...endToEnd]));
 ```
 
 The command runs after the same setup as the suites and must print nothing but the list to its standard output. Send any
@@ -895,9 +944,9 @@ command fails or runs out of time, no suite starts and nothing is published.
 ### Failed and skipped tests
 
 The job summary of a nightly names its failed and skipped tests, and the job's log has the same text. `release.yml`
-does the same when it runs the tests itself. Each job has its own heading: `Heavy tests` or `Device tests on API 26` in
-a Gradle build, and the job's `name` in `command-nightly.yml`. A failed test comes with its exception type and source
-line, if the report has them:
+does the same when it runs the tests itself. In a Gradle build, the headings are `Fast tests`, `Heavy tests` and, for
+each API level, one such as `Device tests on API 26`. In `command-nightly.yml`, each job's `name` is its heading. A
+failed test comes with its exception type and source line, if the report has them:
 
 ```markdown
 ## End-to-end tests
@@ -947,7 +996,7 @@ Gradle build:
 
 | Check | Pull request | Canary | Nightly | Release |
 | --- | --- | --- | --- | --- |
-| [`fastCheck`](#check) | yes | no | no | no |
+| [`fastCheck`](#check) | yes, with [flaky tests](#flaky-tests) set aside | no | yes, and every failed test counts | yes, unless a nightly passed on the commit, and every failed test counts |
 | [Changed lines](#pull-request-size) | yes | no | no | no |
 | The release variant builds: R8, Lint on the app module, signing | [yes, with a throwaway key](#release-build) | [yes](#signed-apk) | [yes](#signed-apk) | [yes](#signed-apk) |
 | `detektNonDebug` | [yes](#release-build) | no | yes | yes, unless a nightly passed on the commit |
@@ -960,15 +1009,15 @@ In a repo without Gradle:
 
 | Check | Pull request | Canary | Nightly | Release |
 | --- | --- | --- | --- | --- |
-| [The check command](#a-check-without-gradle) | yes | no | no | only for a tag pushed by hand, in [the release's own `check` job](#without-gradle) |
+| [The check command](#a-check-without-gradle) | yes, with [flaky tests](#flaky-tests) set aside | no | yes, as [an entry of your list](#the-check-command-in-the-nightly), and every failed test counts | only for a tag pushed by hand, in [the release's own `check` job](#without-gradle), and every failed test counts |
 | [Changed lines](#pull-request-size) | yes | no | no | no |
 | [End-to-end tests and other heavy suites](#a-nightly-without-gradle) | no | no | yes | no: [promote a nightly](#promoting-a-nightly), or tag a commit whose nightly passed |
 | [Images build and answer their health address](#docker-images) | no | yes | yes | no: the release has the nightly's images |
 
 `fastCheck` and the check command also run on pushes to `main`, but no channel waits for that run.
 
-A [promotion](#promoting-a-nightly) runs none of the tests again, because a nightly passed on its commit, and it doesn't
-run the check command. For an image it builds no release variant either.
+A [promotion](#promoting-a-nightly) runs none of the tests again, nor `fastCheck` or the check command. It relies on the
+nightly that passed on its commit. For an image it builds no release variant either.
 
 ### The smoke job
 
@@ -1023,9 +1072,12 @@ result, not which checks you enabled. If you have no device tests, drop `device-
 examples. For a JVM-only build, set `lint-task: ''` under `with:`. If your build has no `heavyTest` task,
 set `heavy-test-task` to the name of the Gradle task that runs your heavy tests. If no module applies
 `conventions.detekt`, set `detekt-task: ''`: without the plugin there is no `detektNonDebug` task and the job fails.
+If no module applies `conventions.test-tiers`, there is no `fastCheck` task and the job fails too: set `fast-check-task`
+to the Gradle task that runs your fast tests, or to `''`. Every other repo keeps the default.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
+| `fast-check-task` | `fastCheck` | Gradle task for the check that pull requests run. Every failed test counts, also one with [an open `flaky-test` issue](#flaky-tests). An empty string skips it, and a failing fast test then stops neither the nightly nor the release. `release.yml` also skips it when `heavy-test-task` and `lint-task` are both empty. |
 | `heavy-test-task` | `heavyTest` | Gradle task for the heavy tests. An empty string skips them. |
 | `lint-task` | `lint` | Android Lint task. An empty string skips Lint. |
 | `detekt-task` | `detektNonDebug` | Gradle task for typed detekt on [the variants `check` leaves out](quality.md#which-tasks-run-where). An empty string skips detekt. `release.yml` also skips it when `heavy-test-task` and `lint-task` are both empty. |
@@ -1078,10 +1130,10 @@ channel is on a newer commit, a nightly's [`npm` job](#the-nightly-of-a-package)
 | --- | --- | --- |
 | `channel` | required | `canary` or `nightly` |
 | `built-version` | empty | Refuse to publish if the computed version does not match the build |
-| `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached, with [their checksums](#checksums-and-file-names). `#` in a path or control characters in a filename stop publication. Use unique, stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
+| `assets-artifact` | empty | A pattern of artifact names from this run. Every file is attached, with [their checksums](#checksums-and-file-names). `#` in a path, control characters in a filename or [one name with different content](#checksums-and-file-names) stop publication. Use stable file names such as `Example-canary.zip` so download links survive updates. Each asset's label carries the full commit SHA. |
 | `required-assets` | empty | The file names the prerelease must have, one per line, whether the files come from `assets-artifact` or `repo-files`. A name here attaches nothing by itself, and files from those two inputs are attached without one too. Write each name [as it is attached](#checksums-and-file-names): `env.example` for `.env.example` from `repo-files`, `My.App.dmg` for `My App.dmg`. |
 | `repo-files` | empty | Paths of files in the run's commit to attach, from the repository root, one per line ([the rules](#attaching-files)) |
-| `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`: the file must come from an artifact, even if it is committed, and must not be in `repo-files`. |
+| `extra-notes` | empty | The path of a Markdown file relative to its artifact root, appended to the notes and attached. Needs `assets-artifact`: the file must come from an artifact, even if it is committed. |
 | `app-name` | empty | Ignored. It is accepted so that a call written for `release-workflows` runs. |
 
 ### When the channel is on a newer commit
@@ -1217,8 +1269,8 @@ Nothing is published when:
 
 - a path is not a regular file in that commit, such as a missing file, a folder or a symbolic link. The error names every
   such path.
-- two files would have the same name, whether they are listed or come from an artifact. `.env.example` and `env.example`
-  clash too.
+- two files would have [the same name and different content](#checksums-and-file-names), whether they are listed or come
+  from an artifact. `.env.example` and `env.example` count as the same name.
 - a file name has a `#` or a control character. For a file from an artifact, a `#` in the artifact's name or in a folder
   inside it counts too.
 
@@ -1229,9 +1281,11 @@ a release.
 
 A file that is not in the repository needs a job that builds it and uploads it as an artifact: `android-apk.yml` for
 [an APK](#signed-apk), `desktop-installers.yml` for [desktop installers](#desktop-installers), a job of your own for
-anything else. Name the artifact in `assets-artifact`. One call can take
-both: this `publish` job of [the canary](#canary-and-nightly) attaches the listed files beside the APK from the job
-`apk`.
+anything else. If the build of your installers makes the file too, such as the source archive of a bundled library, name
+it in [`extra-files`](#extra-files-with-the-installers) instead of adding a job.
+
+Name the artifact in `assets-artifact`. One call can take both kinds of file: this `publish` job of
+[the canary](#canary-and-nightly) attaches the listed files beside the APK from the job `apk`.
 
 ```yaml
   publish:
@@ -1828,7 +1882,7 @@ repo keeps a version in `package.json` or a `CHANGELOG.md`, update it in an ordi
 | --- | --- | --- |
 | `commit` | required | The `commit` output of `promote-nightly.yml` |
 | `version` | required | The `version` output of `promote-nightly.yml` |
-| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them and [their checksums](#checksums-and-file-names), each with an [attestation](#checking-a-releases-files). No files, duplicate filenames, `#` in a path or control characters in a filename stop the release before the review. Empty takes no artifact. |
+| `assets-artifact` | empty | A pattern of artifact names from this run. The release attaches every file in them and [their checksums](#checksums-and-file-names), each with an [attestation](#checking-a-releases-files). No files, [one name with different content](#checksums-and-file-names), `#` in a path or control characters in a filename stop the release before the review. Empty takes no artifact. |
 | `repo-files` | empty | Paths of files in the nightly's commit to attach, from the repository root, one per line ([the rules](#attaching-files)). Each gets a checksum and an attestation too. |
 | `dry-run` | `false` | Set to `true` to write the notes and check the files without a review, an attestation, a tag or a release |
 
@@ -1977,8 +2031,8 @@ After that you can't promote the nightly.
 A signed app is built again, from the nightly's commit. Its version and its [feature flags](flags.md) are compiled in, and
 the signature covers both. The nightly's own file would still call itself a nightly and have the nightly's flags on.
 
-The promotion runs no test on the new build. If a JVM module or KMP library owns feature flags, its tests
-[ran with the nightly's flags](#with-gradle), not release's.
+The promotion runs no test on the new build. If a JVM module or KMP library owns feature flags, the nightly's heavy and
+device tests [ran with the nightly's flags](#with-gradle), not release's.
 
 ```yaml
 name: Promote a nightly
@@ -2144,7 +2198,8 @@ The `release` job stops before the review if its files are wrong:
 
 | Message | What to do |
 | --- | --- |
-| `No files downloaded for assets-artifact`, `Duplicate asset:` or `Unsupported asset path` | Correct the files your job uploads, the `assets-artifact` pattern or the paths in `repo-files`, then start a new run. |
+| `No files downloaded for assets-artifact` or `Unsupported asset path` | Correct the files your job uploads, the `assets-artifact` pattern or the paths in `repo-files`, then start a new run. |
+| `Duplicate asset:` | Two files have [the same name and different content](#checksums-and-file-names). Rename one, leave one out or make their content the same, then start a new run. If the fix is in the repository's build or in a file that `repo-files` names, name a nightly whose commit has it. |
 | `repo-files takes paths of regular files in` | The nightly's commit doesn't have the files named at the end of the message. Correct the paths in `repo-files`, or name a nightly whose commit has the files, then start a new run. |
 
 It can also stop when it is about to publish:
@@ -2523,8 +2578,9 @@ In a repo without an Android app, leave out `apk`, `needs` and `assets-artifact`
 upload them in a build job, add it to the `needs` of `release` and pass the artifact name as `assets-artifact`. Files
 that are in the repository [need no job](#attaching-files).
 
-For [feature flags](flags.md) that a JVM module or KMP library owns, a release that skips the suite relies on tests
-that ran with the nightly's flags, not release's. When `release.yml` runs the tasks itself, they run with release's.
+For [feature flags](flags.md) that a JVM module or KMP library owns, a release that skips the suite relies on a fast
+check that ran with release's flags, and on heavy and device tests that ran with the nightly's. When `release.yml` runs
+the tasks itself, they all run with release's.
 Flags that an Android app owns are [all on](flags.md#which-flags-tests-see) in the tests of its `debug` variant in both
 cases. If the app turns on the [unit tests of another build type](quality.md#unit-tests-of-other-variants), such as
 `release`, `heavyTest` also runs their heavy ones, on the nightly's flags or release's like a library's tests.
@@ -2568,8 +2624,7 @@ its empty default so neither job sets up Java or Gradle. With `nightly-workflow:
 on your own check: `needs: check` prevents publication if that job fails.
 
 The `check` job runs [`command-check.yml`](#a-check-without-gradle) on the tagged commit. Give it the same `with:` as in
-your check workflow. Failed tests count as they do on [a push to `main`](#flaky-tests): one with an open `flaky-test`
-issue doesn't stop the release, any other does.
+your check workflow. Every failed test stops the release, also one with [an open `flaky-test` issue](#flaky-tests).
 
 `repo-files` attaches [files from the repository](#attaching-files). Leave it out if the release has none. A file that a
 build makes [needs an artifact](#files-that-a-build-makes).
@@ -2747,7 +2802,14 @@ In a [promoted release](#promoting-a-nightly), every file and `SHA256SUMS` itsel
 [an attestation](#checking-a-releases-files), which shows where a file comes from. The checksums alone don't.
 
 The files are attached under the names GitHub keeps, and `SHA256SUMS` lists those: `My App.dmg` becomes `My.App.dmg`.
-Two files that end up with the same name stop publication, even from different directories or artifacts.
+
+Files that end up with the same name, even from different directories or artifacts, are compared:
+
+- **With the same content**, the file is attached once. The log names each copy it leaves out, in a line that starts with
+  `Left out`.
+- **With different content**, nothing is published. The log says
+  `Duplicate asset: <name>: the contents of <path> differ from those of another file with that name`. `<path>` starts
+  with the artifact's name, or with `repo-files/` for a file from the repository.
 
 ## Signed APK
 
@@ -3019,8 +3081,9 @@ For failures during the Gradle build, see [the plugin's signing cases](plugins.m
 ## Desktop installers
 
 `desktop-installers.yml` builds the installers of a Compose Desktop app from the app's own Gradle tasks. It is built for
-Gloriana and Tessera, its first callers. It publishes nothing: it uploads the installers as artifacts of the run, and
-the job that publishes the channel or the release attaches them.
+Gloriana and Tessera, its first callers. It publishes nothing: it uploads the installers, and any
+[extra files](#extra-files-with-the-installers) you name, as artifacts of the run, and the job that publishes the channel
+or the release attaches them.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -3035,6 +3098,7 @@ the job that publishes the channel or the release attaches them.
 | `appimage-desktop-entry` | empty | The AppImage's desktop entry, relative to the repository root. Required with `linux-app-task`. |
 | `appimage-icon` | empty | The AppImage's icon, relative to the repository root. Required with `linux-app-task`. |
 | `max-installer-mb` | empty | The most megabytes (1,000,000 bytes each) an installer may have, a whole number. A bigger one fails the build. Empty sets no limit. |
+| `extra-files` | empty | Paths of [files to upload with the installers](#extra-files-with-the-installers), from the repository root, one per line. Every build job has to leave each file. |
 | `java-version` | `25` | The JDK the build runs on |
 | `java-distribution` | `zulu` | The JDK's distribution, as [`actions/setup-java`](https://github.com/actions/setup-java#supported-distributions) names it. Compose's release tasks need a JDK with a `jmods` folder, which Temurin 25 lacks. |
 | `working-directory` | `.` | The directory holding the Gradle build, relative to the repository root |
@@ -3297,7 +3361,8 @@ feature flags are compiled into the app, so the nightly's own files would show t
 run a second time.
 
 Add the job `installers` between the job that calls `promote-nightly.yml`, here `check`, and the one that calls
-`publish-promotion.yml`, here `release`. Pass the same tasks and AppImage files as in your nightly:
+`publish-promotion.yml`, here `release`. Pass the same tasks, AppImage files and
+[`extra-files`](#extra-files-with-the-installers) as in your nightly:
 
 ```yaml
   installers:
@@ -3331,6 +3396,55 @@ Add the job `installers` between the job that calls `promote-nightly.yml`, here 
 
 If GitHub cancels a build job because it has no runner, nothing is published: re-run the failed jobs of the release run by
 hand.
+
+### Extra files with the installers
+
+If the Gradle build of your installers also makes other files, name them in `extra-files`. They are then attached to the
+canary, nightly or release beside the installers.
+
+This canary job builds the dmgs of an app that bundles ffmpeg, and attaches the library's source archive with them:
+
+```yaml
+  installers:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/desktop-installers.yml@X.Y.Z
+    with:
+      app-name: example
+      version: ${{ needs.version.outputs.version }}
+      channel: canary
+      macos-app-task: ':desktopApp:createReleaseDistributable'
+      extra-files: |
+        desktopApp/build/ffmpeg/ffmpeg-source.tar.gz
+```
+
+The job `publish` needs no change if its `assets-artifact` already takes `desktop-installers-*`, as in
+[the canary with all five installers](#installers-in-a-canary-or-nightly): each file is in the same artifact as the
+installers, under its own name.
+
+Write one path per line, from the repository root even if you set `working-directory`, with forward slashes. A path can
+have spaces. Folders, symbolic links, patterns such as `*.tar.gz` and paths with `..` don't work. The files aren't
+checked like the installers and don't count towards `max-installer-mb`.
+
+**Every build job of the call has to leave each file.** There is one job for each artifact in
+[the table of names](#installer-names), so `macos-app-task` alone already starts two. The workflow runs only the tasks
+you pass, so let them depend on the task that writes the file.
+
+The jobs' copies must also have the same content, or the publish stops with
+[`Duplicate asset:`](#checksums-and-file-names). An archive that records when it was packed differs from job to job.
+
+**If only one system makes a file**, call the workflow twice, from two jobs with names of their own: once with that
+system's tasks and `extra-files`, and once with the other tasks. Keep `deb-task` and `linux-app-task` in the same call,
+since both upload the artifact `desktop-installers-linux-x64` and the later upload replaces the earlier one. Add both jobs
+to the `needs` of the job that publishes. Its pattern `desktop-installers-*` takes the artifacts of both.
+
+A build job fails and uploads nothing, its installers included, with one of these errors:
+
+| Message | What to do |
+| --- | --- |
+| `extra-files takes paths of regular files that the build leaves, from the repository root. These are not: <paths>` | Correct the paths, or make the tasks you pass write the files on every system of the call |
+| `extra-files must each have a file name of their own. An installer or another extra file has the name of: <paths>` | Give each file a name that no other file in the job has. On macOS and Windows, names that differ only in upper and lower case clash too. |
 
 ## Moving from release-workflows
 
@@ -3371,8 +3485,9 @@ Node.js, `npm` and `jq`.
 simulated GitHub. It needs Docker, `jq`, `curl` and `zip`.
 `.github/runner-retry/test.sh` runs the retry script against a simulated GitHub, with recorded runs among its cases.
 `.github/flaky-tests/test.sh` runs the script that judges failed tests against a simulated GitHub too.
-`.github/desktop-installers/test.sh` checks the inputs, file names, size limit and signature check against a simulated
-Gradle build, `hdiutil` and `codesign`. It needs `jq`.
+`.github/desktop-installers/test.sh` checks the inputs, file names, size limit, signature check and
+[extra files](#extra-files-with-the-installers) against a simulated Gradle build, `hdiutil` and `codesign`. It needs
+`jq`.
 `.github/desktop-installers/launch/test.sh` starts a stand-in app from a dmg, msi, deb and AppImage, and breaks it in
 ways that [the check of the first screen](#what-is-checked-in-each-installer) has to catch.
 `.github/desktop-installers/launch/test-classes.sh` packs classes in the stand-in app that the check of the classes has
@@ -3453,8 +3568,11 @@ right when its last job, `Only the planted crashes failed`, passes.
 
 Add the `desktop-installers-self-test` label to a pull request to run `desktop-installers.yml` on the app in
 `.github/desktop-installers/sample`, then remove it. The caller `sample` builds and checks all five installers and has to
-pass, and a job of its own then checks the version, channel and commit in each. Four callers have to fail:
+pass, and a job of its own then checks the version, channel and commit in each. `sample` also names an
+[extra file](#extra-files-with-the-installers), `library source.txt`, which its Gradle build writes, and the same job
+checks that every artifact holds it with the right content. These callers have to fail:
 
+- `no-extra-file` names an extra file that its build doesn't leave.
 - `no-deb` passes a `deb-task` that builds no deb.
 - `throwing` builds all five installers of an app that throws a `VerifyError` on its first frame.
 - `refused-class` builds all five installers of an app that draws its first screen and packs a class Java refuses.

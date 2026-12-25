@@ -87,7 +87,7 @@ ASSETS_ARTIFACT='' reject 'failed asset scan even when assets optional' "$notes"
 [ "${merged:-false}" = false ] || failed=1
 rm find
 mkdir assets/apk-arm assets/apk-x86
-touch assets/apk-{arm,x86}/app.apk
+for abi in arm x86; do echo "$abi" >"assets/apk-$abi/app.apk"; done
 reject 'duplicate prerelease assets' "$notes"
 export GITHUB_ENV="$work/env" TAG=100.0.0 REF_TYPE=tag GITHUB_EVENT_NAME=push DELETED=false DEFAULT_BRANCH=main
 DELETED=true reject 'deleted tag' "$guard"
@@ -120,7 +120,7 @@ rm "$ASSETS_DIR/apk-arm/app.apk"
 ln -s "$SCRIPTS/test-workflows.sh" find
 DRY_RUN=false reject 'partial scan' "$check_assets"
 rm find
-DRY_RUN=true bash -e -c "$check_assets" | grep -qxF "$ASSETS_DIR/apk-x86/app.apk"
+DRY_RUN=true bash -e -c "$check_assets" | grep -q '/app\.apk$'
 mkdir "$ASSETS_DIR/.checked"
 touch "$ASSETS_DIR/.checked/app.apk"
 CHECKED_ARTIFACT=.checked bash -e -c "$leave_out_checked"
@@ -180,7 +180,8 @@ printf 'notes of the mac build\n' >"$ASSETS_DIR/mac/Read me.md"
 EXTRA_NOTES='Read me.md' check_assets_of prerelease
 grep -qx 'notes of the mac build' "$NOTES_FILE" || fail 'the notes of a renamed file were not appended'
 
-touch "$ASSETS_DIR/linux/same name.zip" "$ASSETS_DIR/linux/same.name.zip"
+echo spaced >"$ASSETS_DIR/linux/same name.zip"
+echo dotted >"$ASSETS_DIR/linux/same.name.zip"
 : >"$GITHUB_STEP_SUMMARY"
 DRY_RUN=false reject 'two files with one name on GitHub' "$check_assets"
 rm "$ASSETS_DIR"/linux/same*.zip
@@ -188,9 +189,8 @@ rm "$ASSETS_DIR"/linux/same*.zip
 printf 'from the caller\n' >"$ASSETS_DIR/linux/SHA256SUMS"
 for kind in release prerelease; do
   check_assets_of "$kind"
-  [ "$(listed_checksums)" = "$ASSETS_DIR/linux/SHA256SUMS" ] || fail "a $kind replaced the caller's checksums: $(listed_checksums)"
+  grep -qx 'from the caller' "$(listed_checksums)" || fail "a $kind replaced the caller's checksums: $(listed_checksums)"
 done
-grep -qx 'from the caller' "$ASSETS_DIR/linux/SHA256SUMS" || fail "the caller's checksums were changed"
 
 rm -rf "${ASSETS_DIR:?}"/*
 for kind in release prerelease; do

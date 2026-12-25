@@ -75,7 +75,9 @@ It depends on the module that owns the flags:
 
 - **JVM module or KMP library**: the flags of the channel the build names, in the tests of every module that reads
   them. A check that names no channel, such as [`gradle-check.yml`](workflows.md#check), runs on release's flags. Tests
-  of a feature that is off there call its code directly, not through the flagged branch.
+  of a feature that is off there call its code directly, not through the flagged branch. [The
+  nightly](workflows.md#nightly-tests) also runs the fast check on release's flags, and the heavy tests and device tests
+  on the nightly's.
 - **Android app**: every flag is on in its `debug` variant, whatever the channel. `fastTest`, `fastCheck`
   and `connectedDebugAndroidTest` test that variant, so they never run the branch for a flag that is off. `check` and
   `heavyTest` test it too. If you [turn on the unit tests of another build
@@ -114,10 +116,11 @@ env:
 ```
 
 Do the same in your nightly workflow with `nightly`. Gradle reads the variable as the property `conventionsChannel`.
-Leave it out of your check and release workflows. The shared `nightly.yml` sets `nightly` for the tests it runs
-([which flags the release's tests ran with](workflows.md#with-gradle)). Three shared workflows take the channel as their
-`channel` input: [`smoke.yml`](workflows.md#the-smoke-job), and [`android-apk.yml`](workflows.md#signed-apk) and
-[`desktop-installers.yml`](workflows.md#desktop-installers), to which a release passes `release`.
+Leave it out of your check and release workflows. The shared `nightly.yml` sets `nightly` for every task it runs but the
+fast check ([which flags the release's tests ran with](workflows.md#with-gradle)). Three shared workflows take the
+channel as their `channel` input: [`smoke.yml`](workflows.md#the-smoke-job), and
+[`android-apk.yml`](workflows.md#signed-apk) and [`desktop-installers.yml`](workflows.md#desktop-installers), to which a
+release passes `release`.
 
 ### Reusable workflows that run Gradle
 
