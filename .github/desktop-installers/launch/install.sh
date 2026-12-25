@@ -17,7 +17,7 @@ only_settings_file() {
 
 install_dmg() {
   local volume=$directory/volume app
-  hdiutil attach "$installer" -nobrowse -readonly -mountpoint "$volume" >&2
+  "$(dirname "$0")/../retry-hdiutil.sh" attach "$installer" -nobrowse -readonly -mountpoint "$volume" >&2
   trap 'hdiutil detach "$directory/volume" -force >&2' EXIT
   cp -a "$volume"/*.app "$directory/"
   app=$(echo "$directory"/*.app)
