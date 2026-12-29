@@ -4,7 +4,8 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { npx, repoWith, scratchDirectory, tagRepo } from "./fixture.mjs";
+import { npx, repoWith, scratchDirectory, serveMaven, tagRepo } from "./fixture.mjs";
+
 const PRESET = join(import.meta.dirname, "..", "default.json");
 const scratch = scratchDirectory("conventions-preset-");
 const preset = JSON.parse(readFileSync(PRESET, "utf8"));
@@ -156,4 +157,31 @@ test("a nested Gradle subproject jumps to the latest patch tag and skips an alre
     'regex apps/android/settings.gradle.kts "com.github.dev-marzahn.conventions:catalog:100.0.0" 100.1.2 renovate/conventions',
     'regex apps/android/settings.gradle.kts "com.github.dev-marzahn.conventions:plugins:100.0.0" 100.1.2 renovate/conventions',
   ]);
+});
+
+test("kotlinx-datetime moves to its newest normal version and never to a compat build, while another library's compat version is still offered", async () => {
+  const maven = await serveMaven({
+    "org.jetbrains.kotlinx:kotlinx-datetime": ["0.8.0", "0.8.0-0.6.x-compat", "0.9.1", "0.9.1-0.6.x-compat", "0.9.2-0.7.x-compat"],
+    "com.example:library": ["1.0.0", "1.1.0-0.6.x-compat"],
+  });
+  try {
+    const updates = await lookupUpdates(
+      "datetime-consumer",
+      {
+        "settings.gradle.kts": `dependencyResolutionManagement { repositories { maven("http://127.0.0.1:${maven.address().port}/") } }\n`,
+        "behind/build.gradle.kts":
+          'dependencies {\n  implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0")\n  implementation("com.example:library:1.0.0")\n}\n',
+        "newest/build.gradle.kts": 'dependencies { implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.9.1") }\n',
+      },
+      [],
+    );
+
+    assert.deepEqual(updates, [
+      "gradle behind/build.gradle.kts com.example:library 1.1.0-0.6.x-compat renovate/com.example-library-1.x",
+      "gradle behind/build.gradle.kts org.jetbrains.kotlinx:kotlinx-datetime 0.9.1 renovate/org.jetbrains.kotlinx-kotlinx-datetime-0.x",
+      "gradle newest/build.gradle.kts org.jetbrains.kotlinx:kotlinx-datetime no update",
+    ]);
+  } finally {
+    maven.close();
+  }
 });

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 
 import { yamlUses } from "./drift.mjs";
-import { git, npx, repoWith, scratchDirectory, tagRepo } from "./fixture.mjs";
+import { git, npx, repoWith, scratchDirectory, serveMaven, tagRepo } from "./fixture.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
 const CONFIG = join(ROOT, ".github", "renovate.json");
@@ -163,34 +162,6 @@ function releasesAbove(pins, { patchOnly = false } = {}) {
     versions.add(`${major + 1}.0.0`);
   }
   return [...versions];
-}
-
-async function serveMaven(versionsByPackage) {
-  const server = createServer((request, response) => {
-    if (request.url?.endsWith(".pom")) {
-      response.setHeader("Content-Type", "application/xml");
-      response.end("<project/>");
-      return;
-    }
-    const match = request.url?.match(/^\/+(.+)\/([^/]+)\/maven-metadata\.xml$/);
-    if (!match) {
-      response.statusCode = 404;
-      response.end();
-      return;
-    }
-    const coordinate = `${match[1].replaceAll("/", ".")}:${match[2]}`;
-    const versions = versionsByPackage[coordinate];
-    if (!versions) {
-      response.statusCode = 404;
-      response.end();
-      return;
-    }
-    response.setHeader("Content-Type", "application/xml");
-    const items = versions.map((v) => `<version>${v}</version>`).join("");
-    response.end(`<metadata><versioning><versions>${items}</versions></versioning></metadata>`);
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return server;
 }
 
 test("Renovate's validator accepts the repo config", async () => {
