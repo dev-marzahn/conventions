@@ -28,7 +28,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `command-nightly.yml` | The check command and heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux, checks the classes of the app in each and starts it | `contents: read` |
-| `retry-unacquired-jobs.yml` | Reruns a canary or nightly whose job never got a runner | `actions: write`, `checks: read` |
+| `retry-unacquired-jobs.yml` | Reruns a canary, nightly or promotion whose job never got a runner | `actions: write`, `checks: read` |
 | `docker-images.yml` | Builds the [Docker images](#docker-images) of a canary or nightly, checks them and pushes them without a tag | `contents: read`, `packages: write` |
 | `promote-docker-images.yml` | Puts the release's version on [the nightly's images](#promoting-an-image) | `actions: read`, `contents: read`, `packages: write` |
 | `tag-docker-images.yml` | Moves the images' tags once the prerelease or release is public | `contents: read`, `packages: write` |
@@ -1292,15 +1292,19 @@ When GitHub finds no runner for a build job, it cancels the job with the message
 `The job was not acquired by Runner of type hosted even after multiple attempts`, and `publish` is skipped.
 `retry-unacquired-jobs.yml` reruns such a run's failed jobs and the jobs that depend on them. It takes no inputs.
 
+GitHub gives up on a job after about 15 minutes. The retry starts it again right away, up to 48 attempts in all, so a
+job waits about 12 hours for a runner. GitHub itself allows
+[50 reruns of a run](https://docs.github.com/en/actions/reference/limits).
+
 A run can't rerun its own jobs before it ends, so call it from a workflow of its own. Add this as a new file on the
-default branch, for example `.github/workflows/retry.yml`, beside your canary and nightly workflows. GitHub starts a
-`workflow_run` workflow only from the default branch.
+default branch, for example `.github/workflows/retry.yml`, beside your canary, nightly and promotion workflows. GitHub
+starts a `workflow_run` workflow only from the default branch.
 
 ```yaml
 name: Retry unacquired jobs
 on:
   workflow_run:
-    workflows: [Canary, Nightly]
+    workflows: [Canary, Nightly, Promote a nightly]
     types: [completed]
 permissions: {}
 jobs:
@@ -1311,7 +1315,7 @@ jobs:
     uses: dev-marzahn/conventions/.github/workflows/retry-unacquired-jobs.yml@X.Y.Z
 ```
 
-The names under `workflows:` must match the `name:` of your canary and nightly workflows exactly. A run of a
+The names under `workflows:` must match the `name:` of your canary, nightly and promotion workflows exactly. A run of a
 workflow with any other name does not start the retry.
 
 It reruns a finished run only when every job that failed or was cancelled never got a runner. It leaves the run
@@ -1319,7 +1323,7 @@ alone when:
 
 - another job failed in its own steps, such as a build or signing error
 - a person or a newer push cancelled a job
-- two reruns are used up, counting any you started by hand
+- the 48 attempts are used up, counting any you started by hand
 - someone has already started the failed jobs again
 - a newer run of the same workflow exists on the same branch, whatever its state
 
@@ -3439,7 +3443,7 @@ If `publish` already attaches [an APK](#signed-apk), name both artifacts in one 
 `'{android-apk,desktop-installers-*}'`.
 
 GitHub can be short of arm64 Mac runners, and then cancels the build job.
-[`retry-unacquired-jobs.yml`](#when-github-has-no-runner) reruns a canary or nightly that this happens to.
+[`retry-unacquired-jobs.yml`](#when-github-has-no-runner) reruns a canary, nightly or promotion that this happens to.
 
 ### Installers in a release
 
@@ -3481,8 +3485,9 @@ Add the job `installers` between the job that calls `promote-nightly.yml`, here 
       assets-artifact: desktop-installers-*
 ```
 
-If GitHub cancels a build job because it has no runner, nothing is published: re-run the failed jobs of the release run by
-hand.
+If GitHub cancels a build job because it has no runner, nothing is published until a rerun gets one.
+[`retry-unacquired-jobs.yml`](#when-github-has-no-runner) reruns the release if its `workflows:` list names the promotion
+workflow. Otherwise, re-run the failed jobs by hand.
 
 ### Extra files with the installers
 

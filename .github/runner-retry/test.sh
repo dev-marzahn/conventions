@@ -30,7 +30,7 @@ retry() {
     failed=1
   fi
 }
-reruns() { retry "$1" "$2" 0 1 "Reran the failed jobs of [run 7](https://github.com/o/r/actions/runs/7), which GitHub never gave a runner: attempt $3 of 3."; }
+reruns() { retry "$1" "$2" 0 1 "Reran the failed jobs of [run 7](https://github.com/o/r/actions/runs/7), which GitHub never gave a runner: attempt $3 of 48."; }
 leaves_alone() { retry "$1" "$2" 0 0 "Left [run 7](https://github.com/o/r/actions/runs/7) alone: $3."; }
 fails() { retry "$1" "$2" 1 0 "$3"; }
 
@@ -61,8 +61,8 @@ leaves_alone 'a run someone already started again' \
   "$(changed '.jobs[0] += {status: "queued", conclusion: null} | .annotations = {}')" \
   "job $dmg (queued) did not end for want of a runner"
 
-reruns 'a second attempt' "$(changed '.jobs[].run_attempt = 2')" 3
-leaves_alone 'a third attempt' "$(changed '.jobs[].run_attempt = 3')" 'it was already tried 3 times'
+reruns 'the attempt before the last' "$(changed '.jobs[].run_attempt = 47')" 48
+leaves_alone 'the last attempt' "$(changed '.jobs[].run_attempt = 48')" 'it was already tried 48 times'
 
 leaves_alone 'a job that failed on the second page of jobs' \
   "$(changed '.jobs = [.jobs[0]] + [range(100) as $n | .jobs[1]] + [.jobs[1] + {name: "Last", conclusion: "failure"}]')" \
