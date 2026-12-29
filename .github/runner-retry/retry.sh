@@ -7,7 +7,7 @@ run_number=$2
 workflow=$3
 branch=$4
 
-max_attempts=3
+max_attempts=48
 actions=repos/$GITHUB_REPOSITORY/actions
 run_link="[run $run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run)"
 
