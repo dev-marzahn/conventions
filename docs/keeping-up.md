@@ -39,6 +39,10 @@ Write the whole coordinate in one quoted string. The preset disables Renovate's 
 
 The catalog publishes the version in [gradle-version.txt](../gradle-version.txt). Renovate's wrapper manager gets its one candidate from the same file at the latest stable tag through jsDelivr's `@latest` alias. A change on `main` alone cannot raise the wrapper version. The alias is cached, so a new tag may take time to reach Renovate.
 
+For `org.jetbrains.kotlinx:kotlinx-datetime`, the preset skips every version that ends in `-compat`. These are compat builds, for libraries that still need the old `kotlinx-datetime` API. Renovate offers the newest normal version, and the app needs no rule of its own.
+
+An app on a compat build gets an update only when a normal version with a higher number is out. For example, if `0.9.1` is the newest normal version, `0.8.0-0.6.x-compat` moves to `0.9.1`, but `0.9.1-0.6.x-compat` gets no update. If none of the app's libraries need the old API, you can leave the compat build by changing the version by hand.
+
 The hosted app runs on its own schedule and caches tag lookups, so the bump pull request may open hours after a tag or propose an older release. To request another run, tick the **rebase/retry** checkbox on the open `renovate/conventions` pull request or start a job for the consumer's repo in [Mend's Developer Portal](https://developer.mend.io/). A push to the consumer's default branch can also trigger a run.
 
 ## The drift check
@@ -115,6 +119,7 @@ If your pull request or nightly workflow already calls the job:
 Use Node.js 26.15.1 as in CI, with `npm` and `npx` on the `PATH`. The check reads `engines.node` from the pinned Renovate package on npm and reports the supported range if your version falls outside it. Run `:keeping-up:nodeTest` through Gradle or `node keeping-up/check.mjs` directly:
 
 - the drift check on a consumer at the newest release, and with a pin superseded for less than, exactly and more than 7 days, disagreeing pins, an unreleased pin and no pin, against tags with fixed dates;
-- Renovate's validator on the preset, and Renovate run offline on a consumer extending it, with local Git tags and an HTTP server that advertises a newer Gradle version on the default branch than at the latest tag: every conventions pin and the wrapper land on the one branch, the wrapper stops at the published Gradle version, and the Gradle manager leaves the conventions coordinates to the preset.
+- Renovate's validator on the preset, and Renovate run offline on a consumer extending it, with local Git tags and an HTTP server that advertises a newer Gradle version on the default branch than at the latest tag: every conventions pin and the wrapper land on the one branch, the wrapper stops at the published Gradle version, and the Gradle manager leaves the conventions coordinates to the preset;
+- Renovate run offline against a local Maven server: `kotlinx-datetime` moves to its newest normal version, stays there when only a compat build is newer, and another library is still offered a version that ends in `-compat`.
 
-The Renovate version is pinned in `keeping-up/runtime.mjs`. The local server tests the tag path, not jsDelivr's cache. After publishing, compare the [live alias](https://cdn.jsdelivr.net/gh/dev-marzahn/conventions@latest/gradle-version.txt) with the tagged file before checking the wrapper update.
+The Renovate version is pinned in `keeping-up/runtime.mjs`. The local HTTP server for the Gradle version tests the tag path, not jsDelivr's cache. After publishing, compare the [live alias](https://cdn.jsdelivr.net/gh/dev-marzahn/conventions@latest/gradle-version.txt) with the tagged file before checking the wrapper update.

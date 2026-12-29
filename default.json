@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Keeps a consumer on the latest conventions release: the catalog, plugins, rules, workflow refs and the Gradle wrapper move together in one pull request.",
+  "description": "Keeps a consumer on the latest conventions release: the catalog, plugins, rules, workflow refs and the Gradle wrapper move together in one pull request. Offers no compat build of kotlinx-datetime, which is for libraries that still need its old API.",
   "customDatasources": {
     "conventions-gradle": {
       "defaultRegistryUrlTemplate": "https://cdn.jsdelivr.net/gh/dev-marzahn/conventions@latest/gradle-version.txt",
@@ -23,6 +23,10 @@
       "matchDepNames": ["dev-marzahn/conventions"],
       "groupName": "conventions",
       "separateMajorMinor": false
+    },
+    {
+      "matchPackageNames": ["org.jetbrains.kotlinx:kotlinx-datetime"],
+      "allowedVersions": "!/-compat$/"
     }
   ],
   "customManagers": [
