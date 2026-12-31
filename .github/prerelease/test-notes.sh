@@ -5,6 +5,13 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+refuse_text() {
+  if grep -Fi -- "$1" "$2" >&2; then
+    echo "$2 contains '$1'" >&2
+    exit 1
+  fi
+}
+
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64) target=x86_64-unknown-linux-gnu ;;
   Linux:aarch64|Linux:arm64) target=aarch64-unknown-linux-gnu ;;
@@ -55,8 +62,9 @@ grep -Fq 'This is the first canary, so there is no previous one to compare with.
 grep -Fq '### Everything since the start' "$work/no-tag-notes.md"
 grep -Fq 'First change' "$work/no-tag-notes.md"
 grep -Fq 'Fix: Second change' "$work/no-tag-notes.md"
-! grep -Fiq 'initial' "$work/no-tag-notes.md"
-! grep -Fq 'Compare:' "$work/no-tag-notes.md"
+refuse_text 'initial' "$work/no-tag-notes.md"
+refuse_text 'Compare:' "$work/no-tag-notes.md"
+refuse_text 'Unreleased' "$work/no-tag-notes.md"
 
 git -C "$repo" tag 100.0.0 "$initial"
 
@@ -67,6 +75,17 @@ grep -Fq '### New since the previous canary' "$work/notes.md"
 grep -Fq 'Fix: Second change' "$work/notes.md"
 grep -Fq '### Everything since 100.0.0' "$work/notes.md"
 grep -Fq 'First change' "$work/notes.md"
+refuse_text 'Unreleased' "$work/notes.md"
+
+git -C "$repo" commit -q --allow-empty -m "ci: skipped change"
+skipped=$(git -C "$repo" rev-parse HEAD)
+(cd "$repo" && RUNNER_TEMP="$tampered_cache" "$scripts/notes.sh" nightly "$skipped" "$head" \
+  https://example.com/o/r https://example.com/o/r/actions/runs/4) >"$work/nightly-notes.md"
+
+grep -Fq '### New since the previous nightly' "$work/nightly-notes.md"
+grep -Fxq 'Nothing new.' "$work/nightly-notes.md"
+grep -Fq 'First change' "$work/nightly-notes.md"
+refuse_text 'Unreleased' "$work/nightly-notes.md"
 
 if (cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=tag.sort GIT_CONFIG_VALUE_0=badfield \
   RUNNER_TEMP="$tampered_cache" "$scripts/notes.sh" canary "$head" "" \
