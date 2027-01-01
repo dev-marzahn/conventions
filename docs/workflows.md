@@ -12,13 +12,14 @@ No workflow takes a secret, except two:
   token, never a password.
 
 The signing action reads the secrets its job passes it. Grant the calling job the permissions in the table.
-`gradle-check.yml` and `command-check.yml` run with whatever the caller grants
-([their permissions](#the-checks-permissions)); the jobs of the other workflows ask for the least they need.
+`gradle-check.yml`, `command-check.yml` and `kotlin-check.yml` run with whatever the caller grants
+([the check's permissions](#the-checks-permissions)); the jobs of the other workflows ask for the least they need.
 
 | File | Runs | Caller grants |
 | --- | --- | --- |
 | `gradle-check.yml` | `./gradlew fastCheck`, then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `command-check.yml` | The check command of [a repo without Gradle](#a-check-without-gradle), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
+| `kotlin-check.yml` | Compiles and tests [a project on the Kotlin Toolchain](#a-check-with-the-kotlin-toolchain) | `contents: read` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `release-build.yml` | Builds an Android app's release variant on a pull request, signed with a throwaway key | `contents: read` |
 | `android-apk.yml` | Builds an Android app's [signed release APK](#signed-apk) for a canary, a nightly or a release | `contents: read` |
@@ -40,8 +41,9 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 
 ## Check
 
-`gradle-check.yml` runs the consumer's `fastCheck` task on Temurin with Gradle's own cache. A repo without Gradle calls
-[`command-check.yml`](#a-check-without-gradle) instead.
+`gradle-check.yml` runs the consumer's `fastCheck` task on Temurin with Gradle's own cache. A project that builds with
+the Kotlin Toolchain calls [`kotlin-check.yml`](#a-check-with-the-kotlin-toolchain) instead, and any other repo without
+Gradle calls [`command-check.yml`](#a-check-without-gradle).
 
 End-to-end tests and other heavy suites run in the nightly, never on a pull request, in a Gradle build
 ([nightly tests](#nightly-tests)) and in any other repo ([a nightly without Gradle](#a-nightly-without-gradle)).
@@ -80,6 +82,65 @@ which can include write access to the code, to a job that runs the pull request'
 - `contents: read` checks out the code.
 - `issues: write` opens the issues for [flaky tests](#flaky-tests) and comments on them. Without it, any failed test
   fails the check.
+
+A job that calls `kotlin-check.yml` gets `contents: read` alone.
+
+### A check with the Kotlin Toolchain
+
+`kotlin-check.yml` checks a project that builds with
+[this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). In one job on GitHub's
+`ubuntu-latest`, with a limit of 45 minutes, it runs the project's own script twice:
+
+1. `./kotlin build` compiles every module and its tests, and builds the debug APK of an Android app. It stops at the
+   first module that fails and names the file and line of each error. Code for Apple platforms is left out.
+2. `./kotlin test` runs the tests that need no device, and names each test that failed.
+
+```yaml
+name: Check
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-check.yml@X.Y.Z
+```
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
+
+Require the status check `check / Run fastCheck` in your `main` ruleset, the same name as for a Gradle build. GitHub
+builds it from the calling job, so call that job `check` and give it no `name:`.
+
+The check doesn't run detekt, a copy-paste check or [tests on a device](#end-to-end-tests). It doesn't tell heavy tests
+from fast ones, so it runs both, and it sets no [flaky tests](#flaky-tests) aside: any failed test fails the check.
+
+#### What is kept between runs
+
+A job that succeeds saves three caches. Each belongs to the exact `kotlin` script of the project, so a new version of
+the toolchain starts with none of them.
+
+| Cache | A run starts from |
+| --- | --- |
+| The toolchain itself | The same version |
+| Its downloads, such as libraries and compilers | Those for the same module, template, project and `libs.versions.toml` files, or else the latest ones |
+| The build results in `build/` | Those of the same files, or else the latest ones |
+
+The toolchain compiles a module again when a source file has another time than in the last run. A checkout gives every
+file the current time, so the workflow sets each file's time from its content instead. Only changed files then count as
+changed. Symbolic links keep the time of the checkout, so a module that contains one is compiled in every run.
+
+GitHub keeps the caches of pull requests apart. A pull request starts from its own or those of its base branch and
+`main`, and what it saves reaches neither `main` nor another pull request
+([GitHub's rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)).
+Keep `push` on `main` in the triggers: without it, no run fills the caches that a new pull request starts from.
 
 ### A check without Gradle
 
@@ -563,8 +624,9 @@ the pull request. Add the trigger before you turn the queue on; without a queue 
      merge_group:
    ```
 
-`gradle-check.yml`, `command-check.yml` and `release-build.yml` run on the queue's commit. `pr-size.yml` skips its count
-there, since each pull request was counted before it was queued, and GitHub counts a skipped job as passed.
+`gradle-check.yml`, `command-check.yml`, `kotlin-check.yml` and `release-build.yml` run on the queue's commit.
+`pr-size.yml` skips its count there, since each pull request was counted before it was queued, and GitHub counts a
+skipped job as passed.
 
 ## Canary and nightly
 
@@ -3566,7 +3628,7 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/release-gating/device-tests/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`,
+`.github/kotlin-setup/`, `.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`,
 `.github/npm/`, `.github/docker-images/` and `.github/doc-examples/`, and
 `.github/desktop-installers/launch/test-classes.sh`.
 `.github/smoke/test.sh` judges recorded device logs.
@@ -3598,6 +3660,8 @@ log. It needs `timeout` and `uuidgen`.
 `.github/command-setup/test.sh` runs the steps of `command-check.yml` in a scratch repository, and
 `.github/command-nightly/test.sh` those of `command-nightly.yml`. Checkouts, the setup of Bun and Node.js, `apt-get`,
 `bun` and the GitHub API are simulated. Both need `jq` and Python with PyYAML, and the first also needs Node.js.
+`.github/kotlin-setup/test.sh` runs the steps of `kotlin-check.yml` the same way, with a stand-in for the project's
+`kotlin` script. It checks the cache keys and the files' times, and needs `jq` and Python with PyYAML too.
 
 `Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
 and starts it with arguments. It runs only on x64 Linux.
@@ -3644,6 +3708,13 @@ To run `command-check.yml` and `command-nightly.yml` on a pull request, add one 
 - `command-nightly-failure`: plant a failed test, a job without a report, a job over its time limit and a mistake in
   the list. The run always ends red: it is right when its last job,
   `Only the planted failures failed, and their files were kept`, passes.
+
+Add the `kotlin-check-self-test` label to a pull request to run `kotlin-check.yml` on the projects in
+`.github/kotlin-check/samples`, then remove it. `check` and `unchanged` run one after the other on `healthy`, a library
+for the JVM and Android with an app for each. Both must pass, and `unchanged` must compile nothing. The `broken` jobs must
+fail, one for a compile error in a module without tests and one for a failed test. The run always ends red: it is right
+when its last job, `Only the broken samples failed, each for its own cause`, passes. The samples share the `kotlin` script
+in `.github/kotlin-setup/`.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.

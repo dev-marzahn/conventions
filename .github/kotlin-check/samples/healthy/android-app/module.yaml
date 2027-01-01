@@ -1,0 +1,8 @@
+product: android/app
+
+dependencies:
+  - ../greeting
+
+settings:
+  android:
+    applicationId: dev.marzahn.conventions.kotlincheck
