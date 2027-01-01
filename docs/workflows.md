@@ -3574,17 +3574,31 @@ the version with or without a stable tag.
 
 ## Testing a change
 
-On pull requests and pushes to `main` that touch `.github/` or `docs/workflows.md`, `Workflow tests` runs `actionlint`
-on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workflows/` and
-`.github/android-apk/tests/sandbox/.github/workflows/`. It also runs the
-`test-*.sh` scripts in `.github/prerelease/` and `.github/android-apk/`, and the `test.sh` in each of
-`.github/android-apk/`, `.github/pr-size/`,
-`.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
-`.github/release-gating/device-tests/`,
-`.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/kotlin-setup/`, `.github/smoke/`, `.github/android-signing/`,
-`.github/desktop-installers/`, `.github/desktop-installers/launch/`, `.github/npm/`, `.github/docker-images/` and
-`.github/doc-examples/`, and `.github/desktop-installers/launch/test-classes.sh`.
+On every pull request, `Workflow tests` runs `actionlint` on the workflows and on the sample callers in
+`.github/prerelease/tests/sandbox-promotion/.github/workflows/` and
+`.github/android-apk/tests/sandbox/.github/workflows/`. It also runs the workflow tests that read a file the pull
+request changes. It runs all of them on a push to `main` that touches `.github/` or this page, in
+[this repo's nightly](../CONTRIBUTING.md#testing), and on a pull request that changes `.github/workflow-tests/` or
+`workflow-tests.yml`.
+
+`.github/workflow-tests/tests.json` lists the tests by the job that runs them. A new test needs an entry there:
+
+| Key | Meaning |
+| --- | --- |
+| `script` | The test. It reads every file in its own folder. |
+| `reads` | The other files and folders it reads, those that its scripts call included |
+| `runs` | The files named like a test that it runs itself |
+
+A file under `.github/` named `test*.sh`, `test*.py` or `*.test.mjs` that is in no entry fails the run with its name.
+Each test runs in a copy of the checkout that holds only the files of its entry, so a file missing from `reads` fails
+the test when it needs that file. Keep each job under 5 minutes, its time limit. To run a test the same way on your
+machine:
+
+```sh
+.github/workflow-tests/workflow-tests.py run .github/pr-size/test.sh
+```
+
+`.github/workflow-tests/test.sh` checks the picking and the copies on a small repo.
 `.github/smoke/test.sh` judges recorded device logs.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
 APK or publishes to npm.

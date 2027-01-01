@@ -27,6 +27,7 @@ consumer pins it is in the [README](README.md).
 | The scripts that build, promote and tag images, for `docker-images.yml`, `promote-docker-images.yml` and `tag-docker-images.yml` | `.github/docker-images/` | [docs/workflows.md](docs/workflows.md#docker-images) |
 | The scripts that pack and publish an npm package, for `npm-package.yml` and `npm-publish.yml` | `.github/npm/` | [docs/workflows.md](docs/workflows.md#releasing-an-npm-package) |
 | The scripts that build a desktop app's installers, for `desktop-installers.yml` | `.github/desktop-installers/` | [docs/workflows.md](docs/workflows.md#desktop-installers) |
+| The list of the workflow tests, and the script that picks and runs them | `.github/workflow-tests/` | [docs/workflows.md](docs/workflows.md#testing-a-change) |
 | Android signing action | `.github/android-signing/` | [docs/workflows.md](docs/workflows.md#signing) |
 | Renovate preset for consumers to extend | `default.json` | [docs/keeping-up.md](docs/keeping-up.md#the-renovate-preset) |
 | Dependabot for SHA-pinned GitHub Actions | `.github/dependabot.yml` | [Dependency updates](#dependency-updates) |
@@ -69,15 +70,14 @@ auto-merges those updates.
 You need JDK 17 or newer, Node.js with `npm` and `npx` (the version is in
 [the drift check's tests](docs/keeping-up.md#tests)), GnuPG (`gpg`), and an Android SDK with
 platforms 36 and 37.1, named by `ANDROID_HOME` or by `sdk.dir` in the repo's
-`local.properties`. One
-command runs everything a pull request must pass, the same command the
-`check` job runs:
+`local.properties`. The `check` job of a pull request runs this command:
 
 ```sh
 ./gradlew build publishToMavenLocal
 ```
 
-It compiles every module, runs the tests, runs detekt on the repo's own
+It compiles every module, runs the tests but the plugins'
+[sample builds](#testing), runs detekt on the repo's own
 Kotlin and publishes every artifact to Maven local the way JitPack does, as
 version `dev`. Published bytecode targets Java 17.
 
@@ -86,10 +86,28 @@ the consumer at `mavenLocal()` with version `dev`.
 
 ## Testing
 
+A pull request runs the tests that fit in 5 minutes. The nightly of this repo
+runs every test on `main`:
+
+| Tests | On a pull request | In the nightly | Locally |
+| --- | --- | --- | --- |
+| The Gradle build, without the sample builds | All, in the job `check` | All | `./gradlew build publishToMavenLocal` |
+| The plugins' sample builds | None | All | `./gradlew :plugins:sampleBuildTest`, for one class with `--tests <class>` |
+| The workflow tests | Those that [read a changed file](docs/workflows.md#testing-a-change) | All | `.github/workflow-tests/workflow-tests.py run <script>...` |
+
+To run the nightly on a pull request, add the label `nightly-this-repo`, then
+remove it. To run it on a commit:
+
+```sh
+gh workflow run nightly-this-repo.yml --repo dev-marzahn/conventions -f commit=FULL_SHA
+```
+
+How each part is tested:
+
 | Part | How it is tested |
 | --- | --- |
 | Catalog | `./gradlew :catalog:check` publishes the catalog [inside the checkout](#artifacts-the-tests-use), imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. It also signs the catalog with a throwaway key, builds the project in `catalog/toolchain-consumer` with it on the [Kotlin Toolchain fork](docs/catalog.md#on-the-kotlin-toolchain-fork), and checks that the build refuses a changed catalog. Run that part alone with `./gradlew :catalog:testToolchainConsumer`. |
-| Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published [inside the checkout](#artifacts-the-tests-use). Others there build no project: for example, `ChangedFilesTest` reads a small git repository, `TestImpactTest` compiles Kotlin samples and `ChangeReachTest` checks which tests a changed file selects. Run them all with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
+| Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published [inside the checkout](#artifacts-the-tests-use). Each of these classes is marked `@Category(SampleBuilds::class)`, and `./gradlew :plugins:sampleBuildTest` runs them. Others there build no project: for example, `ChangedFilesTest` reads a small git repository, `TestImpactTest` compiles Kotlin samples and `ChangeReachTest` checks which tests a changed file selects. Run those with `./gradlew :plugins:test`. The Android samples compile against the [Android SDK](#building-and-checking). |
 | The filter for selected tests and the time limit | Unit tests in `testing/src/test` run sample JUnit 5 and JUnit 4 classes with and without a selection file, and with and without a limit. Run them with `./gradlew :testing:test`. |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. Most `NewApi` tests read the small `api-versions.xml` in `rules/src/test/resources`; `NewApiAndroidPlatformTest` reads platform 36 of the [Android SDK](#building-and-checking), and `:rules:test` fails without one. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
 | Workflows and actions | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease, promotion, Android APK and Docker image workflows, real canaries and releases in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
@@ -170,13 +188,22 @@ that can push to the repo.
    alias or workflow input is a major release: `100.4.2` becomes `101.0.0`.
    A new epoch starts at the next hundred, `200.0.0`.
 3. Check that [GitHub Pages is on](#github-pages).
-4. Tag `main`. The tag push starts the release:
+4. Find a commit of `main` whose nightly passed. Only such a commit gets a
+   release tag. This lists them, the latest first:
 
    ```sh
-   git tag X.Y.Z origin/main && git push origin X.Y.Z
+   gh run list --repo dev-marzahn/conventions --workflow nightly-this-repo.yml --branch main --status success --json displayTitle,url
    ```
 
-5. Find the run's id, then wait for it. The second command exits non-zero if
+   If the commit you want is missing, [run the nightly on it](#testing) and wait
+   until it passes.
+5. Tag that commit. The tag push starts the release:
+
+   ```sh
+   git tag X.Y.Z FULL_SHA && git push origin X.Y.Z
+   ```
+
+6. Find the run's id, then wait for it. The second command exits non-zero if
    the run fails:
 
    ```sh
@@ -184,7 +211,7 @@ that can push to the repo.
    gh run watch RUN_ID --repo dev-marzahn/conventions --exit-status
    ```
 
-6. Check that Pages serves the release. The build that the run requests can
+7. Check that Pages serves the release. The build that the run requests can
    finish after the run does; until then this fails with a 404:
 
    ```sh
