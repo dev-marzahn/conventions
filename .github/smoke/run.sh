@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${SMOKE_DIR:?}" "${SMOKE_TASK:?}" "${APPLICATION_ID:?}" "${MONKEY_EVENTS:?}" "${MONKEY_SEED:?}"
+: "${SMOKE_DIR:?}" "${APPLICATION_ID:?}" "${MONKEY_EVENTS:?}" "${MONKEY_SEED:?}"
+[ $# -eq 1 ] || { echo 'usage: run.sh <walk-script>' >&2; exit 2; }
+walk_script=$1
 
 save_log() {
   adb logcat -b all -d -v threadtime >"$SMOKE_DIR/logcat.partial"
@@ -21,8 +23,7 @@ run_pass() {
 }
 
 walk() {
-  timeout --kill-after=60 "$((40 * 60))" \
-    ./gradlew "$SMOKE_TASK" -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+  "$walk_script"
 }
 
 monkey() {

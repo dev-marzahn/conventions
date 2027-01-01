@@ -29,6 +29,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
 | `command-nightly.yml` | The check command and heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
+| `kotlin-smoke.yml` | Does the same for [an app on the Kotlin Toolchain](#a-smoke-job-with-the-kotlin-toolchain) | `contents: read` |
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux, checks the classes of the app in each and starts it | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary, nightly or promotion whose job never got a runner | `actions: write`, `checks: read` |
 | `docker-images.yml` | Builds the [Docker images](#docker-images) of a canary or nightly, checks them and pushes them without a tag | `contents: read`, `packages: write` |
@@ -127,9 +128,10 @@ from fast ones, so it runs both, and it sets no [flaky tests](#flaky-tests) asid
 
 #### What is kept between runs
 
-A job of `kotlin-check.yml` or [`kotlin-release-build.yml`](#a-release-build-with-the-kotlin-toolchain) that succeeds
-saves three caches. Each belongs to the exact `kotlin` script of the project, so a new version of the toolchain starts
-with none of them. The two workflows share the toolchain and the downloads, and each keeps build results of its own.
+A job of `kotlin-check.yml`, [`kotlin-release-build.yml`](#a-release-build-with-the-kotlin-toolchain) or
+[`kotlin-smoke.yml`](#a-smoke-job-with-the-kotlin-toolchain) that succeeds saves three caches. Each belongs to the exact
+`kotlin` script of the project, so a new version of the toolchain starts with none of them. The workflows share the
+toolchain and the downloads, and each keeps build results of its own.
 
 | Cache | A run starts from |
 | --- | --- |
@@ -138,7 +140,7 @@ with none of them. The two workflows share the toolchain and the downloads, and 
 | The build results in `build/` | Those of the same files on the same version of GitHub's machine image, or else the latest ones |
 
 The toolchain compiles a module again when a file that it read has another time than in the last run. A checkout gives
-every file the current time, and GitHub's machines differ in the times of the same Android SDK. Both workflows therefore
+every file the current time, and GitHub's machines differ in the times of the same Android SDK. The workflows therefore
 set the time of each source file from its content, and that of the SDK's platforms and build tools from their revision.
 Only changed files then count as changed, with two exceptions that are compiled in every run:
 
@@ -1196,18 +1198,112 @@ emulator there. `publish` is then skipped on pull requests too, because it needs
 if: needs.tests.outputs.tested == 'true' && github.event_name != 'pull_request'
 ```
 
+#### A smoke job with the Kotlin Toolchain
+
+`kotlin-smoke.yml` does the same for an app that builds with
+[this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain), from version `100.1.0`. In one job
+on GitHub's `ubuntu-latest`, without Gradle, it runs the project's own script twice:
+
+1. `./kotlin build -m <module> -m <walk-module> -v <variant>` builds the app and its walk, before the emulator starts. An
+   app that R8 didn't shrink fails the job.
+2. `./kotlin test -m <walk-module> -v <variant>` installs both on the emulator and runs the walk. A walk in which no
+   test ran fails the job.
+
+To add it to an app:
+
+1. In the app's `module.yaml`, add a variant that is shrunk like the release and signed with the debug key:
+
+   ```yaml
+   variants:
+     smoke:
+       basedOn: release
+       signing: debug
+   ```
+
+   To give it fake data, put the code in
+   [folders or dependencies of that variant](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.1.0/docs/src/user-guide/product-types/android-app.md#variants).
+2. Create the walk's module and list its folder under `modules` in `project.yaml`. This `smoke-test/module.yaml` is for
+   an app in the folder `app`, in a project that
+   [imports the catalog](catalog.md#on-the-kotlin-toolchain-fork):
+
+   ```yaml
+   product: android/test
+   testedApp: ../app
+
+   dependencies:
+     - $conventions.androidx.test.ext.junit
+     - $conventions.androidx.test.runner
+     - $conventions.androidx.test.uiautomator
+
+   settings:
+     android:
+       namespace: com.example.app.walk
+   ```
+
+3. Write the walk as [for a Gradle build](plugins.md#the-smoke-build), in `smoke-test/src/AppWalk.kt`. What that section
+   says about opening the app holds here too.
+4. Start an emulator and run `./kotlin test -m smoke-test -v smoke`.
+5. Add the job to the canary workflow, and to the nightly workflow with `channel: nightly`. Name it in the `needs` of
+   `publish`:
+
+   ```yaml
+   smoke:
+     permissions:
+       contents: read
+     uses: dev-marzahn/conventions/.github/workflows/kotlin-smoke.yml@X.Y.Z
+     with:
+       channel: canary
+       application-id: com.example.app
+       module: app
+       walk-module: smoke-test
+   ```
+
+What [the section above](#the-smoke-job) says about `needs`, `if:` and pull requests holds here too, and so do its
+inputs `application-id`, `api-level`, `monkey-events` and `monkey-seed`. The others are:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `channel` | required | `canary` or `nightly`: the build gets it as `CONVENTIONS_CHANNEL`, for its [feature flags](toolchain/feature-flags.md), and its tag marks the last published build |
+| `module` | required | The name of the app module, as `./kotlin show modules` prints it |
+| `walk-module` | required | The name of the walk's module |
+| `variant` | `smoke` | The app's variant to walk |
+| `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
+
+The build may take 30 minutes and the walk 20. No input changes these limits. The job uses
+[the same kinds of caches as the check](#what-is-kept-between-runs) and saves them when it succeeds.
+
 ### When the smoke job fails
 
 Nothing is published, and the channel's release and tag stay as they are. The job's summary, repeated in the log
 of its step `Judge the walk`, says what failed, with the stack trace of a crash. R8 renamed the app's code there.
-Translate it with `retrace` from the Android SDK's command-line tools, here for a canary of the module `app`:
+Translate it with `retrace` from the Android SDK's command-line tools, here for a canary of the module `app` in a Gradle
+build:
 
 ```sh
 gh run download RUN_ID --name smoke-canary-api-37.0 --dir smoke-report
 retrace smoke-report/app/build/outputs/mapping/smoke/mapping.txt smoke-report/report.md
 ```
 
-The artifact also has the device's log (`logcat.txt`) and Gradle's (`walk.log`). Under `Suspect commits`, the summary
+With `kotlin-smoke.yml`, the artifact's name has the walk's module too, and the mapping file is in another folder. For the
+modules `app` and `smoke-test`:
+
+```sh
+gh run download RUN_ID --name smoke-canary-smoke-test-api-37.0 --dir smoke-report
+retrace smoke-report/build/tasks/_app_codeAndroidSmoke/mapping.txt smoke-report/report.md
+```
+
+The artifact also has the device's log (`logcat.txt`) and the walk's (`walk.log`): the output of Gradle or of `./kotlin
+test`. With `kotlin-smoke.yml`, these failures need a closer look:
+
+- **`The walk failed: it ran out of time`**: the walk took over 20 minutes. Below `Its last test lines on the device:`
+  is where it stopped. After `started: opensHome(...)`, it hung in the test `opensHome`, or that test takes too long.
+- **`The walk failed: <application-id> never started`**: the output of `./kotlin test` below it has the cause. `No test
+  ran` means that the walk's module has no test, or that all of them were skipped. Without an error there, check
+  `application-id`.
+- **The step `Build the app and its walk` failed**: no emulator started, so there is no summary and no artifact. The
+  step's log has the cause.
+
+Under `Suspect commits`, the summary
 lists every commit since the channel's last published build, those whose own canary was replaced included. If that
 build passed the walk, one of them broke the app or the walk. `None` means that build has the same commits: look for a
 cause outside the code. If the channel has no tag, as before its first publish, the summary names only the tested
@@ -3689,10 +3785,12 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/release-gating/device-tests/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/kotlin-setup/`, `.github/kotlin-release-build/`, `.github/smoke/`, `.github/android-signing/`,
-`.github/desktop-installers/`, `.github/desktop-installers/launch/`, `.github/npm/`, `.github/docker-images/` and
-`.github/doc-examples/`, and `.github/desktop-installers/launch/test-classes.sh`.
+`.github/kotlin-setup/`, `.github/kotlin-release-build/`, `.github/kotlin-smoke/`, `.github/smoke/`,
+`.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`, `.github/npm/`,
+`.github/docker-images/` and `.github/doc-examples/`, and `.github/desktop-installers/launch/test-classes.sh`.
 `.github/smoke/test.sh` judges recorded device logs.
+`.github/kotlin-smoke/test.sh` checks with a stand-in for the `kotlin` script that an app that isn't shrunk fails the
+build, and that a walk that hangs ends at its limit and names its last test lines. It needs `timeout`.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
 APK or publishes to npm.
 `.github/npm/test.sh` packs a small package and publishes it to a registry in a local container. It needs Docker,
@@ -3814,6 +3912,13 @@ job looks for each cause in the logs.
 Add the `smoke-self-test` label to a pull request to run `smoke.yml` on API 26 and 37.0, then remove it. It walks the
 app in `.github/smoke/fixture` once healthy and once with a planted crash at start. The run always ends red: it is
 right when its last job, `Only the planted crashes failed`, passes.
+
+Add the `kotlin-smoke-self-test` label to a pull request to run `kotlin-smoke.yml` on the project in
+`.github/kotlin-smoke/sample`, then remove it. The `healthy` jobs walk its app on API 26 and 37.0 as a canary and must
+pass. `crashing` walks it as a nightly, whose flag makes it crash at start. Each `broken` job has another walk: one
+freezes the app, one hangs until the walk's time limit, and one has only a skipped test. The run always ends red: it is
+right when its last job, `Only the planted breaks failed, each for its own cause`, passes. That job looks for each cause
+in the reports. The sample builds the feature flag plugin in `toolchain/plugins/feature-flags` through a link.
 
 Add the `desktop-installers-self-test` label to a pull request to run `desktop-installers.yml` on the app in
 `.github/desktop-installers/sample`, then remove it. The caller `sample` builds and checks all five installers and has to

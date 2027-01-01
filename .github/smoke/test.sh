@@ -19,7 +19,7 @@ trap 'rm -rf "$work"' EXIT
 app=dev.marzahn.conventions.smokefixture
 export SMOKE_DIR="$work/results" GITHUB_STEP_SUMMARY="$work/summary" GITHUB_SERVER_URL=https://github.com \
   GITHUB_REPOSITORY=o/r APPLICATION_ID=$app CHANNEL=canary ARTIFACT=smoke-canary-api-36 SMOKE_TASK=:walk:walk \
-  MONKEY_EVENTS=0 MONKEY_SEED=7
+  MONKEY_EVENTS=0 MONKEY_SEED=7 R8_MAPPINGS='*/build/outputs/mapping/*/mapping.txt'
 
 failed=0
 complain() {
@@ -126,7 +126,7 @@ run() {
   rm -rf "$SMOKE_DIR"
   mkdir "$SMOKE_DIR"
   : >"$work/calls"
-  WALK_STATUS=$walk CALLS="$work/calls" PATH="$work/bin:$PATH" "$here/run.sh" >/dev/null ||
+  WALK_STATUS=$walk CALLS="$work/calls" PATH="$work/bin:$PATH" "$here/run.sh" "$here/walk.sh" >/dev/null ||
     complain "run.sh with a walk that exits $walk fails itself"
   [ "$(<"$SMOKE_DIR/walk.status")" = "$walk" ] || complain "a walk that exits $walk is recorded as $(<"$SMOKE_DIR/walk.status")"
   [ "$(<"$SMOKE_DIR/logcat.txt")" = 'the device log' ] || complain "a walk that exits $walk leaves no log"
@@ -141,5 +141,17 @@ MONKEY_EVENTS=300 run 0 'gradlew keyevent monkey keyevent'
 grep -qE "^shell monkey -p $app -s 7 .* 300$" "$work/calls" ||
   complain "300 events with seed 7 became $(grep monkey "$work/calls")"
 MONKEY_EVENTS=300 run 1 'gradlew keyevent'
+
+check_inputs() {
+  local expected=$1 status=0
+  "$here/check-inputs.sh" >"$work/out" || status=$?
+  [ "$status: $(<"$work/out")" = "$expected" ] ||
+    complain "the inputs $CHANNEL, $MONKEY_EVENTS and $MONKEY_SEED: exit $status, said $(<"$work/out")"
+}
+
+check_inputs '0: '
+CHANNEL=release check_inputs '1: ::error::channel must be canary or nightly, not release'
+MONKEY_EVENTS=-1 check_inputs '1: ::error::monkey-events must be a whole number, not -1'
+MONKEY_SEED=1.5 check_inputs '1: ::error::monkey-seed must be a whole number, not 1.5'
 
 exit "$failed"

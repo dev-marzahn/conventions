@@ -56,11 +56,6 @@ jobs:
       MONKEY_SEED: ${{ inputs.monkey-seed }}
       ARTIFACT: smoke-${{ inputs.channel }}-api-${{ inputs.api-level }}
     steps:
-      - name: Check the inputs
-        run: |
-          [[ $CHANNEL =~ ^(canary|nightly)$ ]] || { echo "::error::channel must be canary or nightly, not $CHANNEL"; exit 1; }
-          [[ $MONKEY_EVENTS =~ ^[0-9]+$ ]] || { echo "::error::monkey-events must be a whole number, not $MONKEY_EVENTS"; exit 1; }
-          [[ $MONKEY_SEED =~ ^[0-9]+$ ]] || { echo "::error::monkey-seed must be a whole number, not $MONKEY_SEED"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
@@ -74,22 +69,30 @@ jobs:
             .github/release-gating
             .github/smoke
           persist-credentials: false
+      - name: Check the inputs
+        run: .smoke/.github/smoke/check-inputs.sh
       - name: Create the results directory
         id: results
         run: |
           mkdir "$RUNNER_TEMP/smoke"
           echo "SMOKE_DIR=$RUNNER_TEMP/smoke" >>"$GITHUB_ENV"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - name: Walk the app
         uses: ./.smoke/.github/release-gating/emulator
         with:
-          script: '"$GITHUB_WORKSPACE/.smoke/.github/smoke/run.sh"'
+          script: '"$GITHUB_WORKSPACE/.smoke/.github/smoke/run.sh" "$GITHUB_WORKSPACE/.smoke/.github/smoke/walk.sh"'
           api-level: ${{ inputs.api-level }}
-          java-version: ${{ inputs.java-version }}
           working-directory: ${{ inputs.working-directory }}
       - name: Judge the walk
         id: judge
         if: ${{ !cancelled() && steps.results.outcome == 'success' }}
         working-directory: ${{ inputs.working-directory }}
+        env:
+          R8_MAPPINGS: '*/build/outputs/mapping/*/mapping.txt'
         run: '"$GITHUB_WORKSPACE/.smoke/.github/smoke/judge.sh"'
       - name: Upload the logs and the R8 mapping
         if: ${{ !cancelled() && steps.judge.outcome == 'failure' }}

@@ -1,0 +1,11 @@
+modules:
+  - app
+  - plugins/feature-flags
+  - walk
+  - walk-steps
+  - walk-that-freezes-the-app
+  - walk-that-hangs
+  - walk-without-tests
+
+plugins:
+  - //plugins/feature-flags

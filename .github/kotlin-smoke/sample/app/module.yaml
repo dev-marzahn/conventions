@@ -1,0 +1,14 @@
+product: android/app
+
+settings:
+  android:
+    applicationId: dev.marzahn.conventions.kotlinsmoke
+    minSdk: 26
+
+variants:
+  smoke:
+    basedOn: release
+    signing: debug
+
+plugins:
+  feature-flags: enabled

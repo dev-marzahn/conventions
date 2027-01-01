@@ -1,5 +1,5 @@
 name: Run a script on an emulator
-description: Sets up the JDK and Gradle, cold-boots an emulator from a cached system image and runs the script while it is up
+description: Cold-boots an emulator from a cached system image and runs the script while it is up
 
 inputs:
   script:
@@ -8,9 +8,6 @@ inputs:
   api-level:
     description: The API level of the emulator, as the SDK names it, e.g. 26 or 37.0
     required: true
-  java-version:
-    description: The JDK the build runs on, Temurin
-    required: true
   working-directory:
     description: The directory the script runs in, relative to the repository root
     required: true
@@ -18,11 +15,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
-      with:
-        distribution: temurin
-        java-version: ${{ inputs.java-version }}
-    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
     - name: Let the emulator use KVM
       shell: bash
       run: |

@@ -1,0 +1,10 @@
+product: android/test
+testedApp: ../app
+
+dependencies:
+  - ../walk-steps
+
+settings:
+  android:
+    namespace: dev.marzahn.conventions.kotlinsmoke.freezing
+    minSdk: 26
