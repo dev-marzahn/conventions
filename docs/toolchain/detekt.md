@@ -62,7 +62,8 @@ All code in `test` and folders such as `test@jvm` counts as test code, as does a
 code to tests or back, set both `mainSourceRoots` and `testSourceRoots` in your config.
 
 Detekt's rules that leave out tests by default are off in the test folders, and so is `ForbiddenMethodCall`. To run such
-a rule in tests, set its `excludes` in your config, for example to `[]`.
+a rule in tests, set its `excludes` in your config, for example to `[]`. In a module with `testedApp`, the rules in
+[`walk-detekt.yml`](../../plugins/src/main/resources/dev/marzahn/conventions/gradle/walk-detekt.yml) are always off.
 
 [`NewApi`](../rules.md#conventions--newapi) checks Android main code against the module's `minSdk`.
 
@@ -115,11 +116,18 @@ the first of these files that exists:
 2. in a module with JVM and Android, the one both targets share, such as `detekt-baseline-main.xml`;
 3. `detekt-baseline.xml`.
 
+If a Gradle source set, such as device tests, becomes a module, rename its baseline to `detekt-baseline-main.xml`.
+
 ## Differences from Gradle
 
 - **All variants are in `check`.** Gradle leaves `release` and other build types to `detektNonDebug`.
+- **A module with `testedApp` is test code.** Rules that check only tests read it:
+  [`RealTimeWait`](../rules.md#conventions--realtimewait) reports a `Thread.sleep` there. Gradle takes the code of a
+  `com.android.test` module in `src/main` for app code, where the rule reports nothing.
 - **Baselines need no setting.** The check reads the files above if they exist.
 - **The module's own config needs no setting.** It is always `detekt.yml` in the module's folder.
+- **Files are left out in the config.** For each rule set that reports them, such as `style`, set `excludes`, for
+  example to `['**/icons/**']`, in the module's `detekt.yml`. Gradle's tasks have `exclude` for it.
 - **No further rule sets.** Nothing takes the place of `detektPlugins`, so the Compose rules can't be added.
 - **No `detekt { }` block.** `buildUponDefaultConfig` is always on, and detekt's `parallel` always off. The modules
   themselves are checked side by side.
