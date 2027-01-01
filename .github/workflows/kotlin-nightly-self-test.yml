@@ -62,6 +62,22 @@ jobs:
     with:
       working-directory: .github/kotlin-nightly/samples/lint-error
       heavy-tests: false
+  release-lint-error:
+    if: github.event.label.name == 'kotlin-nightly-self-test'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/kotlin-nightly.yml
+    with:
+      working-directory: .github/kotlin-nightly/samples/release-lint-error
+      heavy-tests: false
+  publish-after-release-lint-error:
+    needs: release-lint-error
+    if: needs.release-lint-error.outputs.tested == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo 'A nightly with a Lint error in release code let its caller publish.'
   broken-device-tests:
     name: ${{ matrix.module }}
     if: github.event.label.name == 'kotlin-nightly-self-test'
@@ -81,7 +97,16 @@ jobs:
       device-api-levels: '[26]'
   expected:
     name: Only the planted breaks failed, each for its own cause
-    needs: [pull-request-check, healthy, unchanged, failed-fast-test, failed-heavy-test, lint-error, broken-device-tests]
+    needs:
+      - pull-request-check
+      - healthy
+      - unchanged
+      - failed-fast-test
+      - failed-heavy-test
+      - lint-error
+      - release-lint-error
+      - publish-after-release-lint-error
+      - broken-device-tests
     if: ${{ !cancelled() && github.event.label.name == 'kotlin-nightly-self-test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -144,6 +169,14 @@ jobs:
           job_ended_in failure 'lint-error / Run Android Lint'
           says 'library/src/LibraryClock.kt:5:38'
           says 'app/src/AppClock.kt:5:34'
+          for report in {app,library}/android-lint/lint-{debug,release}.txt; do says "/build/reports/$report"; done
+
+          job_ended_in success 'release-lint-error / Run the fast check'
+          job_ended_in failure 'release-lint-error / Run Android Lint'
+          says 'app/src@release/ReleaseClock.kt:5:38'
+          says '/build/reports/app/android-lint/lint-release.txt'
+          jq -e '.jobs[] | select(.name == "publish-after-release-lint-error") | .conclusion == "skipped"' jobs.json ||
+            complain 'A Lint error in release code did not stop the publication'
 
           job_ended_in success 'device-tests-that-fail / Run the fast check'
           job_ended_in failure 'device-tests-that-fail / Run the device tests on API 26'

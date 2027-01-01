@@ -790,7 +790,7 @@ GitHub's `ubuntu-latest`, without Gradle. A failed job doesn't stop the others, 
 | --- | --- | --- | --- |
 | `Run the fast check` | `./kotlin do fast-check`, [as in the pull request's check](#a-check-with-the-kotlin-toolchain), with detekt always on whole modules | none | 45 minutes |
 | `Run the heavy tests` | `./kotlin do heavy-tests`, under a virtual display | `nightly` | 6 hours |
-| `Run Android Lint` | `./kotlin check lint` | `nightly` | 45 minutes |
+| `Run Android Lint` | `./kotlin check lint -v debug`, then `./kotlin check lint -v release` | `nightly` | 45 minutes |
 | `Run the device tests on API <level>`, one for each level | `./kotlin test -m <module> -v <variant>` on an emulator | `nightly` | 30 minutes |
 
 Every failed test counts, also one with [an open `flaky-test` issue](#flaky-tests). A heavy or device test run in which
@@ -872,15 +872,18 @@ what [an APK with the Kotlin Toolchain](#an-apk-with-the-kotlin-toolchain) lists
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `heavy-tests` | `true` | Whether to run the heavy tests. Set it to `false` in a project without any, since the job fails if no test ran. |
-| `lint` | `true` | Whether to run Android Lint. Set it to `false` in a project without an Android module, which has no check `lint`. |
+| `lint` | `true` | Whether to run Android Lint on the `debug` and the `release` variant. Set it to `false` in a project without an Android module, which has no check `lint`. |
 | `device-test-module` | empty | The name of the module with [the device tests](#device-tests-with-the-kotlin-toolchain), as `./kotlin show modules` prints it. Empty starts no emulator. |
 | `device-test-variant` | `debug` | The variant of the app that the device tests open |
 | `device-api-levels` | empty | Required with `device-test-module`: the API levels as a JSON array in a string, [as the SDK names them](#shared-test-inputs) |
 | `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
 
-Android Lint checks the `debug` variant of every Android module, and the job's log names the errors of all of them. It
-leaves out test code, and modules that have no `debug` variant or that only other variants of the app use. For the
-release variant there is [a command](#an-apk-with-the-kotlin-toolchain) to run yourself.
+Android Lint checks the `debug` and the `release` variant of every Android module. It checks `release` also after an
+error in `debug`, and the job's log names the errors of both, with file and line. It leaves out test code and the
+variants that your app adds. In each variant it also leaves out the modules that only other variants of the app use.
+
+If your nightly has a job of its own that runs `./kotlin check lint -v release`, for all modules or with `-m` for one,
+you can remove it. Take it out of the `needs` of your other jobs too.
 
 #### Device tests with the Kotlin Toolchain
 
@@ -1233,7 +1236,7 @@ In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, where a rele
 | [Detekt](toolchain/detekt.md#what-it-analyses) on every variant, `release` included, and the [copy-paste check](toolchain/copy-paste.md) | yes, in the modules that enable them; detekt only on the changed files [if you choose so](#detekt-on-the-changed-files-only) | no | yes, in the modules that enable them | only as part of the nightly | `./kotlin do fast-check` |
 | [Changed lines](#pull-request-size) | yes | no | no | no | no command |
 | The release variant of an Android app builds: R8, signing | no | [yes](#an-apk-with-the-kotlin-toolchain) | [yes](#an-apk-with-the-kotlin-toolchain) | [yes](#an-apk-with-the-kotlin-toolchain) | `./kotlin build -v release` |
-| [Android Lint](#a-nightly-with-the-kotlin-toolchain) on the `debug` variant of every module | no | no | yes | only as part of the nightly | `./kotlin check lint` |
+| [Android Lint](#a-nightly-with-the-kotlin-toolchain) on the `debug` and the `release` variant of every module | no | no | yes | only as part of the nightly | `./kotlin check lint -v debug` and `./kotlin check lint -v release` |
 | [Heavy tests](toolchain/test-tiers.md) | no | no | yes | only as part of the nightly | `./kotlin do heavy-tests` |
 | [Device tests](#device-tests-with-the-kotlin-toolchain) | compiled, not run | no | yes, those of the module you name | only as part of the nightly | `./kotlin test -m <module>` |
 | [The walk](#a-smoke-job-with-the-kotlin-toolchain) on the shrunk app | compiled, not run | yes | yes, then random events | only as part of the nightly | `./kotlin test -m <walk-module> -v smoke` |
@@ -3487,7 +3490,8 @@ The inputs `app-name`, `version`, `channel`, `commit`, `environment`, `attach-ma
 What differs from Gradle:
 
 - **One APK for all ABIs.** There is no input `abis`.
-- **No Android Lint in this job.** `./kotlin check lint -m <module> -v release` runs it on the release variant.
+- **No Android Lint in this job.** [The nightly](#a-nightly-with-the-kotlin-toolchain) runs it, also on the release
+  variant. On your machine, `./kotlin check lint -m <module> -v release` does.
 - **No inputs for the JDK.** The app sets its JDK in `module.yaml`, under `settings.jvm.jdk`.
 - **The build results are kept for the next run**, in [the same caches as the check](#what-is-kept-between-runs). Pull
   requests can read the caches of `main`. The key and its passwords are not in them, but the key's alias is, and so is
@@ -4295,9 +4299,10 @@ Add the `kotlin-nightly-self-test` label to a pull request to run `kotlin-nightl
 after a `kotlin-check.yml` run on `.github/kotlin-nightly/samples/library` and must pass, device tests on API 26 and 37.0
 included. Its fast check must compile nothing. `unchanged` then runs on the same files without the device tests, and no
 job of it may compile anything. The other callers must fail, one each for a failed fast test, a failed heavy test, an
-Android Lint error in two modules, and a device test run that fails, that hangs until the time limit and in which no test
-ran. The run always ends red, after about half an hour: it is right when its last job,
-`Only the planted breaks failed, each for its own cause`, passes. That job looks for each cause in the logs.
+Android Lint error in two modules, an Android Lint error that only the release variant has, and a device test run that
+fails, that hangs until the time limit and in which no test ran. `publish-after-release-lint-error` stands for a
+caller's publish job and must be skipped. The run always ends red, after about half an hour: it is right when its last
+job, `Only the planted breaks failed, each for its own cause`, passes. That job looks for each cause in the logs.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.

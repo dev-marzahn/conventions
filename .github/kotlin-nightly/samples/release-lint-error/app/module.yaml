@@ -1,0 +1,9 @@
+product: android/app
+
+settings:
+  android:
+    applicationId: dev.marzahn.conventions.kotlinnightly.releaselinterror
+    minSdk: 24
+
+plugins:
+  test-tiers: enabled
