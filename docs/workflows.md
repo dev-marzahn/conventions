@@ -1384,7 +1384,7 @@ inputs `api-level`, `monkey-events` and `monkey-seed`. The others are:
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `channel` | required | `canary` or `nightly`: the build gets it as `CONVENTIONS_CHANNEL`, for its [feature flags](toolchain/feature-flags.md), and its tag marks the last published build |
-| `application-id` | required | The `applicationId` in the `module.yaml` of the app module |
+| `application-id` | required | The application id of the variant to walk: the `applicationId` in the `module.yaml` of the app module, with the variant's `applicationIdSuffix` if it has one |
 | `module` | required | The name of the app module, as `./kotlin show modules` prints it |
 | `walk-module` | required | The name of the walk's module |
 | `variant` | `smoke` | The app's variant to walk |
