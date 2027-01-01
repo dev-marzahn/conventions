@@ -26,6 +26,7 @@ internal fun ModuleCode.configsFor(
         if (analysis.isTest) add(write("tests.yml", rulesSilentInTests().toYaml()))
         add(write("source-roots.yml", mapOf("conventions" to sourceRoots(analysis)).toYaml()))
         addAll(ownConfigs.filter { it.exists() })
+        if (ModuleFile(moduleFile).drivesAnApp) add(write("walk.yml", resource("walk-detekt.yml")))
         add(write("module.yml", mapOf("conventions" to inputsOfOurRules(analysis)).toYaml()))
         if (readsOnlyListedFiles) {
             add(write("listed-files.yml", resource("changed-only-detekt.yml")))

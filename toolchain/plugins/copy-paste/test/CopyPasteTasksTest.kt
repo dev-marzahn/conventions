@@ -11,6 +11,7 @@ import kotlin.io.path.writeText
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import org.jetbrains.amper.plugins.CompilationSources
 import org.jetbrains.amper.plugins.CompilationType
@@ -51,11 +52,11 @@ class CopyPasteTasksTest {
 
     private fun check(sources: PlatformSources) {
         reportDuplicates(module.toString(), sources, report)
-        checkDuplicates("library", sources, report, baseline)
+        checkDuplicates("library", module.toString(), sources, report, baseline)
     }
 
     private fun writeBaselineAsGradleDoes() {
-        val files = (module / "src").toFile().walk().filter { it.isFile }.sorted().toList()
+        val files = module.toFile().walk().filter { it.extension == "kt" }.sorted().toList()
         findDuplicates(files, module.toFile()).writeBaselineTo(baseline.createParentDirectories().toFile())
     }
 
@@ -75,19 +76,39 @@ class CopyPasteTasksTest {
         assertContains(failure.message.orEmpty(), "src/Shared.kt:1, src@jvm/Platform.kt:2")
     }
 
+    private val repeated = "(values: List<Int>) {\n    val total = values.filter { it > 0 }.sum()\n"
+
+    private fun writeCopiesGroupedByReadingOrder(sharedFolder: String, platformFolder: String) {
+        write("$sharedFolder/app/Longer.kt", "fun longer$repeated    val rest = 1\n}\n")
+        write("$sharedFolder/app/Shorter.kt", "fun shorter$repeated    var rest = 2\n}\n")
+        write("$platformFolder/app/Platform.kt", "fun platform$repeated    val other = 3\n}\n")
+    }
+
+    private fun assertAcceptsOnlyTheBaseline(sources: PlatformSources, platform: String) {
+        check(sources)
+
+        write("src@$platform/app/Copy.kt", total("first") + total("second"))
+        val failure = assertFailsWith<IllegalStateException> { check(sources) }
+
+        val newCopies = failure.message.orEmpty().lines().drop(1)
+        assertEquals(listOf("28 tokens: src@$platform/app/Copy.kt:1, src@$platform/app/Copy.kt:2"), newCopies)
+    }
+
     private fun assertBaselineOutlivesMove(sources: PlatformSources, platform: String) {
-        val shared = "(values: List<Int>) {\n    val total = values.filter { it > 0 }.sum()\n"
-        write("src/commonMain/kotlin/app/Longer.kt", "fun longer$shared    val rest = 1\n}\n")
-        write("src/commonMain/kotlin/app/Shorter.kt", "fun shorter$shared    var rest = 2\n}\n")
-        write("src/${platform}Main/kotlin/app/Platform.kt", "fun platform$shared    val other = 3\n}\n")
+        writeCopiesGroupedByReadingOrder("src/commonMain/kotlin", "src/${platform}Main/kotlin")
         writeBaselineAsGradleDoes()
         move("src/${platform}Main/kotlin", "src@$platform")
         move("src/commonMain/kotlin", "src")
 
-        check(sources)
+        assertAcceptsOnlyTheBaseline(sources, platform)
+    }
 
-        write("src@$platform/app/Copy.kt", "fun copy$shared}\n")
-        assertFailsWith<IllegalStateException> { check(sources) }
+    @Test
+    fun `a baseline that Gradle wrote after the sources moved is accepted`() {
+        writeCopiesGroupedByReadingOrder("src", "src@android")
+        writeBaselineAsGradleDoes()
+
+        assertAcceptsOnlyTheBaseline(multiplatform, platform = "android")
     }
 
     @Test
@@ -120,7 +141,9 @@ class CopyPasteTasksTest {
         check(androidApp)
 
         write("src@debug/app/Debug.kt", total("debug"))
-        assertFailsWith<IllegalStateException> { check(androidApp) }
+        val failure = assertFailsWith<IllegalStateException> { check(androidApp) }
+
+        assertContains(failure.message.orEmpty(), "src@debug/app/Debug.kt:1")
     }
 
     @Test
