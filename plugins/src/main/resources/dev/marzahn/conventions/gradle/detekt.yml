@@ -34,7 +34,6 @@ style:
       - 'PreviewDynamicColors'
   ForbiddenMethodCall:
     active: true
-    excludes: ['**/src/test/**', '**/src/*Test/**', '**/src/androidTest*/**', '**/src/test[A-Z]*/**']
     methods:
       - value: 'io.ktor.client.statement.bodyAsText'
         reason: 'it reads the whole response body into memory. Read bodyAsChannel().readBuffer(max) and decode that.'

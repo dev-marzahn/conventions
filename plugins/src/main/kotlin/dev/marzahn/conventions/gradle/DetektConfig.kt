@@ -4,7 +4,6 @@ import dev.detekt.gradle.Detekt
 import dev.detekt.gradle.DetektCreateBaselineTask
 import dev.detekt.gradle.extensions.DetektExtension
 import java.io.File
-import kotlin.io.path.invariantSeparatorsPathString
 import org.gradle.api.DomainObjectCollection
 import org.gradle.api.Project
 import org.gradle.api.file.ConfigurableFileCollection
@@ -74,20 +73,15 @@ private fun Project.registerKmpSharedSourceRootsConfig(
     basePath: DirectoryProperty,
 ): TaskProvider<WriteTextFile> {
     val sharedRootsYaml = basePath.map { baseDir ->
-        val normalizedBase = baseDir.asFile.toPath().toAbsolutePath().normalize()
         val compilations = typedTargets.flatMap { it.compilations }
         val targetDefaultSourceSets = compilations.map { it.defaultSourceSet }.toSet()
         val roots = compilations
             .flatMap { it.allKotlinSourceSets - targetDefaultSourceSets }
             .distinct()
             .flatMap { it.kotlin.srcDirs }
-            .map { normalizedBase.relativize(it.toPath().toAbsolutePath().normalize()).invariantSeparatorsPathString }
-            .distinct()
-            .sorted()
-        val items = roots.joinToString(", ") { it.yamlQuoted() }
         """
         |conventions:
-        |  kmpSharedSourceRoots: [$items]
+        |  kmpSharedSourceRoots: ${baseDir.pathsTo(roots).yamlList()}
         |
         """.trimMargin()
     }
