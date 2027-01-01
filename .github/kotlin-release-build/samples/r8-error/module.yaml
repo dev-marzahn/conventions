@@ -1,8 +1,0 @@
-product: android/app
-
-dependencies:
-  - ../library-with-missing-class
-
-settings:
-  android:
-    applicationId: dev.marzahn.conventions.r8error
