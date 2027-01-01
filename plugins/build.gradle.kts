@@ -26,7 +26,7 @@ dependencies {
     }
     implementation("org.tomlj:tomlj:2.2.0")
     testImplementation(kotlin("test-junit"))
-    testImplementation("org.junit.jupiter:junit-jupiter-api:${conventions.versions.junit.get()}")
+    testImplementation("org.junit.jupiter:junit-jupiter-api:${conventions.versions.junit.asProvider().get()}")
     testImplementation(libs.bcpg)
     testImplementation(libs.snakeyaml.engine)
 }
@@ -64,7 +64,7 @@ abstract class WritePublishedCoordinates : DefaultTask() {
 val writePublishedCoordinates = tasks.register<WritePublishedCoordinates>("writePublishedCoordinates") {
     artifactGroup.set(project.group.toString())
     artifactVersion.set(project.version.toString())
-    junitVersion.set(conventions.versions.junit)
+    junitVersion.set(conventions.versions.junit.asProvider())
     outputDirectory.set(layout.buildDirectory.dir("generated/publishedCoordinates"))
 }
 

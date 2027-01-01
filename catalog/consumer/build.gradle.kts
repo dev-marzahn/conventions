@@ -53,6 +53,28 @@ tasks.register("resolveCatalog") {
     }
 }
 
+tasks.register("checkJunitPlatformVersion") {
+    description = "Checks that the catalog's junit-platform is the version its JUnit BOM gives the JUnit Platform."
+    val junitBom = conventions.junit.bom.get().toString()
+    val launcher = conventions.junit.platform.launcher.get().module
+    val catalogVersion = conventions.versions.junit.platform
+    val bomVersion = platformManagedPoms.incoming.resolutionResult.rootComponent.map { root ->
+        root.dependencies
+            .filterIsInstance<ResolvedDependencyResult>()
+            .mapNotNull { it.selected.moduleVersion }
+            .single { it.module == launcher }
+            .version
+    }
+    doLast {
+        check(catalogVersion.get() == bomVersion.get()) {
+            "The catalog's version junit-platform is ${catalogVersion.get()}, but $junitBom gives the JUnit " +
+                "Platform ${bomVersion.get()}. Set junit-platform to ${bomVersion.get()} in " +
+                "catalog/conventions.versions.toml."
+        }
+        logger.lifecycle("The version junit-platform is ${catalogVersion.get()}, as in $junitBom.")
+    }
+}
+
 tasks.register("checkWrapperVersion") {
     description = "Checks that the wrapper task takes the Gradle version the catalog publishes."
     val expected = providers.gradleProperty("expectedGradleVersion")
