@@ -653,7 +653,7 @@ build. GitHub builds it from the calling job, so call that job `release` and giv
 It differs from the Gradle release build in three ways:
 
 - **The APK isn't signed**, so a signing mistake doesn't show. A module that enables signing needs no key here: without
-  its `keystore.properties`, the toolchain warns and leaves the APK unsigned.
+  its key, the toolchain warns and leaves the APK unsigned.
 - **Detekt doesn't run.**
 - **A Lint warning passes**, unless the module that has it sets `warningsAsErrors` under `settings.android.lint` in its
   `module.yaml`.

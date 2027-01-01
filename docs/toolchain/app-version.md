@@ -1,21 +1,21 @@
-# The app's version on the Kotlin Toolchain fork
+# The app's version and signing on the Kotlin Toolchain fork
 
-The plugin `app-version` gives the code of an app its version, for apps built with the
-[fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). For apps built with Gradle, see
-[the app's version](../plugins.md#the-apps-version).
+An app built with the [fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain) gets its version
+from the plugin `app-version`: in the APK, the AAB, the DMG and its code. Its release is signed with a key from the
+environment, which the fork does without a plugin. For apps built with Gradle, see
+[the app's version](../plugins.md#the-apps-version) and [signing](../plugins.md#signing-the-release-build).
 
 The version comes from the environment variable `CONVENTIONS_VERSION`. It takes the same values as the Gradle property
-`conventionsVersion`, and `AppVersion.NAME` is the `versionName` that [the app's version](../plugins.md#the-apps-version)
+`conventionsVersion`, with the `versionName` and `versionCode` that [the app's version](../plugins.md#the-apps-version)
 lists for each. That section also has the format and its limits. An empty variable fails the build.
 
-## Using it
+## Setting the version
 
 These steps start from a project whose `project.yaml` lists the plugin's module under `plugins`, as
 [`toolchain/project.yaml`](../../toolchain/project.yaml) does.
 
 1. Pick one module that every module reading the version is or depends on, such as the app's shared multiplatform
-   library. Enable the plugin in its `module.yaml`, and in no other module: each module that enables it gets its own
-   class of the same name.
+   library. Enable the plugin in its `module.yaml`:
 
    ```yaml
    plugins:
@@ -38,14 +38,80 @@ These steps start from a project whose `project.yaml` lists the plugin's module 
      - //shared
    ```
 
-3. Name the version when you build one:
+3. Enable the plugin in each `android/app` module, and in each `jvm/app` module that is packaged as a DMG. If the module
+   isn't the one from step 1, turn off `generateCode`. Otherwise it gets a second class `AppVersion`, and the release
+   build of an Android app fails with `AppVersion is defined multiple times`.
+
+   ```yaml
+   plugins:
+     app-version:
+       enabled: true
+       generateCode: false
+   ```
+
+4. Name the version in the shell you build from:
 
    ```sh
-   CONVENTIONS_VERSION=102.11.0 ./kotlin build
+   export CONVENTIONS_VERSION=102.11.0
    ```
+
+   Then build the package. Substitute your modules' names for `android-app` and `desktop-app`:
+
+   | Package | Command |
+   | --- | --- |
+   | APK | `./kotlin build -m android-app -v release` |
+   | AAB | `./kotlin package -m android-app` |
+   | DMG, on a Mac | `./kotlin package -m desktop-app --format=dmg` |
 
 `NAME` is a `const val`. A build with another version compiles the modules that read it again, without a clean build. A
 build with the same version doesn't.
+
+### The version of each package
+
+| Package | Version |
+| --- | --- |
+| APK and AAB, of every variant | The `versionName` and `versionCode` of `CONVENTIONS_VERSION`. They replace those under `settings.android`. |
+| DMG | The three numbers alone: `102.11.0` for `102.11.0+5.abc1234`. They replace `settings.jvm.desktopApp.version`. |
+| DMG of a version below `1.0.0`, such as the `0.0.0` of a build without the variable | `settings.jvm.desktopApp.version`, by default `1.0.0`, because the first number of a DMG's version must be at least 1 |
+
+The fork builds one APK for all ABIs, so its `versionCode` has nothing added for an ABI, unlike
+[a Gradle build that splits by ABI](../plugins.md#how-versioncodes-are-ordered).
+
+## Signing the release
+
+Name the four variables in the `module.yaml` of the `android/app` module:
+
+```yaml
+settings:
+  android:
+    signing:
+      environment:
+        storeFile: ANDROID_KEYSTORE_FILE
+        storePassword: ANDROID_KEYSTORE_PASSWORD
+        keyAlias: ANDROID_KEY_ALIAS
+        keyPassword: ANDROID_KEY_PASSWORD
+```
+
+These are names, not values: never write a password there. What each variable holds, and what a blank one means, is
+[the same as with Gradle](../plugins.md#signing-the-release-build).
+
+- **All four set**: the release APK and AAB are signed with that key.
+- **None set**: they are unsigned, and the build warns `The app is not signed`.
+- **Some set**: the release build fails with
+  `some of the environment variables with its key are not set:` and each missing name.
+
+The debug build keeps the debug key in all three cases. A variant based on `release` is signed like the release, unless
+it has its own `signing`. A `smoke` variant therefore names the debug key:
+
+```yaml
+variants:
+  smoke:
+    basedOn: release
+    signing: debug
+```
+
+[`toolchain/samples/app-version-android`](../../toolchain/samples/app-version-android/module.yaml) and
+[`toolchain/samples/app-version-desktop`](../../toolchain/samples/app-version-desktop/module.yaml) have the whole setup.
 
 ## What differs from Gradle
 
@@ -53,4 +119,5 @@ build with the same version doesn't.
 | --- | --- | --- |
 | Where the version comes from | The Gradle property `conventionsVersion` | The environment variable `CONVENTIONS_VERSION` |
 | The app's code | Gets no version from the plugin | Reads `AppVersion.NAME` |
-| The `versionName` and `versionCode` of the APK | Set by `conventions.android-app` | Those under `settings.android` in the app's `module.yaml`; the plugin doesn't set them |
+| The app's own `versionCode` | Replaces the shared one | Is replaced by the shared one |
+| The names of the signing variables | Set by `conventions.android-app` | In the app's `module.yaml` |
