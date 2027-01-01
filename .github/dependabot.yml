@@ -5,6 +5,7 @@ updates:
       - "/"
       - "/.github/android-apk/tests/sandbox/.github/workflows"
       - "/.github/command-setup"
+      - "/.github/kotlin-setup"
       - "/.github/prerelease/tests/sandbox-promotion/.github/workflows"
       - "/.github/release-gating/emulator"
       - "/.github/release-gating/tests"

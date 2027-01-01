@@ -1,0 +1,8 @@
+modules:
+  - healthy
+  - library
+  - library-with-lint-error
+  - library-with-missing-class
+  - lint-error
+  - r8-and-lint-error
+  - r8-error

@@ -16,7 +16,13 @@ SECONDS_BEFORE_THE_COMMANDS = 60
 SECONDS_PER_CHECKOUT = 10
 CONTEXT = re.compile(r"\b(?:github|jobs?|inputs|steps|needs|matrix)\.[\w.-]+")
 STATUS_FUNCTION = re.compile(r"\b(?:cancelled|failure)\(\)")
-TOOLCHAIN = ("oven-sh/setup-bun@", "actions/setup-node@", "actions/setup-java@", "gradle/actions/setup-gradle@")
+SIMULATED_SETUP = (
+    "actions/cache@",
+    "actions/setup-java@",
+    "actions/setup-node@",
+    "gradle/actions/setup-gradle@",
+    "oven-sh/setup-bun@",
+)
 
 
 class Runner:
@@ -59,6 +65,7 @@ class Runner:
         shutil.rmtree(self.workspace.parent, ignore_errors=True)
         self.workspace.mkdir(parents=True)
         self.exported = {}
+        self.github["job"] = name
         self.checked_out_at = time.time() - SECONDS_BEFORE_THE_COMMANDS
         succeeded, steps = self.run_steps(job["steps"], context, self.workflow_env)
         result = "success" if succeeded else "failure"
@@ -93,12 +100,13 @@ class Runner:
         if uses.startswith("actions/upload-artifact@"):
             self.upload(given)
             return True, {}
-        if uses.startswith(TOOLCHAIN):
+        if uses.startswith(SIMULATED_SETUP):
             print(f"set up {uses.partition('@')[0]} {json.dumps(given)}", flush=True)
             return True, {}
         if uses:
             return self.run_action(self.workspace / uses, given, env)
-        return self.run_script(step["run"], env | action_env)
+        folder = self.workspace / self.fill(step.get("working-directory", "."), context)
+        return self.run_script(step["run"], folder, env | action_env)
 
     def run_action(self, folder, given, env):
         action = yaml.safe_load((folder / "action.yml").read_text())
@@ -112,7 +120,7 @@ class Runner:
         outputs = {name: output["value"] for name, output in action.get("outputs", {}).items()}
         return succeeded, self.fill_all(outputs, {"steps": steps})
 
-    def run_script(self, script, env):
+    def run_script(self, script, folder, env):
         if "${{" in script:
             raise ValueError(f"an expression in a script: {script}")
         files = {name: Path(os.environ["RUNNER_TEMP"], name) for name in ("GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH")}
@@ -120,7 +128,7 @@ class Runner:
             file.write_text("")
         ran = subprocess.run(
             ["bash", "-eo", "pipefail", "-c", script],
-            cwd=self.workspace,
+            cwd=folder,
             env=os.environ | self.exported | env | {name: str(file) for name, file in files.items()},
         )
         self.exported |= settings_in(files["GITHUB_ENV"])
