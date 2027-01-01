@@ -1,0 +1,102 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "detekt",
+    "version": "111.2.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "kotlinToolchain": {
+      "version": "100.3.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "detekt-111.2.0.jar",
+          "url": "detekt-111.2.0.jar",
+          "size": 77938,
+          "sha512": "a6f4d781a0499f732dfa3f971e16756d08dbc33887c799b4d78689645f6de616d05932671b0e9c320bdebec7eee12570539bd3b6982eb9ea3ef9153ee27c1e2c",
+          "sha256": "3b9287e341f488aa92ac38da883266b1dbcf5b1cc936ef510f6d9cc12c4a3666",
+          "sha1": "71805af14cd8f776c1a18cf0ac387747c6028d60",
+          "md5": "26d85354debe69229e504261dffca77c"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "com.github.dev-marzahn.conventions",
+          "module": "detekt-rules",
+          "version": {
+            "requires": "111.2.0"
+          }
+        },
+        {
+          "group": "dev.detekt",
+          "module": "detekt-api",
+          "version": {
+            "requires": "2.0.0-alpha.8"
+          }
+        },
+        {
+          "group": "dev.detekt",
+          "module": "detekt-tooling",
+          "version": {
+            "requires": "2.0.0-alpha.8"
+          }
+        },
+        {
+          "group": "dev.detekt",
+          "module": "detekt-cli",
+          "version": {
+            "requires": "2.0.0-alpha.8"
+          }
+        },
+        {
+          "group": "org.snakeyaml",
+          "module": "snakeyaml-engine",
+          "version": {
+            "requires": "3.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "detekt-111.2.0.jar",
+          "url": "detekt-111.2.0.jar",
+          "size": 77938,
+          "sha512": "a6f4d781a0499f732dfa3f971e16756d08dbc33887c799b4d78689645f6de616d05932671b0e9c320bdebec7eee12570539bd3b6982eb9ea3ef9153ee27c1e2c",
+          "sha256": "3b9287e341f488aa92ac38da883266b1dbcf5b1cc936ef510f6d9cc12c4a3666",
+          "sha1": "71805af14cd8f776c1a18cf0ac387747c6028d60",
+          "md5": "26d85354debe69229e504261dffca77c"
+        }
+      ]
+    }
+  ]
+}

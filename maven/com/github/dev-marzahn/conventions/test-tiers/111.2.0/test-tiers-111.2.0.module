@@ -1,0 +1,88 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "test-tiers",
+    "version": "111.2.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "kotlinToolchain": {
+      "version": "100.3.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "test-tiers-111.2.0.jar",
+          "url": "test-tiers-111.2.0.jar",
+          "size": 57211,
+          "sha512": "2f8bbcc549cad3ee2c0dc8a2f5ae0432d11717195397ed3dc7469b0f053ebab53d636ebce4bb86384cc5a1883f13d289bfa97949f8e2d990c1c5be4e482e07d0",
+          "sha256": "78cb6ee9d3a44b0057796fb34554e692948670397399ea2053d5037aa05c194a",
+          "sha1": "8f41499ab25532408609f81e8fa9ec66f2962e52",
+          "md5": "c5d6a9aaf248ee38cde4ece3977e0cdc"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "com.github.dev-marzahn.conventions",
+          "module": "testing",
+          "version": {
+            "requires": "111.2.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-serialization-json-jvm",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-serialization-core-jvm",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "test-tiers-111.2.0.jar",
+          "url": "test-tiers-111.2.0.jar",
+          "size": 57211,
+          "sha512": "2f8bbcc549cad3ee2c0dc8a2f5ae0432d11717195397ed3dc7469b0f053ebab53d636ebce4bb86384cc5a1883f13d289bfa97949f8e2d990c1c5be4e482e07d0",
+          "sha256": "78cb6ee9d3a44b0057796fb34554e692948670397399ea2053d5037aa05c194a",
+          "sha1": "8f41499ab25532408609f81e8fa9ec66f2962e52",
+          "md5": "c5d6a9aaf248ee38cde4ece3977e0cdc"
+        }
+      ]
+    }
+  ]
+}

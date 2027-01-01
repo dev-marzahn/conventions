@@ -1,0 +1,81 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "copy-paste",
+    "version": "111.2.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "kotlinToolchain": {
+      "version": "100.3.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "copy-paste-111.2.0.jar",
+          "url": "copy-paste-111.2.0.jar",
+          "size": 33540,
+          "sha512": "016f8508740c8091a8b687c7e34709ffb5d048340fc9b3485ae63b99d487854d31b8bd4b240d2a25ee986b30b3238482c1fa0a71332025ec2db19952fd3cf5ba",
+          "sha256": "466fe9b7f092f6b9a76e0bc25e15c5b1acfaddd0622c715de0a35fe97c9c60a4",
+          "sha1": "62ae729b55832e73fdbfc61f248264dc22c98c4f",
+          "md5": "dc8c84980553be29e49b7cdd008bd18f"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "net.sourceforge.pmd",
+          "module": "pmd-kotlin",
+          "version": {
+            "requires": "7.30.0"
+          }
+        },
+        {
+          "group": "org.slf4j",
+          "module": "slf4j-nop",
+          "version": {
+            "requires": "1.7.36"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "copy-paste-111.2.0.jar",
+          "url": "copy-paste-111.2.0.jar",
+          "size": 33540,
+          "sha512": "016f8508740c8091a8b687c7e34709ffb5d048340fc9b3485ae63b99d487854d31b8bd4b240d2a25ee986b30b3238482c1fa0a71332025ec2db19952fd3cf5ba",
+          "sha256": "466fe9b7f092f6b9a76e0bc25e15c5b1acfaddd0622c715de0a35fe97c9c60a4",
+          "sha1": "62ae729b55832e73fdbfc61f248264dc22c98c4f",
+          "md5": "dc8c84980553be29e49b7cdd008bd18f"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "app-version",
+    "version": "111.2.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "kotlinToolchain": {
+      "version": "100.3.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "app-version-111.2.0.jar",
+          "url": "app-version-111.2.0.jar",
+          "size": 14412,
+          "sha512": "aa6a169af3e953bdcf19d2ca68260ed757f1f6360dd48f627be2721ea79edf2eeb8035253977cb90ad623c119a336253727a1d406d5e3c78d7e1f84ff20be258",
+          "sha256": "a3211ac58b668aafcf1031fc56a40a3a128a8ad6509ec0b92213386b91fe0893",
+          "sha1": "4684806ce31ab55859b79dff83ae035fe65fefab",
+          "md5": "2e9803d411b87e6b757d23314df3bd06"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "app-version-111.2.0.jar",
+          "url": "app-version-111.2.0.jar",
+          "size": 14412,
+          "sha512": "aa6a169af3e953bdcf19d2ca68260ed757f1f6360dd48f627be2721ea79edf2eeb8035253977cb90ad623c119a336253727a1d406d5e3c78d7e1f84ff20be258",
+          "sha256": "a3211ac58b668aafcf1031fc56a40a3a128a8ad6509ec0b92213386b91fe0893",
+          "sha1": "4684806ce31ab55859b79dff83ae035fe65fefab",
+          "md5": "2e9803d411b87e6b757d23314df3bd06"
+        }
+      ]
+    }
+  ]
+}
