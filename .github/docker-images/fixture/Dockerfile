@@ -1,4 +1,4 @@
-FROM mirror.gcr.io/library/busybox:1.37.0 AS server
+FROM mirror.gcr.io/library/busybox:1.38.0 AS server
 COPY www /www
 CMD ["httpd", "-f", "-v", "-p", "8080", "-h", "/www"]
 
