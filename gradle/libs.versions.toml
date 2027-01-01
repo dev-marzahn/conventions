@@ -3,7 +3,7 @@ kotlin = "2.5.0"
 detekt = "2.0.0-alpha.8"
 
 [libraries]
-asm-commons = { module = "org.ow2.asm:asm-commons", version = "9.11" }
+asm-commons = { module = "org.ow2.asm:asm-commons", version = "9.11.1" }
 assertj = { module = "org.assertj:assertj-core", version = "3.27.7" }
 bcpg = { module = "org.bouncycastle:bcpg-jdk18on", version = "1.87" }
 detekt-api = { module = "dev.detekt:detekt-api", version.ref = "detekt" }
