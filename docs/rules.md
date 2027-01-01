@@ -328,7 +328,8 @@ For platform members newer than `minSdk`, the rule checks:
 
 - a call, including a constructor call and a superclass constructor
   (`class P : Device("x")`, `object : Device("x") {}`, `super("x")`);
-- a field or constant;
+- an instance field, or a static field the app reads when it runs, such as
+  `Build.SOC_MODEL` or the enum entry `Bitmap.CompressFormat.WEBP_LOSSY`;
 - a Java getter or setter used as a property: `d.level = 1` checks the
   setter, `d.level++` and `d.level += 1` check both;
 - an operator that resolves to a platform method: `d + 2`, `-d`, `d[0]`,
@@ -336,9 +337,9 @@ For platform members newer than `minSdk`, the rule checks:
 - a member of a mapped Kotlin type, checked against its Java class:
   `MutableList.removeFirst()` against `java.util.List`.
 
-`NewApi` distinguishes overloads by their full JVM descriptors. For a method
-or field, lookup starts at the nearest platform class of the dispatch
-receiver. For constructors and calls without a receiver, it starts at the
+`NewApi` distinguishes overloads by their full JVM descriptors. For an
+instance method or field, lookup starts at the nearest platform class of the
+dispatch receiver. For constructors and static members, it starts at the
 declaring class.
 
 If the class declares the signature, `NewApi` uses the later of the class
@@ -352,8 +353,21 @@ inherits the member. If the class inherits a method only from a supertype
 newer than `minSdk`, `NewApi` flags the unguarded call. Constructors are
 never inherited.
 
-Import lines, class references on their own and `Build.VERSION_CODES`
-constants are never flagged.
+A platform constant is never flagged, whatever its API level: a
+`static final` primitive or string with a fixed value, such as
+`Manifest.permission.POST_NOTIFICATIONS`, `Intent.ACTION_CREATE_NOTE` or
+`Build.VERSION_CODES.TIRAMISU`. The compiler copies its value into the app,
+so reading it can't crash. An older device may still not know the permission
+or action it names.
+
+A static method is checked when its class is outside the `java.*` packages,
+such as `Environment.getStorageDirectory()`. A static method of a `java.*`
+class is never flagged: the Android build backports many of them, such as
+`List.of` and `Math.floorMod`, and the rule can't tell which. For the same
+reason, `Build.VERSION.SDK_INT_FULL`, `Build.getMajorSdkVersion()` and
+`Build.getMinorSdkVersion()` are never flagged.
+
+Import lines and class references on their own are never flagged.
 
 ### What keeps it silent
 

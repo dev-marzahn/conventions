@@ -5,7 +5,7 @@ public class Device implements Stoppable {
     public void set(int index, int value) {}
     public int plus(int n) { return n; }
     public int unaryMinus() { return 0; }
-    public static final String MODE = "modern";
+    public static String MODE = "modern";
     public int state;
     public Device() {}
     public Device(String name) {}
