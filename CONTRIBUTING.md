@@ -101,8 +101,16 @@ The two builds share these files:
 | The detekt rules | `rules/src/main` | `toolchain/plugins/detekt-rules/src/main` links to it |
 | The shared detekt configs | `plugins/src/main/resources/dev/marzahn/conventions/gradle/` | `toolchain/plugins/detekt/resources/` links to them |
 
-A change to one of them can break both builds, so check both. Run the project
-in `toolchain/` from its folder:
+A change to one of them can break both builds, so check both.
+
+The Compose rules are not shared this way. The sample `detekt-compose` takes
+them from the published catalog at the release pinned under `catalogs` in
+`toolchain/project.yaml`, so a change to `compose-rules` in
+`catalog/conventions.versions.toml` isn't checked there before it is released.
+Renovate doesn't update this pin. After a release that changes `compose-rules`,
+raise it by hand and run the checks below.
+
+Run the project in `toolchain/` from its folder:
 
 ```sh
 cd toolchain

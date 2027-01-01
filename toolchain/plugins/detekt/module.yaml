@@ -1,5 +1,8 @@
 product: jvm/amper-plugin
 
+pluginInfo:
+  settingsClass: dev.marzahn.conventions.toolchain.detekt.DetektSettings
+
 dependencies:
   - //plugins/detekt-rules
   - $libs.detekt.api

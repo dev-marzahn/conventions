@@ -1,9 +1,16 @@
 package dev.marzahn.conventions.toolchain.detekt
 
 import java.nio.file.Path
+import org.jetbrains.amper.plugins.Classpath
 import org.jetbrains.amper.plugins.Configurable
+import org.jetbrains.amper.plugins.Dependency
 import org.jetbrains.amper.plugins.PlatformClasspaths
 import org.jetbrains.amper.plugins.PlatformSources
+
+@Configurable
+interface DetektSettings {
+    val ruleSets: List<Dependency> get() = emptyList()
+}
 
 @Configurable
 interface ModuleCode {
@@ -15,6 +22,7 @@ interface ModuleCode {
     val classpaths: PlatformClasspaths
     val minSdk: String
     val compiler: CompilerSettings
+    val ruleSets: Classpath
 }
 
 @Configurable

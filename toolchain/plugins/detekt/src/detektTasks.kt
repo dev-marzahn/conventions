@@ -108,11 +108,15 @@ private fun ModuleCode.arguments(
         "--build-upon-default-config",
         "--analysis-mode", "full",
         "--classpath", (ownClasses + analysis.libraries).asPath(),
-    ) + compiler.detektArguments() + "--" + listOfNotNull(
-        "-Xfriend-paths=${ownClasses.joinToString(",")}",
-        "-Xmulti-platform".takeIf { isMultiplatform },
-        "-no-jdk".takeIf { analysis.platform == Platform.Android },
-    ) + compiler.compilerArguments(analysis.isTest)
+    ) + ruleSets.resolvedFiles.flatMap { listOf("--plugins", it.pathString) } +
+        compiler.detektArguments() +
+        "--" +
+        listOfNotNull(
+            "-Xfriend-paths=${ownClasses.joinToString(",")}",
+            "-Xmulti-platform".takeIf { isMultiplatform },
+            "-no-jdk".takeIf { analysis.platform == Platform.Android },
+        ) +
+        compiler.compilerArguments(analysis.isTest)
 }
 
 private fun copyBaselines(from: Path, to: Path) {
