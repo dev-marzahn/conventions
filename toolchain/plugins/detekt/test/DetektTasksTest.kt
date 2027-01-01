@@ -158,6 +158,26 @@ class DetektTasksTest {
     }
 
     @Test
+    fun `a file directly in a source folder may name a package, unless the project or the module forbids it`() {
+        val library = module(jvmLibrary)
+        library.write("src/Size.kt", "package app\n\nfun size(text: String): Int = text.length\n")
+        library.write("test/SizeTest.kt", "package app\n\nfun tested(text: String): Int = text.length\n")
+        fun ruleSetTo(active: Boolean) = "naming:\n  InvalidPackageDeclaration:\n    active: $active\n"
+        val reported = listOf(
+            "main: src/Size.kt InvalidPackageDeclaration",
+            "test: test/SizeTest.kt InvalidPackageDeclaration",
+        )
+        assertEquals(emptyList(), library.findings())
+
+        library.writeForProject("config/detekt/detekt.yml", ruleSetTo(active = true))
+        assertEquals(reported, library.findings())
+
+        library.writeForProject("config/detekt/detekt.yml", ruleSetTo(active = false))
+        library.write("detekt.yml", ruleSetTo(active = true))
+        assertEquals(reported, library.findings())
+    }
+
+    @Test
     fun `a rule that leaves tests out does so in every test folder, and the project can turn it back on`() {
         val library = module(jvmAndAndroidLibrary)
         library.write("src@jvm/app/First.kt", "package app\n\nfun first(text: String?): Char = text!![0]\n")
