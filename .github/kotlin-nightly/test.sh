@@ -22,13 +22,14 @@ nightly() {
 }
 every_command='do fast-check on no channel, CI=true
 do heavy-tests on nightly, CI=true
-check lint on nightly, CI=true'
+check lint -v debug on nightly, CI=true
+check lint -v release on nightly, CI=true'
 
 nightly passes 'a nightly where everything passes'
 calls_are "$every_command"
 log_has 'output tested=true'
 
-for command in 'do heavy-tests' 'check lint'; do
+for command in 'do heavy-tests' 'check lint -v debug' 'check lint -v release'; do
   failing=$command nightly fails "a nightly where only ./kotlin $command fails"
   calls_are "$every_command"
 done

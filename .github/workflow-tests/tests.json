@@ -74,6 +74,7 @@
     ],
     "Checks": [
       { "script": ".github/workflow-tests/test.sh" },
+      { "script": ".github/links/test_links.py", "reads": ["."] },
       { "script": ".github/pr-size/test.sh" },
       { "script": ".github/runner-retry/test.sh", "reads": [".github/prerelease/gh-call.sh"] },
       {

@@ -8,7 +8,7 @@ on:
         type: boolean
         default: true
       lint:
-        description: Whether to run Android Lint on every module; false for a project without an Android module, which has no such check
+        description: Whether to run Android Lint on the debug and the release variant of every module; false for a project without an Android module, which has no such check
         type: boolean
         default: true
       device-test-module:
@@ -171,9 +171,14 @@ jobs:
       - uses: ./.release-gating/.github/kotlin-setup
         with:
           working-directory: ${{ inputs.working-directory }}
-      - name: Run Android Lint on every module
+      - name: Run Android Lint on the debug variant of every module
+        id: lint-debug
         working-directory: ${{ inputs.working-directory }}
-        run: ./kotlin check lint
+        run: ./kotlin check lint -v debug
+      - name: Run Android Lint on the release variant of every module
+        if: ${{ !cancelled() && steps.lint-debug.outcome != 'skipped' }}
+        working-directory: ${{ inputs.working-directory }}
+        run: ./kotlin check lint -v release
 
   device-tests:
     name: Run the device tests on API ${{ matrix.api-level }}
