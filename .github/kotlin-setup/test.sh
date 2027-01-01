@@ -27,7 +27,7 @@ differs() { [ -n "$2" ] && [ -n "$3" ] && [ "$2" != "$3" ] || complain "$1 staye
 git init -q -b main "$work/remote"
 cd "$work/remote"
 event=$(jq -n --arg clone_url "file://$work/remote" '{repository: {$clone_url}}')
-export GITHUB_SHA ANDROID_HOME="$work/android-sdk"
+export GITHUB_SHA ANDROID_HOME="$work/android-sdk" ImageVersion=1
 install_android_sdk 1
 mkdir src
 cp "$here/tests/fake-kotlin.sh" kotlin
@@ -52,6 +52,10 @@ same 'the key of the downloads' "$downloads" "$(key_of downloads)"
 same 'the key of the results' "$results" "$(key_of results)"
 same 'the time of a file' "$main_dated" "$(date_of main.kt)"
 differs 'the time of a link, whose target can change' "$link_dated" "$(date_of points-to-linked.kt)"
+
+ImageVersion=2 check passes 'the same files on a machine with another image'
+differs 'the key of the results, which are saved only under a new key' "$results" "$(key_of results)"
+log_has "\"restore-keys\": \"${results%-*-}-\""
 
 echo 'fun two() {}' >src/linked.kt
 commit_as_head 'a source changed, but not its size'

@@ -131,7 +131,7 @@ the toolchain starts with none of them.
 | --- | --- |
 | The toolchain itself | The same version |
 | Its downloads, such as libraries and compilers | Those for the same module, template, project and `libs.versions.toml` files, or else the latest ones |
-| The build results in `build/` | Those of the same files, or else the latest ones |
+| The build results in `build/` | Those of the same files on the same version of GitHub's machine image, or else the latest ones |
 
 The toolchain compiles a module again when a file that it read has another time than in the last run. A checkout gives
 every file the current time, and GitHub's machines differ in the times of the same Android SDK. The workflow therefore
