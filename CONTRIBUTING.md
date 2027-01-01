@@ -33,6 +33,7 @@ consumer pins it is in the [README](README.md).
 | Dependabot for SHA-pinned GitHub Actions | `.github/dependabot.yml` | [Dependency updates](#dependency-updates) |
 | Renovate for this repo | `.github/renovate.json` | [Dependency updates](#dependency-updates) |
 | Drift check | `keeping-up/`, `.github/workflows/drift.yml` | [docs/keeping-up.md](docs/keeping-up.md#the-drift-check) |
+| Plugins for the Kotlin Toolchain fork, with sample modules to run them on | `toolchain/` | [The project in `toolchain/`](#the-project-in-toolchain) |
 
 Each Gradle module but `keeping-up` is one published artifact. The group is JitPack's own for
 a multi-module repo, `com.github.dev-marzahn.conventions`: it needs no domain
@@ -70,7 +71,8 @@ auto-merges those updates.
 You need JDK 17 or newer, Node.js with `npm` and `npx` (the version is in
 [the drift check's tests](docs/keeping-up.md#tests)), GnuPG (`gpg`), and an Android SDK with
 platforms 36 and 37.1, named by `ANDROID_HOME` or by `sdk.dir` in the repo's
-`local.properties`. The `check` job of a pull request runs this command:
+`local.properties`. The `check` job of a pull request runs this command, then
+builds and checks [the project in `toolchain/`](#the-project-in-toolchain):
 
 ```sh
 ./gradlew build publishToMavenLocal
@@ -84,6 +86,63 @@ version `dev`. Published bytecode targets Java 17.
 To try a change in a consumer before it is tagged, run the check and point
 the consumer at `mavenLocal()` with version `dev`.
 
+### The project in `toolchain/`
+
+`toolchain/` is a project of its own, built without Gradle by a
+[fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain).
+The two builds share these files:
+
+| What | Where it is | Who else reads it |
+| --- | --- | --- |
+| The versions | `gradle/libs.versions.toml` | `toolchain/gradle/libs.versions.toml` links to it |
+| The code of the copy-paste check | `toolchain/plugins/copy-paste/src/shared` | The Gradle module `plugins` compiles it |
+| The detekt rules | `rules/src/main` | `toolchain/plugins/detekt-rules/src/main` links to it |
+| The shared detekt configs | `plugins/src/main/resources/dev/marzahn/conventions/gradle/` | `toolchain/plugins/detekt/resources/` links to them |
+
+A change to one of them can break both builds, so check both. Run the project
+in `toolchain/` from its folder:
+
+```sh
+cd toolchain
+./kotlin build
+./kotlin check
+```
+
+`./kotlin` downloads the version of the fork that it names, and the Java,
+Android SDK packages and libraries that the build needs. `check` runs the
+tests, Android Lint and the checks of the plugins; `./kotlin check <name>` runs
+one of them, and `./kotlin show checks` lists them. On Linux, the build leaves
+out the iOS code.
+
+The fork doesn't read `local.properties`. It installs the Android SDK packages
+into the folder that `ANDROID_HOME` names, else `ANDROID_SDK_ROOT`, else the
+system's default: `~/Library/Android/sdk` on macOS, `~/Android/Sdk` on Linux,
+`%LOCALAPPDATA%\Android\Sdk` on Windows. If a package's license isn't accepted
+there yet, the build asks you in the terminal to review and accept it. Without
+an interactive terminal, as in CI, or if you decline, it stops and names the
+license.
+
+| What | Where |
+| --- | --- |
+| A plugin | `plugins/<name>/`, and its line under `plugins` in `project.yaml` |
+| The modules every plugin is tried on: a JVM library, an Android app and a multiplatform library | `samples/jvm-library/`, `samples/android-app/`, `samples/kmp-library/` |
+| A module only one plugin needs | `samples/<plugin name>-<what it shows>/`, since two modules can't have the same folder name |
+| The docs of a plugin | `docs/toolchain/<plugin name>.md`, from the repo's root |
+
+`project.yaml` finds the modules in `plugins/` and `samples/` by itself. A
+plugin runs only on the modules that enable it, under `plugins` in their
+`module.yaml`.
+
+To run the project on a fork built from source, clone the fork with its whole
+history and call its `kotlin-from-sources` in place of `./kotlin`. It builds
+the fork when its sources changed, and writes to `build-from-sources/` instead
+of `build/`:
+
+```sh
+cd toolchain
+/path/to/kotlin-toolchain/kotlin-from-sources check
+```
+
 ## Testing
 
 A pull request runs the tests that fit in 5 minutes. The nightly of this repo
@@ -92,6 +151,7 @@ runs every test on `main`:
 | Tests | On a pull request | In the nightly | Locally |
 | --- | --- | --- | --- |
 | The Gradle build, without the sample builds | All, in the job `check` | All | `./gradlew build publishToMavenLocal` |
+| [The project in `toolchain/`](#the-project-in-toolchain) | All, in the job `check` | All | `./kotlin build` and `./kotlin check`, in `toolchain/` |
 | The plugins' sample builds | None | All | `./gradlew :plugins:sampleBuildTest`, for one class with `--tests <class>` |
 | The workflow tests | Those that [read a changed file](docs/workflows.md#testing-a-change) | All | `.github/workflow-tests/workflow-tests.py run <script>...` |
 

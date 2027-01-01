@@ -1,0 +1,7 @@
+modules:
+  - plugins/*
+  - samples/*
+
+plugins:
+  - //plugins/copy-paste
+  - //plugins/detekt

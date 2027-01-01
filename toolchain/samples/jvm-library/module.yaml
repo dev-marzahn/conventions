@@ -1,0 +1,9 @@
+product: jvm/lib
+
+settings:
+  jvm:
+    release: 17
+
+plugins:
+  copy-paste: enabled
+  detekt: enabled

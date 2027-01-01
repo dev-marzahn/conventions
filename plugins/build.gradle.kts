@@ -20,7 +20,7 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:${conventions.versions.kotlin.get()}")
     implementation("com.android.tools.build:gradle:${conventions.versions.agp.get()}")
     implementation("dev.detekt:detekt-gradle-plugin:${libs.versions.detekt.get()}")
-    implementation("net.sourceforge.pmd:pmd-kotlin:7.30.0") {
+    implementation(libs.pmd.kotlin) {
         exclude(group = "nl.stokpop.typemapper")
     }
     implementation("org.ow2.asm:asm-commons:9.11")
@@ -69,8 +69,15 @@ val writePublishedCoordinates = tasks.register<WritePublishedCoordinates>("write
     outputDirectory.set(layout.buildDirectory.dir("generated/publishedCoordinates"))
 }
 
+val sharedWithToolchain = rootProject.layout.projectDirectory.dir("toolchain/plugins/copy-paste/src/shared")
+
 kotlin.sourceSets.main {
     kotlin.srcDir(writePublishedCoordinates)
+    kotlin.srcDir(sharedWithToolchain)
+}
+
+detekt {
+    source.from(sharedWithToolchain)
 }
 
 val checkoutRepository = file(publishing.repositories.named<MavenArtifactRepository>("checkout").get().url)

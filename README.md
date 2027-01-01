@@ -21,6 +21,8 @@ It is internal: built for those apps alone, with no promise of support or stabil
 | The action that sets flaky tests aside in a Vitest repo | `dev-marzahn/conventions/.github/flaky-tests` | [Flaky tests in a Vitest repo](docs/workflows.md#in-a-vitest-repo) |
 | The Android signing action | `dev-marzahn/conventions/.github/android-signing` | [Signing](docs/workflows.md#signing) |
 | The drift check `drift.yml` | `dev-marzahn/conventions/.github/workflows/drift.yml` | [The drift check](docs/keeping-up.md#the-drift-check) |
+| The copy-paste check for the Kotlin Toolchain fork | Not published, in `toolchain/plugins/copy-paste` | [Copy-paste check](docs/toolchain/copy-paste.md) |
+| Detekt for the Kotlin Toolchain fork | Not published, in `toolchain/plugins/detekt` | [Detekt](docs/toolchain/detekt.md) |
 | The Renovate preset | `github>dev-marzahn/conventions` | [The Renovate preset](docs/keeping-up.md#the-renovate-preset) |
 
 ## Pinning a release

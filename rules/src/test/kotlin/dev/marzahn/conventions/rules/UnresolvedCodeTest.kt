@@ -1,5 +1,7 @@
 package dev.marzahn.conventions.rules
 
+import java.io.File
+import java.nio.ByteBuffer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.junit.Rule
@@ -7,6 +9,7 @@ import org.junit.rules.TemporaryFolder
 
 class UnresolvedCodeTest {
     @get:Rule val project = TemporaryFolder()
+    @get:Rule val preReleaseLibrary = TemporaryFolder()
 
     @Test
     fun `each compiler error is reported at its line with its name and message`() {
@@ -56,4 +59,51 @@ class UnresolvedCodeTest {
 
         assertEquals(emptyList(), project.unresolvedCode())
     }
+
+    @Test
+    fun `a class from a pre-release compiler passes, and its use is still checked`() {
+        project.source("main", "Radius", """
+            package app
+
+            import dev.marzahn.conventions.rules.Shape
+
+            val radius: Int = Shape().radius
+            val width = Shape().width
+        """)
+
+        assertEquals(
+            listOf(
+                "Radius.kt:6: detekt can't resolve this code: UNRESOLVED_REFERENCE: " +
+                    "Unresolved reference 'width' on receiver of type 'Shape'.",
+            ),
+            project.unresolvedCode(compiledByPreRelease(Shape::class.java)),
+        )
+    }
+
+    private fun compiledByPreRelease(type: Class<*>): File {
+        val path = "${type.name.replace('.', '/')}.class"
+        val compiled = type.classLoader.getResourceAsStream(path)!!.use { it.readBytes() }
+        val libraries = preReleaseLibrary.newFolder()
+        libraries.resolve(path).apply { parentFile.mkdirs() }.writeBytes(compiled.withPreReleaseFlag())
+        return libraries
+    }
+
+    private fun ByteArray.withPreReleaseFlag(): ByteArray {
+        val flags = Shape::class.java.getAnnotation(Metadata::class.java).extraInt
+        val constant = integerConstant(flags)
+        val position = (0..size - constant.size).single { start ->
+            constant.indices.all { this[start + it] == constant[it] }
+        }
+        return copyOf().also { integerConstant(flags or PRE_RELEASE_FLAG).copyInto(it, position) }
+    }
+
+    private fun integerConstant(value: Int): ByteArray =
+        ByteBuffer.allocate(1 + Int.SIZE_BYTES).put(INTEGER_CONSTANT_TAG).putInt(value).array()
 }
+
+class Shape {
+    val radius = 1
+}
+
+private const val PRE_RELEASE_FLAG = 1 shl 1
+private const val INTEGER_CONSTANT_TAG: Byte = 3

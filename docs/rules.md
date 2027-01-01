@@ -74,6 +74,9 @@ Compiler warnings pass, as do errors that the source suppresses for the compiler
 `@Suppress("UNRESOLVED_REFERENCE")`. One cause can give several findings: after a call that detekt
 can't resolve, code that uses the result can get errors such as `CANNOT_INFER_PARAMETER_TYPE`.
 
+`PRE_RELEASE_CLASS` passes too. The compiler marks the classes of a module as pre-release when its
+language version or a language feature isn't stable yet. Detekt still resolves them.
+
 Code that compiles can still report, because detekt's analysis differs from the compiler's: it lacks
 [generated code from compiler plugins](#generated-serializers), and it
 [mixes the source sets of a KMP module](#expect-and-actual).

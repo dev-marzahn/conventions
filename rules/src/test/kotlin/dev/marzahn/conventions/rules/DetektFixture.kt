@@ -39,10 +39,10 @@ internal fun TemporaryFolder.findingsByRule(
         }
 }
 
-internal fun TemporaryFolder.unresolvedCode(): List<String> {
+internal fun TemporaryFolder.unresolvedCode(vararg libraries: File): List<String> {
     val sharedConfig = System.getProperty("conventions.sharedConfig")
     val args = listOf("--config", sharedConfig, "--run-rule", "conventions:UnresolvedCode")
-    return runDetekt(root, args + fullAnalysis(emptyList())).issues
+    return runDetekt(root, args + fullAnalysis(libraries.toList())).issues
         .sortedWith(compareBy({ it.location.path }, { it.location.source.line }, { it.location.source.column }))
         .map { "${it.location.path.fileName}:${it.location.source.line}: ${it.message}" }
 }

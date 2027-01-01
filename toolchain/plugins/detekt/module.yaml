@@ -1,0 +1,11 @@
+product: jvm/amper-plugin
+
+dependencies:
+  - //plugins/detekt-rules
+  - $libs.detekt.api
+  - $libs.detekt.tooling
+  - $libs.detekt.cli: runtime-only
+  - $libs.snakeyaml.engine
+
+test-dependencies:
+  - $libs.kotlinx.coroutines.core
