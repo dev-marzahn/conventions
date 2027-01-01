@@ -4,9 +4,15 @@ The catalog, `com.github.dev-marzahn.conventions:catalog`, holds the versions th
 Compose Multiplatform, detekt, the libraries more than one app uses, and the Gradle version every consumer's
 wrapper runs. An app's own libraries stay in the app.
 
+How an app uses it depends on what builds the app:
+
+- **Gradle**: the sections marked "Gradle only" below.
+- **The [fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain)**, an app with a `kotlin`
+  script and `module.yaml` files: [On the Kotlin Toolchain fork](#on-the-kotlin-toolchain-fork).
+
 ## Importing it
 
-In `settings.gradle.kts`, add `exclusiveContent` after your existing repositories in `dependencyResolutionManagement`
+**Gradle only.** In `settings.gradle.kts`, add `exclusiveContent` after your existing repositories in `dependencyResolutionManagement`
 (or replace an existing `com.github.dev-marzahn.conventions` `exclusiveContent` block). Keep your other repositories
 and their content filters. The example lists only the repositories the conventions need.
 
@@ -57,6 +63,8 @@ For plugins applied by alias, Gradle uses the repositories in `pluginManagement`
 plugins.
 
 ### Verifying signatures
+
+**Gradle only.** For the fork, see [Checking the signature](#checking-the-signature).
 
 Every artifact in `com.github.dev-marzahn.conventions` (`catalog`, `plugins`, `rules`, `testing`) is PGP-signed on the
 Pages Maven repository. Configure Gradle dependency verification in the consumer. If it already has a
@@ -124,7 +132,7 @@ Merge into the consumer's files instead of replacing them, so its other groups s
 
 ### JitPack fallback
 
-During a GitHub Pages outage, resolve `com.github.dev-marzahn.conventions` from JitPack by passing both flags to
+**Gradle only.** During a GitHub Pages outage, resolve `com.github.dev-marzahn.conventions` from JitPack by passing both flags to
 Gradle:
 
 ```sh
@@ -136,6 +144,8 @@ JitPack does not serve `.asc` signatures, so `-PconventionsRepo=jitpack` alone f
 not only `com.github.dev-marzahn.conventions`. Use it only during a Pages outage.
 
 ## Using the aliases
+
+**Gradle only.** For the fork, see [Using it in module files](#using-it-in-module-files).
 
 Each alias's dashes become dots in its accessor: `ktor-client-core` is `conventions.ktor.client.core`, the plugin
 `kotlin-jvm` is `conventions.plugins.kotlin.jvm`, the version `kotlin` is `conventions.versions.kotlin`.
@@ -166,7 +176,7 @@ The published catalog adds three entries that are not in that file:
 
 ## Adding the app's own entries
 
-Gradle imports the app's `gradle/libs.versions.toml` as `libs` beside `conventions`, with no code in
+**Gradle only.** Gradle imports the app's `gradle/libs.versions.toml` as `libs` beside `conventions`, with no code in
 `settings.gradle.kts`. A `version.ref` there reaches only `libs`'s own versions.
 
 An entry that must follow a shared version goes into the `conventions` block instead, after `from(...)`, where
@@ -181,7 +191,7 @@ create("conventions") {
 
 ## The Gradle version
 
-The version `gradle` is the Gradle release every consumer's wrapper runs. The consumer's root `build.gradle.kts`
+**Gradle only.** The version `gradle` is the Gradle release every consumer's wrapper runs. The consumer's root `build.gradle.kts`
 hands it to the wrapper task:
 
 ```kotlin
@@ -210,6 +220,107 @@ the new distribution's checksum. Pass it to the first run, with the version in p
 The second run, on the same version, keeps the checksum and needs no option. The
 [Renovate preset](keeping-up.md#the-renovate-preset) moves the wrapper in the bump pull request a release brings.
 
+## On the Kotlin Toolchain fork
+
+An app needs version `100.1.0` of the fork or a newer one. `./kotlin --version` prints the app's version, and
+`./kotlin update` replaces the app's `kotlin` and `kotlin.bat` scripts with those of the newest release. If the scripts
+are JetBrains' own, `./kotlin update` doesn't install the fork. Replace both with those of the fork's
+[latest release](https://github.com/dev-marzahn/kotlin-toolchain/releases/latest), in the folder that contains them:
+
+```sh
+curl -fLO https://github.com/dev-marzahn/kotlin-toolchain/releases/latest/download/kotlin
+curl -fLO https://github.com/dev-marzahn/kotlin-toolchain/releases/latest/download/kotlin.bat
+chmod +x kotlin
+```
+
+### Importing it in `project.yaml`
+
+Add this block to the `project.yaml` in the app's root, next to its `modules`. If the file already has `catalogs`, add
+only the entry `conventions` under it. An app that is a single module may have no `project.yaml`: create the file beside
+`module.yaml`, with this block as its whole content.
+
+```yaml
+catalogs:
+  conventions:
+    from: com.github.dev-marzahn.conventions:catalog:X.Y.Z
+    repository: https://dev-marzahn.github.io/conventions/maven
+```
+
+`X.Y.Z` is the [tag you pin](../README.md#pinning-a-release), one of those in the
+[repository's list](https://dev-marzahn.github.io/conventions/maven/com/github/dev-marzahn/conventions/catalog/maven-metadata.xml).
+The `repository` is used for the catalog only. Libraries come from Maven Central, Google's repository and the
+`repositories` in the module files.
+
+### Using it in module files
+
+In a `module.yaml`, `$conventions.<alias>` is a library and `$conventions.versions.<alias>` a version. The dashes of an
+alias become dots: `ktor-client-core` is `$conventions.ktor.client.core`.
+
+To take the Kotlin and Compose versions from the catalog, add these lines to the `settings` of each `module.yaml`, or of
+a template the modules share. Leave out `compose` in a module without Compose:
+
+```yaml
+settings:
+  kotlin:
+    version: $conventions.versions.kotlin
+  compose:
+    enabled: true
+    version: $conventions.versions.compose.multiplatform
+```
+
+Any other setting that is a version takes one the same way. To use a library, add it to the `dependencies` of the
+`module.yaml` that needs it, in place of its coordinates:
+
+```yaml
+dependencies:
+  - $conventions.ktor.client.core
+```
+
+`junit-platform-launcher` has no version of its own. Where you use it, add the JUnit BOM to the same list:
+
+```yaml
+test-dependencies:
+  - bom: $conventions.junit.bom
+  - $conventions.junit.platform.launcher
+```
+
+The [libraries and versions](../catalog/conventions.versions.toml) are the same as for Gradle. The fork ignores the
+catalog's `[plugins]`. The app's own libraries go into a `libs.versions.toml` in the app's root, and module files use them
+as `$libs.<alias>`.
+
+### Checking the signature
+
+Without this step, a build checks the catalog only against the checksum in the same repository. That doesn't detect
+someone who replaced both. Add the key that signs every release of this repo:
+
+1. In the app's root, beside `project.yaml`, create the folder `trusted-keys`.
+2. Copy [`keys/conventions-release.asc`](../keys/conventions-release.asc) from this repo into it as
+   `com.github.dev-marzahn.conventions.asc`. The fork reads the group from the file's name.
+3. Compare the key's fingerprint with `BBC2A0C3AAE6A5C2D5B1A974F77E4B8C7C9EAF0E`:
+
+   ```sh
+   gpg --show-keys trusted-keys/com.github.dev-marzahn.conventions.asc
+   ```
+
+4. Commit the file.
+
+From then on, the build refuses every file of `com.github.dev-marzahn.conventions` that isn't signed with this key, also
+one that is already in the cache. A new `X.Y.Z` needs no change to the key.
+
+Only this group is checked. Third-party libraries need no entry, and their signatures are not checked.
+
+### When a build refuses a file
+
+The message names the catalog, its version and the repository.
+
+| Message | What to do |
+| --- | --- |
+| `… was changed after it was signed` | Don't use the file, and don't remove the key to get past it. If the message ends with `refused file:` and a path, the file is in the cache of your machine: delete the folder that contains it and build again, which downloads it again. If the build still refuses it, the file in the repository was changed: [report it](https://github.com/dev-marzahn/conventions/issues), and stay on a release that builds. |
+| `… has no matching checksum for the catalog …` | The download is damaged or the file in the repository was changed. Build again. If it is refused again, report it. |
+| `… is signed with another key than this project expects` | Compare the app's file in `trusted-keys` with [`keys/conventions-release.asc`](../keys/conventions-release.asc). If they differ, copy the key again. If they are the same, don't use the file, and report it. |
+
+The fork's guide has [the other messages](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.1.0/docs/src/user-guide/dependencies.md#messages).
+
 ## Changing the catalog
 
 - Libraries, plugins and their versions: `catalog/conventions.versions.toml`.
@@ -218,3 +329,7 @@ The second run, on the same version, keeps the checksum and needs no option. The
 
 A version-less library needs the alias of the BOM that manages it in `platformAliases` in
 `catalog/consumer/build.gradle.kts`, or the catalog's check fails naming it.
+
+A new library also goes into `catalog/toolchain-consumer/libraries/module.yaml`, and a removed one out of it, or the
+check fails showing the difference. Give every version as a plain string, such as `"1.2.3"`: the fork can't use a rich
+version such as `{ strictly = "1.2.3" }`.
