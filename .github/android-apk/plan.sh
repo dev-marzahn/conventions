@@ -24,9 +24,6 @@ is_taken() {
 may_sign ||
   refuse "$WORKFLOW_FILE signs only on push, schedule or workflow_dispatch, not on $GITHUB_EVENT_NAME"
 
-version_and_label=$("$(dirname "$0")/../app-build/check-inputs.sh")
-read -r version label <<<"$version_and_label"
-
 read -r -d '' -a build_secret_names <<<"$BUILD_SECRET_NAMES" || true
 [ ${#build_secret_names[@]} -le 2 ] ||
   refuse "build-secret-names may hold two names, for BUILD_SECRET_1 and BUILD_SECRET_2, not ${#build_secret_names[@]}"
@@ -39,9 +36,8 @@ done
 [ ${#build_secret_names[@]} -lt 2 ] || [ "${build_secret_names[0]}" != "${build_secret_names[1]}" ] ||
   refuse "build-secret-names holds ${build_secret_names[0]} twice"
 
+"$(dirname "$0")/../app-build/check-inputs.sh"
 {
-  echo "version=$version"
-  echo "label=$label"
   echo "environment=${ENVIRONMENT:-signing}"
   echo "build-secret-names=${build_secret_names[*]-}"
 } >>"$GITHUB_OUTPUT"

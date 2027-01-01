@@ -5,7 +5,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin" "$work/temp"
 for tool in sudo apt-get apt-cache bun; do ln -s "$tests/fake-tool.sh" "$work/bin/$tool"; done
 export PATH="$work/bin:$PATH" CALLS="$work/calls" RUNNER_TEMP="$work/temp" GITHUB_WORKSPACE="$work/runner/repo" \
-  GITHUB_STEP_SUMMARY="$work/summary" GITHUB_REPOSITORY=o/r
+  GITHUB_STEP_SUMMARY="$work/summary" GITHUB_REPOSITORY=o/r RUNNER_OS=Linux RUNNER_ARCH=X64
 
 failed=0
 start_case() { case=$1; echo "case: $case"; }

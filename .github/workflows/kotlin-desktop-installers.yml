@@ -1,0 +1,111 @@
+name: Kotlin desktop installers
+
+on:
+  workflow_call:
+    inputs:
+      app-name:
+        description: The first part of every installer's file name
+        type: string
+        required: true
+      module:
+        description: The name of the desktop module, as ./kotlin show modules prints it; it has settings.jvm.desktopApp
+        type: string
+        required: true
+      version:
+        description: The version the app is built with, X.Y.Z or, on canary and nightly, a prerelease version as prerelease-version.yml gives it; a leading v is dropped
+        type: string
+        required: true
+      channel:
+        description: canary, nightly or release; canary and nightly stand in the file names in place of the version
+        type: string
+        required: true
+      commit:
+        description: The full SHA of the commit to build; the run's own commit when empty
+        type: string
+        default: ''
+      checks:
+        description: The names of checks to run before the dmg is built, one per line, as ./kotlin show checks prints them; if one fails or is unknown, the job builds no dmg
+        type: string
+        default: ''
+      working-directory:
+        description: The folder that holds the project's kotlin script, relative to the repository root
+        type: string
+        default: .
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build the ${{ matrix.platform }} installers
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: macos-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      SCRIPTS: ${{ github.workspace }}/../.kotlin-desktop-installers/.github
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kotlin-desktop-installers
+          sparse-checkout: |
+            .github/app-build
+            .github/desktop-installers
+            .github/kotlin-desktop-installers
+            .github/kotlin-setup
+          persist-credentials: false
+      - name: Move the conventions out of the repo's checkout
+        run: mv .kotlin-desktop-installers ../.kotlin-desktop-installers
+      - id: inputs
+        name: Check the inputs
+        env:
+          APP_NAME: ${{ inputs.app-name }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+        run: '"$SCRIPTS/app-build/check-inputs.sh"'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: ./../.kotlin-desktop-installers/.github/kotlin-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Run the project's checks
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          CHECKS: ${{ inputs.checks }}
+          CONVENTIONS_VERSION: ${{ steps.inputs.outputs.version }}
+          CONVENTIONS_CHANNEL: ${{ inputs.channel }}
+        run: |
+          read -r -d '' -a checks <<<"$CHECKS" || true
+          for check in "${checks[@]}"; do ./kotlin check -- "$check"; done
+      - name: Build the dmg
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          MODULE: ${{ inputs.module }}
+          INSTALLER: ${{ inputs.app-name }}-${{ steps.inputs.outputs.label }}-${{ matrix.platform }}.dmg
+          CONVENTIONS_VERSION: ${{ steps.inputs.outputs.version }}
+          CONVENTIONS_CHANNEL: ${{ inputs.channel }}
+        run: '"$SCRIPTS/kotlin-desktop-installers/build-dmg.sh" "$MODULE" "$RUNNER_TEMP/desktop-installers/$INSTALLER"'
+      - name: Start the apps
+        run: '"$SCRIPTS/desktop-installers/launch/check.sh" "$RUNNER_TEMP"/desktop-installers/*'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-installers-${{ matrix.platform }}
+          path: ${{ runner.temp }}/desktop-installers
+          if-no-files-found: error
+          overwrite: true

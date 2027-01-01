@@ -73,13 +73,17 @@ class Runner:
         if "strategy" not in job:
             return [{}]
         ((axis, values),) = job["strategy"]["matrix"].items()
+        if axis == "include":
+            return values
         return [{axis: value} for value in self.evaluate(values, context)]
 
     def run_job_once(self, name, job, context):
-        shutil.rmtree(self.workspace.parent, ignore_errors=True)
-        self.workspace.mkdir(parents=True)
+        for folder in (self.workspace.parent, Path(os.environ["RUNNER_TEMP"])):
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True)
+        self.workspace.mkdir(parents=True, exist_ok=True)
         self.exported = {}
-        self.github["job"] = name
+        self.github |= {"job": name, "workspace": str(self.workspace)}
         self.checked_out_at = time.time() - SECONDS_BEFORE_THE_COMMANDS
         env = self.workflow_env | self.fill_all(job.get("env", {}), context)
         succeeded, steps = self.run_steps(job["steps"], context, env)
@@ -154,12 +158,12 @@ class Runner:
         target = self.workspace / given.get("path", ".")
         if given.get("repository"):
             for folder in given["sparse-checkout"].split():
-                shutil.copytree(CONVENTIONS / folder, target / folder)
+                shutil.copytree(CONVENTIONS / folder, target / folder, symlinks=True)
         else:
             self.clone(target, given)
         self.checked_out_at += SECONDS_PER_CHECKOUT
         for file in target.rglob("*"):
-            os.utime(file, (self.checked_out_at, self.checked_out_at))
+            os.utime(file, (self.checked_out_at, self.checked_out_at), follow_symlinks=False)
 
     def clone(self, target, given):
         shutil.rmtree(target)
@@ -169,7 +173,8 @@ class Runner:
         git = ["git", "-C", target]
         subprocess.run([*git, "init", "-q"], check=True)
         subprocess.run([*git, "remote", "add", "origin", self.github["event"]["repository"]["clone_url"]], check=True)
-        subprocess.run([*git, "fetch", "-q", *depth, "origin", "+refs/heads/*:refs/remotes/origin/*", sha], check=True)
+        fetch = [*git, "fetch", "-q", "--no-auto-maintenance", *depth]
+        subprocess.run([*fetch, "origin", "+refs/heads/*:refs/remotes/origin/*", sha], check=True)
         subprocess.run([*git, "checkout", "-q", "--detach", sha], check=True)
         if given.get("persist-credentials") != "false":
             subprocess.run([*git, "config", "http.extraheader", f"AUTHORIZATION: {TOKEN}"], check=True)

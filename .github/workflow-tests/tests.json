@@ -147,6 +147,16 @@
         ]
       },
       { "script": ".github/desktop-installers/test.sh", "reads": [".github/app-build"] },
+      {
+        "script": ".github/kotlin-desktop-installers/test.sh",
+        "reads": [
+          ".github/app-build",
+          ".github/command-setup/tests",
+          ".github/desktop-installers",
+          ".github/kotlin-setup",
+          ".github/workflows/kotlin-desktop-installers.yml"
+        ]
+      },
       { "script": ".github/desktop-installers/test-appimage.sh" },
       {
         "script": ".github/desktop-installers/launch/test-classes.sh",

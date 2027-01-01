@@ -67,9 +67,9 @@ artifact_is sample-canary.apk
 apk_is sample-canary.apk "$prerelease"
 log_hides_passwords
 start_case 'the caches of the APK beside those of the other jobs on the same commit'
-grep '^set up actions/cache ' "$work/out" | grep -qE '"key": "kotlin-[0-9a-f]+-results-signed-apk-[0-9a-f]+"' ||
+grep '^set up actions/cache ' "$work/out" | grep -qE '"key": "kotlin-Linux-X64-[0-9a-f]+-results-signed-apk-[0-9a-f]+"' ||
   complain 'the key of the build results is not its own'
-grep '^set up actions/cache ' "$work/out" | grep -qE '"key": "kotlin-[0-9a-f]+-downloads-[0-9a-f]+-signed-apk"' ||
+grep '^set up actions/cache ' "$work/out" | grep -qE '"key": "kotlin-Linux-X64-[0-9a-f]+-downloads-[0-9a-f]+-signed-apk"' ||
   complain 'the key of the downloads is not its own'
 sed -n 's/^set up actions\/cache //p' "$work/out" | jq -e 'select(.key | contains("-downloads-")) |
   (.["restore-keys"] | split("\n")[0]) + "signed-apk" == .key' >/dev/null ||

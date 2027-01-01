@@ -6,8 +6,6 @@ refuse() {
   exit 1
 }
 
-version_and_label=$("$(dirname "$0")/../app-build/check-inputs.sh")
-read -r version label <<<"$version_and_label"
 [[ -z $MAX_INSTALLER_MB || $MAX_INSTALLER_MB =~ ^[1-9][0-9]*$ ]] ||
   refuse "max-installer-mb must be a whole number above 0, not '$MAX_INSTALLER_MB'"
 [[ -z $LINUX_APP_TASK || (-n $APPIMAGE_DESKTOP_ENTRY && -n $APPIMAGE_ICON) ]] ||
@@ -26,9 +24,5 @@ if [ -n "$DEB_TASK$LINUX_APP_TASK" ]; then add_platform linux-x64 ubuntu-latest;
 [ ${#platforms[@]} -gt 0 ] ||
   refuse 'Nothing to build: set macos-app-task, msi-task, deb-task or linux-app-task'
 
-{
-  echo "version=$version"
-  echo "package-version=${version%%+*}"
-  echo "label=$label"
-  (IFS=, && echo "platforms=[${platforms[*]}]")
-} >>"$GITHUB_OUTPUT"
+"$(dirname "$0")/../app-build/check-inputs.sh"
+(IFS=, && echo "platforms=[${platforms[*]}]") >>"$GITHUB_OUTPUT"
