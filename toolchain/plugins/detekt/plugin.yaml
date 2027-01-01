@@ -19,6 +19,8 @@ tasks:
           progressiveMode: ${module.settings.kotlin.progressiveMode}
           optIns: ${module.settings.kotlin.optIns}
           freeCompilerArgs: ${module.settings.kotlin.freeCompilerArgs}
+        ruleSets:
+          dependencies: ${pluginSettings.ruleSets}
       baselines: ${taskOutputDir}/baselines
 
   runDetekt:
