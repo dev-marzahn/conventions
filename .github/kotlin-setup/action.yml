@@ -40,8 +40,7 @@ runs:
         restore-keys: kotlin-${{ steps.digests.outputs.version }}-results-
     - name: Give each source file a time that follows from its content
       shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      run: python3 -I "$GITHUB_ACTION_PATH/date-files.py" sources .
+      run: python3 -I "$GITHUB_ACTION_PATH/date-files.py" sources "$GITHUB_WORKSPACE"
     - name: Give each file of the Android SDK a time that follows from its package's revision
       shell: bash
       run: sudo python3 -I "$GITHUB_ACTION_PATH/date-files.py" android-sdk "$ANDROID_HOME"

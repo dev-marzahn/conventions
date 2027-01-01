@@ -19,7 +19,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | --- | --- | --- |
 | `gradle-check.yml` | `./gradlew fastCheck`, then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `command-check.yml` | The check command of [a repo without Gradle](#a-check-without-gradle), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
-| `kotlin-check.yml` | Compiles and tests [a project on the Kotlin Toolchain](#a-check-with-the-kotlin-toolchain) | `contents: read` |
+| `kotlin-check.yml` | `./kotlin do fast-check` in [a project on the Kotlin Toolchain](#a-check-with-the-kotlin-toolchain), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `android-apk.yml` | Builds an Android app's [signed release APK](#signed-apk) for a canary, a nightly or a release | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
@@ -44,10 +44,10 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 the Kotlin Toolchain calls [`kotlin-check.yml`](#a-check-with-the-kotlin-toolchain) instead, and any other repo without
 Gradle calls [`command-check.yml`](#a-check-without-gradle).
 
-With `gradle-check.yml` and `command-check.yml`, end-to-end tests and other heavy suites run in the nightly, never on a
-pull request: see [nightly tests](#nightly-tests) for a Gradle build and
-[a nightly without Gradle](#a-nightly-without-gradle) for any other repo. `kotlin-check.yml` runs
-[heavy tests on pull requests too](#a-check-with-the-kotlin-toolchain).
+End-to-end tests and other heavy suites never run on a pull request. They run in the nightly: see
+[nightly tests](#nightly-tests) for a Gradle build and [a nightly without Gradle](#a-nightly-without-gradle) for a repo
+that calls `command-check.yml`. For a project on the Kotlin Toolchain,
+[no shared workflow runs them](#what-each-channel-checks).
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -76,25 +76,32 @@ jobs:
 
 ### The check's permissions
 
-Set exactly `contents: read` and `issues: write` on the job that calls `gradle-check.yml` or `command-check.yml`, as in
-their examples. Neither limits the token itself: a caller that names no permissions passes on its repository's default,
-which can include write access to the code, to a job that runs the pull request's code.
+Set exactly `contents: read` and `issues: write` on the job that calls `gradle-check.yml`, `command-check.yml` or
+`kotlin-check.yml`, as in their examples. None of them limits the token itself: a caller that names no permissions passes
+on its repository's default, which can include write access to the code, to a job that runs the pull request's code.
 
 - `contents: read` checks out the code.
 - `issues: write` opens the issues for [flaky tests](#flaky-tests) and comments on them. Without it, any failed test
   fails the check.
 
-A job that calls `kotlin-check.yml` gets `contents: read` alone.
-
 ### A check with the Kotlin Toolchain
 
 `kotlin-check.yml` checks a project that builds with
 [this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). In one job on GitHub's
-`ubuntu-latest`, with a limit of 45 minutes, it runs the project's own script twice:
+`ubuntu-latest`, with a limit of 45 minutes, it runs `./kotlin do fast-check` and then decides which failed tests count:
 
-1. `./kotlin build` compiles every module and its tests, and builds the debug APK of an Android app. It stops at the
-   first module that fails and names the file and line of each error. Code for Apple platforms is left out.
-2. `./kotlin test` runs the tests that need no device, and names each test that failed.
+1. It compiles every module and its tests, and builds the debug APK of an Android app. It stops at the first module that
+   fails and names the file and line of each error. Code for Apple platforms is left out.
+2. It runs every fast test on the JVM and for Android, without a device, and names each test that failed. Tests
+   [marked heavy](quality.md#marking-a-test-heavy) are left out.
+3. It runs the checks of the project's plugins, also after a failed test:
+   [detekt](toolchain/detekt.md) on whole modules, which names the file and line of each finding, and the
+   [copy-paste check](toolchain/copy-paste.md), which names the places of each copied block. Each checks only the modules
+   that enable it.
+4. If nothing but tests failed, it sets [flaky tests](#flaky-tests) aside and fails if another failed test is left.
+
+**The project needs the plugin [`test-tiers`](toolchain/test-tiers.md#adding-it)**, which has the command `fast-check`,
+and `testing` in the test dependencies of each module with tests. Without the plugin, the check fails.
 
 ```yaml
 name: Check
@@ -110,6 +117,7 @@ jobs:
   check:
     permissions:
       contents: read
+      issues: write
     uses: dev-marzahn/conventions/.github/workflows/kotlin-check.yml@X.Y.Z
 ```
 
@@ -120,9 +128,24 @@ jobs:
 Require the status check `check / Run fastCheck` in your `main` ruleset, the same name as for a Gradle build. GitHub
 builds it from the calling job, so call that job `check` and give it no `name:`.
 
-The check doesn't build the release variant of an Android app, and doesn't run Android Lint, detekt, a copy-paste check
-or tests on a device. It doesn't tell heavy tests from fast ones, so it runs both, and it sets no
-[flaky tests](#flaky-tests) aside: any failed test fails the check.
+[What each channel checks](#what-each-channel-checks) lists what the check leaves out.
+
+#### Moving from the check of 110.0.0
+
+The `kotlin-check.yml` of release 110.0.0 runs `./kotlin build` and `./kotlin test`, and needs no plugin. In an app that
+calls it, make these changes in the pull request that raises the pin:
+
+1. [Add `test-tiers`](toolchain/test-tiers.md#adding-it), with `testing` in the test dependencies of each module that has
+   tests. A module with tests but without `testing` fails the check, which names the module.
+2. Add `issues: write` to the `permissions` of the job that calls the workflow, beside `contents: read`. Without it, any
+   failed test fails the check.
+3. [Mark](quality.md#marking-a-test-heavy) each test heavy that is too slow for every pull request.
+   No shared workflow runs heavy tests on the fork: run `./kotlin do heavy-tests` yourself.
+4. To have detekt and the copy-paste check run too, turn on [`detekt`](toolchain/detekt.md#turning-it-on) and
+   [`copy-paste`](toolchain/copy-paste.md#turning-it-on) in the modules they should check. Each has a command that
+   accepts the existing findings.
+
+The required status check keeps its name.
 
 #### What is kept between runs
 
@@ -132,15 +155,16 @@ so a new version of the toolchain starts with none of them.
 | Cache | A run starts from |
 | --- | --- |
 | The toolchain itself | The same version |
-| Its downloads, such as libraries and compilers | Those for the same module, template, project and `libs.versions.toml` files, or else the latest ones |
-| The build results in `build/` | Those of the same files on the same version of GitHub's machine image, or else the latest ones |
+| Its downloads, such as libraries and compilers | Those for the same module, template, project and `libs.versions.toml` files in the repository, or else the latest ones |
+| The build results in `build/` | Those of the same files in the whole repository, on the same version of GitHub's machine image, or else the latest ones |
 
 The toolchain compiles a module again when a file that it read has another time than in the last run. A checkout gives
 every file the current time, and GitHub's machines differ in the times of the same Android SDK. The workflow therefore
-sets the time of each source file from its content, and that of the SDK's platforms and build tools from their revision.
-Only changed files then count as changed, with two exceptions that are compiled in every run:
+sets the time of each file in the repository from its content, and that of the SDK's platforms and build tools from their
+revision. A symbolic link to a file gets the time of that file. Only changed files then count as changed, with two
+exceptions that are compiled in every run:
 
-- A module that contains a symbolic link: the link keeps the time of the checkout.
+- A module with a symbolic link to a folder among its sources or resources: the link keeps the time of the checkout.
 - An Android module that compiles against an SDK platform GitHub's machine lacks: the toolchain installs the platform
   during the build, and its files get the time of the installation.
 
@@ -262,8 +286,10 @@ workflow doesn't have: a cache between runs, an uploaded artifact, a secret, a s
 ## Flaky tests
 
 On a pull request, in a merge queue and on a push to `main`, a failed test doesn't always fail the check
-[in a Gradle build](#in-a-gradle-build) with `conventions.affected-check`, or [in a Vitest repo](#in-a-vitest-repo) that
-runs its tests through `command-check.yml` or the `flaky-tests` action. It depends on whether the test has an open issue
+[in a Gradle build](#in-a-gradle-build) with `conventions.affected-check`,
+[in a project on the Kotlin Toolchain](#in-a-project-on-the-kotlin-toolchain) that calls `kotlin-check.yml`, or
+[in a Vitest repo](#in-a-vitest-repo) that runs its tests through `command-check.yml` or the `flaky-tests` action. It
+depends on whether the test has an open issue
 and whether the change can reach it:
 
 | The failed test | The check |
@@ -274,11 +300,11 @@ and whether the change can reach it:
 
 The job summary lists the failed tests under the same three outcomes.
 
-The issue has the label `flaky-test` and the title `Flaky test: <test>`. The test is a test class in a Gradle build, and
-a test file's path from the repository root in a Vitest repo. While the issue is open, that class or file is
-quarantined: it still runs, but no failure in it fails the check, on any pull request or on `main`, even if the change
-can reach it. On your machine it still fails, since only CI reads the issues. The check finds the issue by its label and
-exact title, so leave both as they are.
+The issue has the label `flaky-test` and the title `Flaky test: <test>`. The test is a test class in a Gradle build
+and on the Kotlin Toolchain, and a test file's path from the repository root in a Vitest repo. While the issue is open,
+that class or file is quarantined: it still runs, but no failure in it fails the check, on any pull request or on
+`main`, even if the change can reach it. On your machine it still fails, since only CI reads the issues. The check finds
+the issue by its label and exact title, so leave both as they are.
 
 **In a nightly, and in a release from [a tag pushed by hand](#pushing-a-tag-by-hand), every failed test counts**, one
 with an open issue included. A nightly with a failed test publishes nothing, and a commit without a green nightly
@@ -294,7 +320,8 @@ the check: one the change can reach fails it, and one the change can't reach ope
 test at the same moment, it can have two issues: close both.
 
 Read the failure in the issue before you call the test flaky. The change may have broken it in a way the check can't
-see, in [a Gradle build](quality.md#what-it-cant-see) or [a Vitest repo](#limits-in-a-vitest-repo).
+see, in [a Gradle build or a project on the Kotlin Toolchain](quality.md#what-it-cant-see) or
+[a Vitest repo](#limits-in-a-vitest-repo).
 
 A push to `main` changes nothing compared with the default branch, so there every failed test without an open issue
 fails the check.
@@ -316,6 +343,19 @@ With it, each run of the check runs every fast test and takes no result from Gra
 
 Anything else that fails `fastCheck` fails the check: a compile error, a detekt finding, a copied block, or a test
 process that crashed or timed out.
+
+### In a project on the Kotlin Toolchain
+
+[`kotlin-check.yml`](#a-check-with-the-kotlin-toolchain) sets flaky tests aside with the plugin
+[`test-tiers`](toolchain/test-tiers.md), which works out [the tests a change can reach](quality.md#which-tests-it-runs).
+Each run of the check runs every fast test. A class that runs on the JVM and for Android has one issue for both, and the
+change can reach it if it can on either.
+
+If the plugin knows what changed but can't tell whether that reaches a failed test, the test counts as one the change can
+reach.
+
+Anything else that fails `fast-check` fails the check: a compile error, a detekt finding, a copied block, or a test
+process that stopped early.
 
 ### In a Vitest repo
 
@@ -1009,12 +1049,26 @@ In a repo that calls `command-check.yml`:
 | [End-to-end tests and other heavy suites](#a-nightly-without-gradle) | no | no | yes | no: [promote a nightly](#promoting-a-nightly), or tag a commit whose nightly passed |
 | [Images build and answer their health address](#docker-images) | no | yes | yes | no: the release has the nightly's images |
 
-`fastCheck` and the check command also run on pushes to `main`, but no channel waits for that run.
+In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, no shared workflow builds or tests a canary, a nightly
+or a release. Run what the pull request leaves out on your machine:
+
+| Check | Pull request | On your machine |
+| --- | --- | --- |
+| [Compiling every module, and every fast test](#a-check-with-the-kotlin-toolchain) | yes, with [flaky tests](#flaky-tests) set aside | `./kotlin do fast-check` |
+| [Detekt](toolchain/detekt.md#what-it-analyses) on every variant, `release` included, and the [copy-paste check](toolchain/copy-paste.md) | yes, in the modules that enable them | `./kotlin do fast-check` |
+| [Changed lines](#pull-request-size) | yes | no command |
+| The release variant of an Android app builds, R8 included | no | `./kotlin build -v release` |
+| Android Lint | no | `./kotlin check lint` |
+| [Heavy tests](toolchain/test-tiers.md) | no | `./kotlin do heavy-tests` |
+| [Device tests](toolchain/test-tiers.md#what-differs-from-gradle) | compiled, not run | `./kotlin test -m <module>` |
+
+`fastCheck`, `fast-check` and the check command also run on pushes to `main`, but no channel waits for that run.
 
 A [promotion](#promoting-a-nightly) runs none of the tests again, nor `fastCheck` or the check command. It relies on the
 nightly that passed on its commit. For an image it builds no release variant either.
 
-To build the release variant with its Lint and to run `detektNonDebug` before you merge, run both on your machine:
+In a Gradle build, to build the release variant with its Lint and to run `detektNonDebug` before you merge, run both on
+your machine:
 
 ```sh
 ./gradlew assembleRelease detektNonDebug --continue
@@ -3632,7 +3686,8 @@ log. It needs `timeout` and `uuidgen`.
 `.github/command-nightly/test.sh` those of `command-nightly.yml`. Checkouts, the setup of Bun and Node.js, `apt-get`,
 `bun` and the GitHub API are simulated. Both need `jq` and Python with PyYAML, and the first also needs Node.js.
 `.github/kotlin-setup/test.sh` runs the steps of `kotlin-check.yml` the same way, with a stand-in for the project's
-`kotlin` script. It checks the cache keys and the files' times, and needs `jq` and Python with PyYAML too.
+`kotlin` script. It checks the cache keys, the files' times and what becomes of a failed test, and needs `jq` and Python
+with PyYAML too.
 
 `Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
 and starts it with arguments. It runs only on x64 Linux.
@@ -3682,10 +3737,12 @@ To run `command-check.yml` and `command-nightly.yml` on a pull request, add one 
 
 Add the `kotlin-check-self-test` label to a pull request to run `kotlin-check.yml` on the projects in
 `.github/kotlin-check/samples`, then remove it. `check` and `unchanged` run one after the other on `healthy`, a library
-for the JVM and Android with an app for each. Both must pass, and `unchanged` must compile nothing. The `broken` jobs must
-fail, one for a compile error in a module without tests and one for a failed test. The run always ends red: it is right
-when its last job, `Only the broken samples failed, each for its own cause`, passes. The samples share the `kotlin` script
-in `.github/kotlin-setup/`.
+for the JVM and Android with an app for each and a heavy test that would fail. Both must pass, and `unchanged` must
+compile nothing. The `broken` jobs must fail, one each for a compile error in a module without tests, a detekt finding, a
+copied block and a failed test. The run always ends red: it is right when its last job,
+`Only the broken samples failed, each for its own cause`, passes. The samples share the `kotlin` script in
+`.github/kotlin-setup/`, and link to the plugins and to `testing` in `toolchain/`, so each sample that compiles also
+runs the tests of the plugins it lists. The callers don't grant `issues: write`, so no run opens an issue.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.
