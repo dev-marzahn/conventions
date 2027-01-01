@@ -3,10 +3,11 @@
   <groupId>com.github.dev-marzahn.conventions</groupId>
   <artifactId>copy-paste</artifactId>
   <versioning>
-    <release>111.0.0</release>
+    <release>111.1.0</release>
     <versions>
       <version>111.0.0</version>
+      <version>111.1.0</version>
     </versions>
-    <lastUpdated>20270101103840</lastUpdated>
+    <lastUpdated>20270101143041</lastUpdated>
   </versioning>
 </metadata>

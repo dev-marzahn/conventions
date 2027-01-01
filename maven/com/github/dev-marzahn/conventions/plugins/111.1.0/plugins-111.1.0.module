@@ -1,0 +1,114 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "plugins",
+    "version": "111.1.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.4"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "files": [
+        {
+          "name": "plugins-111.1.0.jar",
+          "url": "plugins-111.1.0.jar",
+          "size": 2398398,
+          "sha512": "2a827058c482baab1e1bc01213d545d1253884fc54310116bb31d7125dac2595e3d13400f02345e722f4da58bb9db132ccb8c4c7e35ab8a77cdbbe435c499548",
+          "sha256": "1f228c9800e40e29d3a954738f3d35712b0d451eb60285eb33e2de924cb799c8",
+          "sha1": "6f7aef20c91bcfba9327277f33ef45b265f2669d",
+          "md5": "0faedbc33256e713414c0f45eec9b312"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.github.dev-marzahn.conventions",
+          "module": "testing",
+          "version": {
+            "requires": "111.1.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-gradle-plugin",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "com.android.tools.build",
+          "module": "gradle",
+          "version": {
+            "requires": "9.5.3"
+          }
+        },
+        {
+          "group": "dev.detekt",
+          "module": "detekt-gradle-plugin",
+          "version": {
+            "requires": "2.0.0-alpha.8"
+          }
+        },
+        {
+          "group": "net.sourceforge.pmd",
+          "module": "pmd-kotlin",
+          "version": {
+            "requires": "7.30.0"
+          },
+          "excludes": [
+            {
+              "group": "nl.stokpop.typemapper",
+              "module": "*"
+            }
+          ]
+        },
+        {
+          "group": "org.tomlj",
+          "module": "tomlj",
+          "version": {
+            "requires": "2.2.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "plugins-111.1.0.jar",
+          "url": "plugins-111.1.0.jar",
+          "size": 2398398,
+          "sha512": "2a827058c482baab1e1bc01213d545d1253884fc54310116bb31d7125dac2595e3d13400f02345e722f4da58bb9db132ccb8c4c7e35ab8a77cdbbe435c499548",
+          "sha256": "1f228c9800e40e29d3a954738f3d35712b0d451eb60285eb33e2de924cb799c8",
+          "sha1": "6f7aef20c91bcfba9327277f33ef45b265f2669d",
+          "md5": "0faedbc33256e713414c0f45eec9b312"
+        }
+      ]
+    }
+  ]
+}
