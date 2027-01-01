@@ -1,0 +1,8 @@
+product: jvm/lib
+
+settings:
+  jvm:
+    release: 17
+
+plugins:
+  wildcard-imports: enabled

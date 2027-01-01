@@ -1,0 +1,6 @@
+modules:
+  - plugins/*
+  - samples/*
+
+plugins:
+  - //plugins/wildcard-imports

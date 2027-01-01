@@ -1,0 +1,13 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64 ]
+
+settings:
+  jvm:
+    release: 17
+  android:
+    namespace: dev.marzahn.conventions.samples.kmp
+    minSdk: 31
+
+plugins:
+  wildcard-imports: enabled

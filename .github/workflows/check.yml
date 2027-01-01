@@ -31,3 +31,19 @@ jobs:
           packages: platforms;android-36 platforms;android-37.1
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - run: ./gradlew build publishToMavenLocal
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/JetBrains/Kotlin/cli
+          key: kotlin-toolchain-${{ hashFiles('toolchain/kotlin') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/JetBrains/Kotlin/*
+            !~/.cache/JetBrains/Kotlin/cli
+          key: kotlin-downloads-${{ hashFiles('toolchain/kotlin') }}-${{ hashFiles('toolchain/**/*.yaml') }}
+          restore-keys: kotlin-downloads-${{ hashFiles('toolchain/kotlin') }}-
+      - name: Build and check toolchain/
+        working-directory: toolchain
+        run: |
+          ./kotlin build
+          ./kotlin check

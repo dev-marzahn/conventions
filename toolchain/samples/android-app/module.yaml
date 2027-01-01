@@ -1,0 +1,15 @@
+product: android/app
+
+dependencies:
+  - //samples/kmp-library
+
+settings:
+  jvm:
+    release: 17
+  android:
+    namespace: dev.marzahn.conventions.samples.android
+    applicationId: dev.marzahn.conventions.samples.android
+    minSdk: 31
+
+plugins:
+  wildcard-imports: enabled
