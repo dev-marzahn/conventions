@@ -1,0 +1,6 @@
+product:
+  type: kmp/lib
+  platforms: [android]
+
+dependencies:
+  - org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2
