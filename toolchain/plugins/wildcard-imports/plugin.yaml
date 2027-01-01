@@ -1,9 +1,0 @@
-tasks:
-  checkWildcardImports:
-    action: !dev.marzahn.conventions.toolchain.imports.checkWildcardImports
-      sources:
-        from: ${module.self}
-
-checks:
-  - name: wildcardImports
-    performedBy: checkWildcardImports

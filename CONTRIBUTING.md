@@ -89,10 +89,17 @@ the consumer at `mavenLocal()` with version `dev`.
 
 `toolchain/` is a project of its own, built without Gradle by a
 [fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain).
-The two builds share two things: the versions in `gradle/libs.versions.toml`,
-which `toolchain/gradle/libs.versions.toml` links to, and the code in
-`toolchain/plugins/copy-paste/src/shared`, which the Gradle module `plugins`
-compiles too. Run the project from its folder:
+The two builds share these files:
+
+| What | Where it is | Who else reads it |
+| --- | --- | --- |
+| The versions | `gradle/libs.versions.toml` | `toolchain/gradle/libs.versions.toml` links to it |
+| The code of the copy-paste check | `toolchain/plugins/copy-paste/src/shared` | The Gradle module `plugins` compiles it |
+| The detekt rules | `rules/src/main` | `toolchain/plugins/detekt-rules/src/main` links to it |
+| The shared detekt configs | `plugins/src/main/resources/dev/marzahn/conventions/gradle/` | `toolchain/plugins/detekt/resources/` links to them |
+
+A change to one of them can break both builds, so check both. Run the project
+in `toolchain/` from its folder:
 
 ```sh
 cd toolchain
@@ -123,8 +130,7 @@ license.
 
 `project.yaml` finds the modules in `plugins/` and `samples/` by itself. A
 plugin runs only on the modules that enable it, under `plugins` in their
-`module.yaml`. `plugins/wildcard-imports` is a small example: its check fails
-on a Kotlin file that imports a whole package.
+`module.yaml`.
 
 To run the project on a fork built from source, clone the fork with its whole
 history and call its `kotlin-from-sources` in place of `./kotlin`. It builds

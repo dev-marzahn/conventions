@@ -4,4 +4,4 @@ modules:
 
 plugins:
   - //plugins/copy-paste
-  - //plugins/wildcard-imports
+  - //plugins/detekt

@@ -5,6 +5,11 @@ detekt = "2.0.0-alpha.8"
 [libraries]
 assertj = { module = "org.assertj:assertj-core", version = "3.27.7" }
 bcpg = { module = "org.bouncycastle:bcpg-jdk18on", version = "1.87" }
+detekt-api = { module = "dev.detekt:detekt-api", version.ref = "detekt" }
+detekt-cli = { module = "dev.detekt:detekt-cli", version.ref = "detekt" }
+detekt-tooling = { module = "dev.detekt:detekt-tooling", version.ref = "detekt" }
+kotlin-analysis-api-implementation = { module = "org.jetbrains.kotlin:kotlin-analysis-api-implementation", version.ref = "kotlin" }
+kotlin-analysis-api-platform = { module = "org.jetbrains.kotlin:kotlin-analysis-api-platform-interface", version.ref = "kotlin" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.11.0" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version = "3.6.3" }
 pmd-kotlin = { module = "net.sourceforge.pmd:pmd-kotlin", version = "7.30.0" }

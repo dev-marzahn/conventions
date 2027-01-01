@@ -39,27 +39,27 @@ internal fun TemporaryFolder.findingsByRule(
         }
 }
 
-internal fun TemporaryFolder.unresolvedCode(): List<String> {
+internal fun TemporaryFolder.unresolvedCode(vararg libraries: File): List<String> {
     val sharedConfig = System.getProperty("conventions.sharedConfig")
     val args = listOf("--config", sharedConfig, "--run-rule", "conventions:UnresolvedCode")
-    return runDetekt(root, args + fullAnalysis()).issues
+    return runDetekt(root, args + fullAnalysis(libraries.toList())).issues
         .sortedWith(compareBy({ it.location.path }, { it.location.source.line }, { it.location.source.column }))
         .map { "${it.location.path.fileName}:${it.location.source.line}: ${it.message}" }
 }
 
 private fun detekt(input: File, configArgs: List<String>, libraries: Array<out Class<*>>): List<Issue> {
-    val analysisArgs = if (libraries.isEmpty()) emptyList() else fullAnalysis(*libraries)
+    val analysisArgs = if (libraries.isEmpty()) emptyList() else fullAnalysis(libraries.map(::locationOf))
     val run = runDetekt(input, configArgs + analysisArgs)
     check("compiler error" !in run.output) { run.output }
     return run.issues
 }
 
-private fun fullAnalysis(vararg libraries: Class<*>): List<String> {
-    val classpath = (libraries.toList() + Unit::class.java).joinToString(File.pathSeparator) {
-        File(it.protectionDomain.codeSource.location.toURI()).path
-    }
+private fun fullAnalysis(libraries: List<File>): List<String> {
+    val classpath = (libraries + locationOf(Unit::class.java)).joinToString(File.pathSeparator) { it.path }
     return listOf("--analysis-mode", "full", "--classpath", classpath)
 }
+
+private fun locationOf(type: Class<*>): File = File(type.protectionDomain.codeSource.location.toURI())
 
 private class DetektRun(val issues: List<Issue>, val output: String)
 

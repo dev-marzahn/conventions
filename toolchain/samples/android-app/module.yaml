@@ -13,4 +13,4 @@ settings:
 
 plugins:
   copy-paste: enabled
-  wildcard-imports: enabled
+  detekt: enabled
