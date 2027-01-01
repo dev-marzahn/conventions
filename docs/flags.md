@@ -10,6 +10,9 @@ every other build. Each flag is a `const val`, so the compiler drops the code be
 | `release`, the default when a build names no channel | Those that list `release` |
 | `debug` | Every flag |
 
+An app built with the fork of the Kotlin Toolchain uses the plugin in
+[Feature flags on the Kotlin Toolchain fork](toolchain/feature-flags.md).
+
 ## Applying the plugin
 
 These steps start from an app that already [applies the conventions](plugins.md#applying-them).

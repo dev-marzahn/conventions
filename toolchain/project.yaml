@@ -4,6 +4,8 @@ modules:
   - testing
 
 plugins:
+  - //plugins/app-version
   - //plugins/copy-paste
   - //plugins/detekt
+  - //plugins/feature-flags
   - //plugins/test-tiers

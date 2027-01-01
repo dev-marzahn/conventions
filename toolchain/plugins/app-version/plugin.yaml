@@ -1,0 +1,9 @@
+tasks:
+  generateAppVersion:
+    action: !dev.marzahn.conventions.toolchain.version.generateAppVersion
+      sourceDirectory: ${taskOutputDir}
+
+generated:
+  sources:
+    - language: kotlin
+      directory: ${tasks.generateAppVersion.action.sourceDirectory}
