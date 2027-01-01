@@ -1,6 +1,8 @@
 package dev.marzahn.conventions.toolchain.detekt
 
 import java.nio.file.Path
+import kotlin.io.path.Path
+import kotlin.io.path.div
 import kotlin.io.path.exists
 import kotlin.io.path.extension
 import kotlin.io.path.name
@@ -18,15 +20,18 @@ internal class Analysis(
     val isTest: Boolean,
     val folders: List<Path>,
     val libraries: List<Path>,
-    val ownClasses: OwnClasses,
+    private val ownClasses: OwnClasses,
+    private val scope: Scope,
 ) {
     val name: String get() = names.first()
-    val files: List<Path> = folders.flatMap(Path::kotlinFiles)
+    val files: List<Path> = scope.filesAmong(folders.flatMap(Path::kotlinFiles))
+
+    fun classesToRead(workFolder: Path): ClassesToRead = scope.classesOf(ownClasses, workFolder)
 }
 
 private class CodeOfAnalysis(val names: List<String>, val folders: List<Path>, val ownClasses: OwnClasses)
 
-internal fun ModuleCode.analyses(): List<Analysis> {
+internal fun ModuleCode.analyses(scope: Scope): List<Analysis> {
     val holdsOnlyTests = ModuleFile(moduleFile).holdsOnlyTests
     return sources.sources
         .filter { it.platform in typedPlatforms }
@@ -39,6 +44,7 @@ internal fun ModuleCode.analyses(): List<Analysis> {
                     folders = it.folders,
                     libraries = classpath(source.platform, source.compilation),
                     ownClasses = it.ownClasses,
+                    scope = scope,
                 )
             }
         }
@@ -62,7 +68,8 @@ private fun ModuleCode.codePerAnalysis(source: CompilationSources): List<CodeOfA
         else -> listOf("$compilation${source.platform}", compilation)
     }
     val compiled = compiledClasses(source.platform)
-    return listOf(CodeOfAnalysis(names, source.sourceDirectories) { compiled })
+    val ownClasses = if (isTest) ClassesOfTests(moduleName, compiled, compiledTests(source.platform)) else OwnClasses { compiled }
+    return listOf(CodeOfAnalysis(names, source.sourceDirectories, ownClasses))
 }
 
 private fun ModuleCode.hasVariants(): Boolean =
@@ -99,6 +106,11 @@ private fun ModuleCode.classpath(platform: Platform, compilation: CompilationTyp
 private fun ModuleCode.compiledClasses(platform: Platform): List<Path> {
     val compiledInto = moduleName + if (platform == Platform.Android) "androiddebug" else "jvm"
     return classpath(platform, CompilationType.Test).filter { entry -> entry.any { it.name == compiledInto } }
+}
+
+private fun ModuleCode.compiledTests(platform: Platform): Path {
+    val artifact = moduleName + if (platform == Platform.Android) "androidTestdebug" else "jvmTest"
+    return Path(projectFolder) / "build/artifacts/CompiledJvmArtifact" / artifact
 }
 
 private fun Path.kotlinFiles(): List<Path> = filesEndingIn("kt", "kts")

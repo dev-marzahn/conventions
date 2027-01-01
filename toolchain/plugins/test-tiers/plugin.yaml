@@ -11,6 +11,12 @@ tasks:
       outputFolder: ${taskOutputDir}
       baseBranch: ${pluginSettings.baseBranch}
 
+  pullRequestCheck:
+    action: !dev.marzahn.conventions.toolchain.tiers.pullRequestCheck
+      projectFolder: ${project.rootDir}
+      outputFolder: ${taskOutputDir}
+      baseBranch: ${pluginSettings.baseBranch}
+
   heavyTests:
     action: !dev.marzahn.conventions.toolchain.tiers.heavyTests
       projectFolder: ${project.rootDir}
@@ -21,5 +27,7 @@ commands:
     performedBy: affectedCheck
   - name: fast-check
     performedBy: fastCheck
+  - name: pull-request-check
+    performedBy: pullRequestCheck
   - name: heavy-tests
     performedBy: heavyTests

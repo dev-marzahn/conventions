@@ -1,5 +1,6 @@
 package dev.marzahn.conventions.toolchain.tiers
 
+import dev.marzahn.conventions.testing.selection.ChangeStatus
 import dev.marzahn.conventions.testing.selection.ChangedFiles
 import dev.marzahn.conventions.testing.selection.GitCheckout
 import dev.marzahn.conventions.testing.selection.TestResults
@@ -10,11 +11,23 @@ import dev.marzahn.conventions.testing.toolchain.TEST_RESULTS_VARIABLE
 import java.io.File
 
 private val CHECK_OF_A_PLUGIN = Regex("""[^\s:]+:[^\s:]+""")
+private val KOTLIN_EXTENSIONS = setOf("kt", "kts")
+private const val DETEKT = "detekt:detekt"
+private const val DETEKT_ON_LISTED_FILES = "detekt:detektListedFiles"
+private const val FILES_LISTED_FOR_DETEKT = "build/detekt/listed-files.txt"
+
+internal sealed interface ChecksOfPlugins {
+    data object OnWholeModules : ChecksOfPlugins
+    class WithDetektOn(val changedFiles: File) : ChecksOfPlugins
+}
 
 internal class TieredProject(val directory: File, private val outputDirectory: File) {
     private val cli = KotlinCli(directory)
     private val hostTests by lazy {
         hostTestsInTable(cli.outputOf("show", "modules", "--fields", "name,platforms"))
+    }
+    private val checksOfPlugins by lazy {
+        cli.outputOf("show", "checks", "--format", "plain").lines().filter(CHECK_OF_A_PLUGIN::matches)
     }
 
     fun listChangedFiles(baseBranch: String): File {
@@ -55,11 +68,25 @@ internal class TieredProject(val directory: File, private val outputDirectory: F
         return results
     }
 
-    fun runChecksOfPlugins(): Boolean {
-        val checksAndWarnings = cli.outputOf("show", "checks", "--format", "plain").lines()
-        val checksOfPlugins = checksAndWarnings.filter(CHECK_OF_A_PLUGIN::matches)
-        return checksOfPlugins.isEmpty() || cli.succeeds(listOf("check") + checksOfPlugins)
+    fun runChecks(checks: ChecksOfPlugins): Boolean = when (checks) {
+        ChecksOfPlugins.OnWholeModules -> passes(checksOfPlugins)
+        is ChecksOfPlugins.WithDetektOn -> {
+            val othersPassed = passes(checksOfPlugins - DETEKT)
+            runDetektOn(checks.changedFiles) && othersPassed
+        }
     }
+
+    fun runDetektOn(changedFiles: File): Boolean {
+        val kotlinFiles = ChangedFiles.read(changedFiles)
+            .filter { it.status != ChangeStatus.DELETED && File(it.path).extension in KOTLIN_EXTENSIONS }
+            .map { it.path }
+        if (kotlinFiles.isEmpty() || DETEKT !in checksOfPlugins) return true
+        directory.resolve(FILES_LISTED_FOR_DETEKT).apply { parentFile.mkdirs() }
+            .writeText(kotlinFiles.joinToString("\n"))
+        return cli.succeeds(listOf("do", DETEKT_ON_LISTED_FILES))
+    }
+
+    private fun passes(checks: List<String>): Boolean = checks.isEmpty() || cli.succeeds(listOf("check") + checks)
 
     private fun compile(platformOptions: List<String>) =
         check(cli.succeeds(listOf("build") + platformOptions)) { "`./kotlin build` failed. The reason is above." }

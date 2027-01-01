@@ -10,6 +10,7 @@ import kotlin.io.path.copyTo
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.div
+import kotlin.io.path.exists
 import kotlin.io.path.extension
 import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.name
@@ -23,6 +24,25 @@ private val packageDeclaration = Regex("""^\s*package\s+([\w.`]+)""", RegexOptio
 
 internal fun interface OwnClasses {
     fun preparedIn(workFolder: Path): List<Path>
+
+    fun ofUnlistedFiles(prepared: List<Path>): List<Path> = prepared
+}
+
+internal class ClassesOfTests(
+    private val moduleName: String,
+    private val testedClasses: List<Path>,
+    private val compiledTests: Path,
+) : OwnClasses {
+    override fun preparedIn(workFolder: Path): List<Path> = testedClasses
+
+    override fun ofUnlistedFiles(prepared: List<Path>): List<Path> {
+        val kotlinClasses = compiledTests / "kotlin-output"
+        check(kotlinClasses.exists()) {
+            "$moduleName: the tests are not compiled, so detekt can't read the changed ones. " +
+                "`./kotlin build` compiles them into $kotlinClasses."
+        }
+        return listOf(kotlinClasses, compiledTests / "java-output").filter { it.exists() }
+    }
 }
 
 internal class CompiledVariant(
