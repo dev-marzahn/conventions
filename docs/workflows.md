@@ -3741,8 +3741,8 @@ for the JVM and Android with an app for each and a heavy test that would fail. B
 compile nothing. The `broken` jobs must fail, one each for a compile error in a module without tests, a detekt finding, a
 copied block and a failed test. The run always ends red: it is right when its last job,
 `Only the broken samples failed, each for its own cause`, passes. The samples share the `kotlin` script in
-`.github/kotlin-setup/`, and link to the plugins and to `testing` in `toolchain/`, so each also runs the tests of the
-plugins it lists. The callers don't grant `issues: write`, so no run opens an issue.
+`.github/kotlin-setup/`, and link to the plugins and to `testing` in `toolchain/`, so each sample that compiles also
+runs the tests of the plugins it lists. The callers don't grant `issues: write`, so no run opens an issue.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.

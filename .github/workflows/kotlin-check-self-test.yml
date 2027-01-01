@@ -75,5 +75,6 @@ jobs:
           says 'src/Orders.kt:1, src/Orders.kt:3'
           read_log_of 'broken (failed-test)' failure
           says 'PlantedFailureTest:plantedFailure()'
+          says 'Compilation successful'
           says 'Failed tests count against this change.'
           exit "$failed"
