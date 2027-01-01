@@ -9,9 +9,17 @@ settings:
       minorApiLevel: 1
   kotlin:
     version: $conventions.versions.kotlin
+    compilerPlugins:
+      - id: io.insert-koin.compiler.plugin
+        dependency: $conventions.koin.compiler.plugin
+        options:
+          moduleId: ":libraries"
   compose:
     enabled: true
     version: $conventions.versions.compose.multiplatform
+  jvm:
+    test:
+      junitPlatformVersion: $conventions.versions.junit.platform
 
 dependencies:
   - bom: $conventions.junit.bom
@@ -20,6 +28,8 @@ dependencies:
   - $conventions.androidx.test.runner
   - $conventions.androidx.test.uiautomator
   - $conventions.coil.compose
+  - $conventions.coil.gif
+  - $conventions.coil.network.ktor3
   - $conventions.compose.components.resources
   - $conventions.compose.foundation
   - $conventions.compose.material3
@@ -31,6 +41,7 @@ dependencies:
   - $conventions.jetbrains.lifecycle.runtime.compose
   - $conventions.jetbrains.lifecycle.viewmodel.compose
   - $conventions.jetbrains.lifecycle.viewmodel.navigation3
+  - $conventions.jetbrains.lifecycle.viewmodel.savedstate
   - $conventions.jetbrains.navigation3.ui
   - $conventions.jna
   - $conventions.junit.platform.launcher
@@ -39,10 +50,13 @@ dependencies:
   - $conventions.koin.compose.navigation3
   - $conventions.koin.compose.viewmodel
   - $conventions.koin.core
+  - $conventions.koin.test
   - $conventions.kotlin.test
+  - $conventions.kotlinx.coroutines.android
   - $conventions.kotlinx.coroutines.core
   - $conventions.kotlinx.coroutines.swing
   - $conventions.kotlinx.coroutines.test
+  - $conventions.kotlinx.serialization.core
   - $conventions.kotlinx.serialization.json
   - $conventions.ktor.client.content.negotiation
   - $conventions.ktor.client.core

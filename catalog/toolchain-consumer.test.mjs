@@ -94,7 +94,8 @@ after(() => {
 
 test("the project uses every library of the catalog", () => {
   const module = readFileSync(join(committedProject, "libraries/module.yaml"), "utf8");
-  const used = [...module.matchAll(/^ {2}- (?:bom: )?\$conventions\.(\S+)$/gm)].map(([, alias]) => alias);
+  const libraryUse = /^ *(?:- (?:bom: )?|dependency: )\$conventions\.(\S+)$/gm;
+  const used = [...module.matchAll(libraryUse)].map(([, alias]) => alias);
   assert.deepEqual(used.sort(), CATALOG_LIBRARIES.split(",").sort());
 });
 
