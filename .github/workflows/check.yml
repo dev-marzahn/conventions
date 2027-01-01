@@ -5,9 +5,15 @@ on:
   merge_group:
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      commit:
+        description: The commit to check, with the tests that build sample projects
+        required: true
+        type: string
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ inputs.commit || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -16,9 +22,11 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.commit && 40 || 10 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26.15.1'
@@ -30,4 +38,29 @@ jobs:
         with:
           packages: platforms;android-36 platforms;android-37.1
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-      - run: ./gradlew build publishToMavenLocal
+      - run: ./gradlew build publishToMavenLocal ${{ inputs.commit && ':plugins:sampleBuildTest' || '' }}
+
+  toolchain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/JetBrains/Kotlin/cli
+          key: kotlin-toolchain-${{ hashFiles('toolchain/kotlin') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/JetBrains/Kotlin/*
+            !~/.cache/JetBrains/Kotlin/cli
+          key: kotlin-downloads-${{ hashFiles('toolchain/kotlin') }}-${{ hashFiles('toolchain/**/*.yaml', 'gradle/libs.versions.toml') }}
+          restore-keys: kotlin-downloads-${{ hashFiles('toolchain/kotlin') }}-
+      - name: Build, check and publish toolchain/
+        working-directory: toolchain
+        run: |
+          ./kotlin build
+          ./kotlin check
+          ./kotlin publish mavenLocal

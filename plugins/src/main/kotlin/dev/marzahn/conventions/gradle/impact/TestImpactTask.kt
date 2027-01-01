@@ -1,5 +1,8 @@
 package dev.marzahn.conventions.gradle.impact
 
+import dev.marzahn.conventions.testing.impact.ConstantUses
+import dev.marzahn.conventions.testing.impact.ModuleClassFiles
+import dev.marzahn.conventions.testing.impact.TestImpact
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty

@@ -2,3 +2,10 @@ modules:
   - android-app
   - greeting
   - jvm-app
+  - plugins/*
+  - testing
+
+plugins:
+  - //plugins/copy-paste
+  - //plugins/detekt
+  - //plugins/test-tiers

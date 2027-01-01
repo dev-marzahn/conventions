@@ -1,0 +1,15 @@
+product: jvm/amper-plugin
+
+apply:
+  - //publishing.module-template.yaml
+
+dependencies:
+  - //testing
+  - $kotlin.serialization.json
+
+settings:
+  kotlin:
+    serialization: enabled
+
+pluginInfo:
+  settingsClass: dev.marzahn.conventions.toolchain.tiers.TestTiersSettings

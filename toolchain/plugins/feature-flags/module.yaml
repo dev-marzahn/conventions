@@ -1,0 +1,10 @@
+product: jvm/amper-plugin
+
+apply:
+  - //publishing.module-template.yaml
+
+dependencies:
+  - org.tomlj:tomlj:2.2.0
+
+test-dependencies:
+  - //testing

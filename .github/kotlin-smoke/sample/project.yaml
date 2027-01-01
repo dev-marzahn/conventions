@@ -1,0 +1,17 @@
+modules:
+  - app
+  - plugins/feature-flags
+  - testing
+  - walk
+  - walk-steps
+  - walk-that-freezes-the-app
+  - walk-that-hangs
+  - walk-without-tests
+
+catalogs:
+  conventions:
+    from: com.github.dev-marzahn.conventions:catalog:110.0.0
+    repository: https://dev-marzahn.github.io/conventions/maven
+
+plugins:
+  - //plugins/feature-flags

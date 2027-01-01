@@ -1,0 +1,12 @@
+product:
+  type: kmp/lib
+  platforms: [ android ]
+
+dependencies:
+  - $conventions.androidx.test.runner: exported
+  - $conventions.androidx.test.uiautomator: exported
+
+settings:
+  android:
+    namespace: dev.marzahn.conventions.kotlinsmoke.steps
+    minSdk: 26

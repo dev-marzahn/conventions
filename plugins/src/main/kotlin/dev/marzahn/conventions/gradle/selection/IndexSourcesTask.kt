@@ -1,7 +1,8 @@
 package dev.marzahn.conventions.gradle.selection
 
-import dev.marzahn.conventions.gradle.impact.ConstantUses
-import dev.marzahn.conventions.gradle.impact.SourceFile
+import dev.marzahn.conventions.testing.impact.ConstantUses
+import dev.marzahn.conventions.testing.impact.SourceFile
+import dev.marzahn.conventions.testing.selection.SourceIndex
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty

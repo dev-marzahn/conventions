@@ -3,8 +3,10 @@ package dev.marzahn.conventions.gradle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
+@Category(SampleBuilds::class)
 class KotlinJvmPluginTest {
     @get:Rule
     val dir = TemporaryFolder()

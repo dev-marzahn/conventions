@@ -1,0 +1,7 @@
+modules:
+  - plugins/*
+  - testing
+
+plugins:
+  - //plugins/copy-paste
+  - //plugins/test-tiers

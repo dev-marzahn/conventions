@@ -1,1 +1,7 @@
 product: jvm/lib
+
+test-dependencies:
+  - //testing
+
+plugins:
+  test-tiers: enabled

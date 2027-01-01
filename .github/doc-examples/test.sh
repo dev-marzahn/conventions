@@ -37,6 +37,9 @@ android-apk.yml, nightly: signing
 android-apk.yml, promotion: signing'
 page_environments="$sandbox_environments
 android-apk.yml, pushed tag: release
+kotlin-android-apk.yml, canary: signing
+kotlin-android-apk.yml, nightly: signing
+kotlin-android-apk.yml, promotion: signing
 npm-publish.yml, nightly: publishing
 npm-publish.yml, promotion: publishing"
 

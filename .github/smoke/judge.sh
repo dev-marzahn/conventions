@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${SMOKE_DIR:?}" "${APPLICATION_ID:?}" "${CHANNEL:?}" "${ARTIFACT:?}"
+: "${SMOKE_DIR:?}" "${APPLICATION_ID:?}" "${CHANNEL:?}" "${ARTIFACT:?}" "${R8_MAPPINGS:?}"
 here=$(cd "$(dirname "$0")" && pwd)
 
 report() {
@@ -14,7 +14,7 @@ report() {
 
 collect_mappings() {
   local mapping
-  find . -path '*/build/outputs/mapping/*' -name mapping.txt | while read -r mapping; do
+  find . -path "$R8_MAPPINGS" | while read -r mapping; do
     mkdir -p "$SMOKE_DIR/$(dirname "$mapping")"
     cp "$mapping" "$SMOKE_DIR/$mapping"
   done

@@ -1,0 +1,17 @@
+product: jvm/lib
+
+apply:
+  - //publishing.module-template.yaml
+
+layout: maven-like
+
+dependencies:
+  - $libs.asm.commons
+  - $libs.snakeyaml.engine
+  - bom: $libs.junit.bom
+  - org.junit.platform:junit-platform-launcher: compile-only
+  - org.junit.jupiter:junit-jupiter-api: compile-only
+
+settings:
+  jvm:
+    release: 17

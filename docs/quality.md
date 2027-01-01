@@ -19,7 +19,7 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 | `fastCheck` | [Compilation and fast tests](#test-tiers), [typed detekt on debug variants and JVM code](#which-tasks-run-where) and the [copy-paste check](#copy-paste-check) | [`gradle-check.yml`](workflows.md#check), [nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
 | `affectedCheck` | [Compilation, typed detekt on the changed files and the fast tests a change can reach](#affected-check), once the app adds `conventions.affected-check` | |
 | `check` | The same typed detekt, the [copy-paste check](#copy-paste-check) and the unit tests not marked heavy, [Android host tests and other variants' unit tests](#test-tiers) included | |
-| `detektNonDebug` | [Typed detekt on the other variants and the device tests](#which-tasks-run-where) | [Release build](workflows.md#release-build) on pull requests, [nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
+| `detektNonDebug` | [Typed detekt on the other variants and the device tests](#which-tasks-run-where) | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
 | `heavyTest` | The [unit tests marked heavy](#test-tiers) | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
 | `lint` | Android Lint | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
 
@@ -61,9 +61,9 @@ are:
 `com.android.library` module has no `fastCheck`, so [`gradle-check.yml`](workflows.md#check) skips its typed detekt:
 run `check` for that module.
 
-The shared [release build](workflows.md#release-build), nightly and release workflows run `detektNonDebug` by default,
-through their `detekt-task` input. A finding in `src/release` or `src/androidTest` therefore passes `check` and fails
-the pull request's release build, or the nightly if the app has no release build job. To catch it before you push, run:
+The shared nightly and release workflows run `detektNonDebug` by default, through their `detekt-task` input. A finding
+in `src/release` or `src/androidTest` therefore passes the pull request's check and fails the next nightly. To catch it
+before you push, run:
 
 ```sh
 ./gradlew detektNonDebug
@@ -264,6 +264,8 @@ you exclude them, and neither `check` nor `heavyTest` runs it unless you add it 
 
 To keep tests out of every tier, give them [a tag of your own](#tests-with-a-tag-of-your-own).
 
+A heavy test you start from the IDE without Gradle runs only [when you ask for it](#tests-started-without-gradle).
+
 ### The time limit on fast tests
 
 On your machine, a JUnit 5 test that takes over 10 seconds fails `fastTest` and [`affectedTest`](#which-tests-it-runs),
@@ -277,7 +279,8 @@ sample.ImportTest > importsEveryEntry(): Took 12.3 s, over the limit of 10.0 s f
 The limit doesn't apply:
 
 - **On CI**, where runners are slower: the environment variable `CI` is `true` there, as GitHub Actions sets it.
-- **In any other test task**: the plain task, `heavyTest`, the `...Heavy` tasks and the ones you register yourself.
+- **In any other test task**: the plain task, `heavyTest`, the `...Heavy` tasks and the ones you register yourself. It
+  does apply to [tests started without Gradle](#tests-started-without-gradle).
 - **To JUnit 4 tests**, in any task.
 
 It counts elapsed time, so a test close to the limit can fail while your machine is busy.
@@ -463,8 +466,8 @@ testTiers { ownTags.add("rom") }
 The plain task, `fastTest`, `affectedTest`, `heavyTest` and the `...Heavy` tasks then leave these tests out, even those
 also marked heavy. For a JUnit 4 category, add the full name of its class.
 
-**These tests run only in a task you register yourself.** Without one they never run, and no check tells you. This task
-runs the ones among the module's unit tests in the [tier table](#test-tiers):
+**In Gradle, these tests run only in a task you register yourself.** Without one they never run, and no check tells you.
+This task runs the ones among the module's unit tests in the [tier table](#test-tiers):
 
 ```kotlin
 tasks.register<Test>("romTest") {
@@ -476,6 +479,39 @@ tasks.register<Test>("romTest") {
 ```
 
 Run it by name, as in `./gradlew :shared:romTest`, or [add it to `affectedCheck`](#adding-a-check-of-your-own).
+
+### Tests started without Gradle
+
+When something other than Gradle starts the tests, such as IntelliJ IDEA's own JUnit runner, the `testing` artifact on
+their class path picks the tier. The environment variable `CONVENTIONS_TESTS` of the test process says which:
+
+| `CONVENTIONS_TESTS` | Tests that run |
+| --- | --- |
+| Not set | The ones not marked heavy. A heavy test is left out without a message, even if you start only that test |
+| `heavy` | Only the ones marked heavy |
+| `affected` | The ones not marked heavy that [a change can reach](#which-tests-it-runs). Only for tests the Kotlin Toolchain built |
+
+To run a heavy test there, set `CONVENTIONS_TESTS=heavy` in the run configuration. A value
+that isn't in the table fails the run.
+
+In a project built with the fork of the Kotlin Toolchain, [the plugin `test-tiers`](toolchain/test-tiers.md) has
+commands that set these variables.
+
+Two more variables each hold an absolute path:
+
+- `CONVENTIONS_CHANGED_FILES`: the file that lists the changed files. `affected` fails without it, and the results can't
+  tell whether the change reaches a failed test. Each line holds `A`, `M` or `D` (added, modified or deleted), a tab and
+  the file's path from the project's root.
+- `CONVENTIONS_TEST_RESULTS`: a folder for the results, created if it is missing. Each test process adds a folder of its
+  own with a `failure-<n>.txt` for each failed test class: its messages, and whether the change reaches it (`YES`, `NO`
+  or `UNKNOWN`). When its tests end, it writes `times.txt`, with the start and end of each test class. Without that file,
+  the process stopped early. Tests that a test starts through JUnit's launcher are not recorded.
+
+Without a value for `CONVENTIONS_TEST_RESULTS`, nothing is recorded.
+
+[The time limit](#the-time-limit-on-fast-tests) is 10 seconds there, and `@TimeLimit` raises it. It is off for heavy
+tests and where `CI` is `true`. The module's `testTiers` block has no effect: neither its `fastTestLimitSeconds` nor its
+`ownTags`, so a test with a tag of your own runs like any other.
 
 ## Affected check
 
@@ -509,9 +545,9 @@ CI runs most of the rest. With the [shared workflows](workflows.md#what-each-cha
 | Left out | Runs in |
 | --- | --- |
 | Fast tests your change breaks in a way [the check can't see](#what-it-cant-see), and, in modules with [test tiers](#test-tiers), typed detekt on the whole module and the [copy-paste check](#copy-paste-check) | The pull request's [check](workflows.md#check), which runs `fastCheck` |
-| The release variant of an Android app, and [`detektNonDebug`](#which-tasks-run-where) | The pull request's [release build](workflows.md#release-build) |
+| The release variant of an Android app | The canary, the nightly and the release, as [the signed APK](workflows.md#signed-apk) |
 | [The walk](workflows.md#the-smoke-job) on the shrunk app | The canary and the nightly, if they have the `smoke` job |
-| [Heavy tests](#marking-a-test-heavy) and `lint` in every module, and the device tests that the app's `device-test-task` input names | The nightly, or the release if no nightly passed on its commit |
+| [Heavy tests](#marking-a-test-heavy), `lint` and [`detektNonDebug`](#which-tasks-run-where) in every module, and the device tests that the app's `device-test-task` input names | The nightly, or the release if no nightly passed on its commit |
 
 **By default, no shared workflow runs the other tests outside the fast tier**: Android host tests and other variants'
 unit tests not marked heavy, a KMP library's other targets such as `iosTest`, unit tests in modules without test tiers,
@@ -757,8 +793,8 @@ A `lint.xml` needs no entry for these three checks.
 In an app, `assembleRelease` and `bundleRelease` run full Lint before packaging. For each release variant,
 including flavors, `package<Variant>`, `package<Variant>Bundle` and `bundle<Variant>` depend on `lint<Variant>`.
 If Lint fails, Gradle writes neither the APK nor the AAB for that variant. The plugin sets
-`checkReleaseBuilds = false` so `lintVital` doesn't run. On a pull request, the
-[release build](workflows.md#release-build) runs this Lint; the `lint` task runs in the nightly and release workflows.
+`checkReleaseBuilds = false` so `lintVital` doesn't run. In CI, this Lint runs when a canary, a nightly or a release
+builds [the signed APK](workflows.md#signed-apk); the `lint` task runs in the nightly and release workflows.
 
 When you upgrade, remove any `dependsOn` calls in your app that make packaging tasks wait for `lint<Variant>`
 and drop your `checkReleaseBuilds` override.

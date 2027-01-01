@@ -25,6 +25,19 @@ SIMULATED_SETUP = (
 )
 
 
+class Text(str):
+    def __repr__(self):
+        return f"Text({super().__repr__()})"
+
+    def __ne__(self, number_or_text):
+        if isinstance(number_or_text, str):
+            return super().__ne__(number_or_text)
+        try:
+            return float(self.strip() or 0) != number_or_text
+        except ValueError:
+            return True
+
+
 class Runner:
     def __init__(self, workspace, event, secrets=()):
         self.workspace = Path(workspace)
@@ -183,9 +196,11 @@ class Runner:
     def evaluate(self, expression, context):
         expression = expression.removeprefix("${{").removesuffix("}}").strip()
         python = re.sub(r"!(?!=)", " not ", expression.replace("&&", " and ").replace("||", " or "))
-        python = CONTEXT.sub(lambda found: repr(self.look_up(found[0], context)), python)
+        python = CONTEXT.sub(lambda found: literal(self.look_up(found[0], context)), python)
         functions = {
+            "Text": Text,
             "cancelled": lambda: False,
+            "contains": lambda text, part: part in text,
             "failure": lambda: context["job"]["status"] == "failure",
             "fromJSON": json.loads,
             "toJSON": json.dumps,
@@ -204,6 +219,10 @@ class Runner:
         return value
 
 
+def literal(value):
+    return repr(Text(value) if isinstance(value, str) else value)
+
+
 def as_text(value):
     return str(value).lower() if isinstance(value, bool) else str(value)
 
@@ -212,12 +231,16 @@ def as_list(value):
     return value if isinstance(value, list) else [value]
 
 
+def settings(lines):
+    return dict(line.split("=", 1) for line in lines)
+
+
 def settings_in(file):
-    return dict(line.split("=", 1) for line in file.read_text().splitlines())
+    return settings(file.read_text().splitlines())
 
 
 def inputs_of(callee, given):
-    declared = callee["inputs"]
+    declared = callee.get("inputs", {})
     if unknown := given.keys() - declared.keys():
         raise ValueError(f"no such inputs: {unknown}")
     if missing := {name for name, spec in declared.items() if spec.get("required")} - given.keys():
@@ -228,8 +251,9 @@ def inputs_of(callee, given):
 def main():
     workflow_or_action, workspace, event, *given = sys.argv[1:]
     source = Path(workflow_or_action)
-    given = dict(pair.split("=", 1) for pair in given)
-    runner = Runner(workspace, json.loads(event))
+    secrets = settings([pair.removeprefix("secrets.") for pair in given if pair.startswith("secrets.")])
+    given = settings([pair for pair in given if not pair.startswith("secrets.")])
+    runner = Runner(workspace, json.loads(event), secrets)
     if source.is_dir():
         passed, _ = runner.run_action(source, given, {})
     else:

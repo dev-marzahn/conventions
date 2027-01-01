@@ -1,0 +1,114 @@
+name: Kotlin smoke
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: canary or nightly, the channel whose feature flags the build gets and whose tag marks the last published build
+        type: string
+        required: true
+      application-id:
+        description: The application id of the app, whose crashes and ANRs fail the job
+        type: string
+        required: true
+      module:
+        description: The name of the app module, as ./kotlin show modules prints it; its product is android/app
+        type: string
+        required: true
+      walk-module:
+        description: The name of the module with the walk, as ./kotlin show modules prints it; its product is android/test and its testedApp the app module
+        type: string
+        required: true
+      variant:
+        description: The app's variant to walk, based on release and signed with the debug key
+        type: string
+        default: smoke
+      api-level:
+        description: The API level of the emulator, as the SDK names it, e.g. 26 or 37.0
+        type: string
+        default: '37.0'
+      monkey-events:
+        description: How many random events the app gets after the walk; 0 sends none
+        type: number
+        default: 0
+      monkey-seed:
+        description: The seed of the random events; the same seed sends the same events
+        type: number
+        default: 1
+      working-directory:
+        description: The folder that holds the project's kotlin script, relative to the repository root
+        type: string
+        default: .
+
+permissions: {}
+
+env:
+  CONVENTIONS_CHANNEL: ${{ inputs.channel }}
+
+jobs:
+  smoke:
+    name: Walk the ${{ inputs.channel }} smoke build on API ${{ inputs.api-level }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      CHANNEL: ${{ inputs.channel }}
+      APPLICATION_ID: ${{ inputs.application-id }}
+      MODULE: ${{ inputs.module }}
+      WALK_MODULE: ${{ inputs.walk-module }}
+      VARIANT: ${{ inputs.variant }}
+      WALK_LIMIT_SECONDS: 1200
+      MONKEY_EVENTS: ${{ inputs.monkey-events }}
+      MONKEY_SEED: ${{ inputs.monkey-seed }}
+      ARTIFACT: smoke-${{ inputs.channel }}-${{ inputs.walk-module }}-api-${{ inputs.api-level }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kotlin-smoke
+          sparse-checkout: |
+            .github/kotlin-setup
+            .github/kotlin-smoke
+            .github/release-gating
+            .github/smoke
+          persist-credentials: false
+      - name: Move the conventions out of the repo's checkout
+        run: mv .kotlin-smoke ../.kotlin-smoke
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the inputs
+        run: ../.kotlin-smoke/.github/smoke/check-inputs.sh
+      - uses: ./../.kotlin-smoke/.github/kotlin-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Build the app and its walk
+        timeout-minutes: 30
+        working-directory: ${{ inputs.working-directory }}
+        run: '"$GITHUB_WORKSPACE/../.kotlin-smoke/.github/kotlin-smoke/build.sh"'
+      - name: Create the results directory
+        id: results
+        run: |
+          mkdir "$RUNNER_TEMP/smoke"
+          echo "SMOKE_DIR=$RUNNER_TEMP/smoke" >>"$GITHUB_ENV"
+      - name: Walk the app
+        uses: ./../.kotlin-smoke/.github/release-gating/emulator
+        with:
+          script: '"$GITHUB_WORKSPACE/../.kotlin-smoke/.github/smoke/run.sh" "$GITHUB_WORKSPACE/../.kotlin-smoke/.github/kotlin-smoke/walk.sh"'
+          api-level: ${{ inputs.api-level }}
+          working-directory: ${{ inputs.working-directory }}
+      - name: Judge the walk
+        id: judge
+        if: ${{ !cancelled() && steps.results.outcome == 'success' }}
+        working-directory: ${{ inputs.working-directory }}
+        run: '"$GITHUB_WORKSPACE/../.kotlin-smoke/.github/smoke/judge.sh"'
+      - name: Upload the logs and the R8 mapping
+        if: ${{ !cancelled() && steps.judge.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ env.SMOKE_DIR }}
+          overwrite: true

@@ -3,10 +3,20 @@ kotlin = "2.5.0"
 detekt = "2.0.0-alpha.8"
 
 [libraries]
+asm-commons = { module = "org.ow2.asm:asm-commons", version = "9.11" }
 assertj = { module = "org.assertj:assertj-core", version = "3.27.7" }
 bcpg = { module = "org.bouncycastle:bcpg-jdk18on", version = "1.87" }
+detekt-api = { module = "dev.detekt:detekt-api", version.ref = "detekt" }
+detekt-cli = { module = "dev.detekt:detekt-cli", version.ref = "detekt" }
+detekt-tooling = { module = "dev.detekt:detekt-tooling", version.ref = "detekt" }
+junit-bom = { module = "org.junit:junit-bom", version = "5.14.5" }
+junit-console = { module = "org.junit.platform:junit-platform-console-standalone", version = "6.1.3" }
+kotlin-analysis-api-implementation = { module = "org.jetbrains.kotlin:kotlin-analysis-api-implementation", version.ref = "kotlin" }
+kotlin-analysis-api-platform = { module = "org.jetbrains.kotlin:kotlin-analysis-api-platform-interface", version.ref = "kotlin" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.11.0" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version = "3.6.3" }
+pmd-kotlin = { module = "net.sourceforge.pmd:pmd-kotlin", version = "7.30.0" }
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version = "1.7.36" }
 snakeyaml-engine = { module = "org.snakeyaml:snakeyaml-engine", version = "3.2" }
 truth = { module = "com.google.truth:truth", version = "1.4.5" }
 

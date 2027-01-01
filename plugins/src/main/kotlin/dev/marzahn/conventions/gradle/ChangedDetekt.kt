@@ -1,6 +1,7 @@
 package dev.marzahn.conventions.gradle
 
 import dev.detekt.gradle.Detekt
+import dev.marzahn.conventions.testing.selection.ChangedFiles
 import java.io.File
 import org.gradle.api.NamedDomainObjectCollection
 import org.gradle.api.Project

@@ -8,15 +8,10 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.platform.commons.support.AnnotationSupport;
 
 public final class FastTestLimit implements BeforeEachCallback, AfterEachCallback {
-    private static final String LIMIT_PROPERTY = "conventions.fastTestLimitSeconds";
     private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace.create(FastTestLimit.class);
     private static final String STARTED_AT = "startedAt";
 
-    private final Optional<Duration> limitOfTheRun = ofTheRun();
-
-    static Optional<Duration> ofTheRun() {
-        return Optional.ofNullable(Long.getLong(LIMIT_PROPERTY)).map(Duration::ofSeconds);
-    }
+    private final Optional<Duration> limitOfTheRun = Optional.ofNullable(TestProcess.getCurrent().getFastTestLimit());
 
     @Override
     public void beforeEach(ExtensionContext test) {

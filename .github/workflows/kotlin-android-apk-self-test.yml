@@ -1,0 +1,200 @@
+name: Kotlin Android APK self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: kotlin-android-apk-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  key:
+    name: Make a throwaway key
+    if: github.event.label.name == 'kotlin-android-apk-self-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      keystore-base64: ${{ steps.key.outputs.keystore-base64 }}
+      certificate-sha256: ${{ steps.key.outputs.certificate-sha256 }}
+    steps:
+      - id: key
+        run: |
+          keytool -genkeypair -keystore key.jks -storepass made-up-key-password -alias made-up-key-alias \
+            -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Kotlin Android APK self-test'
+          {
+            echo "keystore-base64=$(base64 --wrap=0 key.jks)"
+            echo "certificate-sha256=$(keytool -exportcert -keystore key.jks -storepass made-up-key-password \
+              -alias made-up-key-alias | sha256sum | cut -d ' ' -f 1)"
+          } >>"$GITHUB_OUTPUT"
+  canary:
+    needs: key
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-android-apk.yml
+    with:
+      app-name: sample
+      module: app-version-android
+      version: v1.2.3+45.abcdef0
+      channel: canary
+      commit: ${{ github.event.pull_request.head.sha }}
+      environment: android-apk-self-test
+      attach-mapping: true
+      working-directory: toolchain
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
+      ANDROID_KEYSTORE_PASSWORD: made-up-key-password
+      ANDROID_KEY_ALIAS: made-up-key-alias
+      ANDROID_KEY_PASSWORD: made-up-key-password
+  canary-files:
+    name: Check the canary's files
+    needs: [key, canary]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILT: ${{ needs.canary.outputs.built }}
+      CERTIFICATE_SHA256: ${{ needs.key.outputs.certificate-sha256 }}
+      VERSION: 1.2.3+45.abcdef0
+      METADATA: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: android-apk
+          path: files
+      - run: |
+          [ "$BUILT" = true ] || { echo "::error::built is '$BUILT' after a build"; exit 1; }
+          .github/android-apk/tests/sample/check.sh files sample-canary.apk=1030300 sample-canary-mapping.txt
+      - name: Check that the log hides the password
+        run: |
+          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "canary / Build the APK") | .id')
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+          grep -F 'app-version-android' job.log
+          if grep -F 'made-up-key-password' job.log; then
+            echo '::error::The log shows the password'
+            exit 1
+          fi
+  release:
+    needs: [key, canary-files]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-android-apk.yml
+    with:
+      app-name: sample
+      module: app-version-android
+      version: 1.2.3
+      channel: release
+      environment: android-apk-self-test
+      working-directory: toolchain
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
+      ANDROID_KEYSTORE_PASSWORD: made-up-key-password
+      ANDROID_KEY_ALIAS: made-up-key-alias
+      ANDROID_KEY_PASSWORD: made-up-key-password
+  release-files:
+    name: Check the release's files
+    needs: [key, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CERTIFICATE_SHA256: ${{ needs.key.outputs.certificate-sha256 }}
+      VERSION: 1.2.3
+      METADATA: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: android-apk
+          path: files
+      - run: .github/android-apk/tests/sample/check.sh files sample-1.2.3.apk=1030300
+  unsigned:
+    if: github.event.label.name == 'kotlin-android-apk-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-android-apk.yml
+    with:
+      app-name: unsigned
+      module: app-version-android
+      version: 1.2.3+45.abcdef0
+      channel: canary
+      environment: android-apk-self-test
+      working-directory: toolchain
+    secrets:
+      ANDROID_KEYSTORE_BASE64: '     '
+      ANDROID_KEYSTORE_PASSWORD: made-up-key-password
+      ANDROID_KEY_ALIAS: made-up-key-alias
+      ANDROID_KEY_PASSWORD: made-up-key-password
+  no-secrets:
+    if: github.event.label.name == 'kotlin-android-apk-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-android-apk.yml
+    with:
+      app-name: broken
+      module: app-version-android
+      version: 1.2.3
+      channel: release
+      environment: android-apk-self-test
+      build-secret-names: SAMPLE_BUILD_SECRET
+      working-directory: toolchain
+  library:
+    needs: [key, release-files]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-android-apk.yml
+    with:
+      app-name: broken
+      module: app-version-sample
+      version: 1.2.3
+      channel: release
+      environment: android-apk-self-test
+      working-directory: toolchain
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
+      ANDROID_KEYSTORE_PASSWORD: made-up-key-password
+      ANDROID_KEY_ALIAS: made-up-key-alias
+      ANDROID_KEY_PASSWORD: made-up-key-password
+  expected:
+    name: Only the broken callers failed, each for its own cause
+    needs: [canary-files, release-files, unsigned, no-secrets, library]
+    if: ${{ !cancelled() && github.event.label.name == 'kotlin-android-apk-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANARY: ${{ needs.canary-files.result }}
+      RELEASE: ${{ needs.release-files.result }}
+      UNSIGNED: ${{ needs.unsigned.result }}, built ${{ needs.unsigned.outputs.built }}
+    steps:
+      - run: |
+          [ "$CANARY" = success ] || { echo "::error::The check of the canary ended in $CANARY"; exit 1; }
+          [ "$RELEASE" = success ] || { echo "::error::The check of the release ended in $RELEASE"; exit 1; }
+          [ "$UNSIGNED" = 'success, built false' ] || { echo "::error::The canary with a blank keystore ended in $UNSIGNED"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          failed_for() {
+            local caller=$1 cause=$2 job
+            job=$(jq -r --arg name "$caller / Build the APK" \
+              '.jobs[] | select(.name == $name and .conclusion == "failure") | .id' jobs.json)
+            [ -n "$job" ] || { echo "::error::$caller did not fail in its build job"; exit 1; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+            grep -F -- "##[error]$cause" job.log || { echo "::error::The log of $caller does not say: $cause"; exit 1; }
+          }
+          signing_secrets='ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD'
+          failed_for no-secrets "A release needs these missing secrets: $signing_secrets SAMPLE_BUILD_SECRET."
+          failed_for library 'The build left no release APK at '

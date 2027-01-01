@@ -6,12 +6,8 @@ outputs=$1/build/outputs
 name=$2-$4
 version=$3
 out_dir=$5
-: "${ABIS?}" "${ATTACH_MAPPING:?}" "${ANDROID_HOME:?}"
-
-refuse() {
-  echo "::error::$1" >&2
-  exit 1
-}
+: "${ABIS?}" "${ATTACH_MAPPING:?}"
+. "$(dirname "$0")/apk-checks.sh"
 
 one_line() {
   local lines=${1:-none}
@@ -38,18 +34,12 @@ found=$(cut -f1 <<<"$apks" | sort)
 [ "$found" = "$expected" ] ||
   refuse "Expected these APKs in $release_dir: $(one_line "$expected"). Found: $(one_line "$found")"
 
-build_tools=$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)
 while IFS=$'\t' read -r _ file; do
-  "$build_tools/apksigner" verify "$release_dir/$file" >&2 ||
-    refuse "$file is unsigned or its signature does not verify"
-  version_name=$("$build_tools/aapt2" dump badging "$release_dir/$file" |
-    sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p")
-  [ "$version_name" = "$version" ] ||
-    refuse "$file has versionName '$version_name', expected '$version'"
+  check_apk "$release_dir/$file" "$version"
 done <<<"$apks"
 
 mapping=$outputs/mapping/$(jq -r .variantName "$metadata")/mapping.txt
-[ "$ATTACH_MAPPING" = false ] || [ -f "$mapping" ] || refuse "The build left no mapping file at $mapping"
+[ "$ATTACH_MAPPING" = false ] || check_mapping "$mapping"
 
 mkdir -p "$out_dir"
 while IFS=$'\t' read -r split file; do

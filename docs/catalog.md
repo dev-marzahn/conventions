@@ -148,7 +148,9 @@ not only `com.github.dev-marzahn.conventions`. Use it only during a Pages outage
 **Gradle only.** For the fork, see [Using it in module files](#using-it-in-module-files).
 
 Each alias's dashes become dots in its accessor: `ktor-client-core` is `conventions.ktor.client.core`, the plugin
-`kotlin-jvm` is `conventions.plugins.kotlin.jvm`, the version `kotlin` is `conventions.versions.kotlin`.
+`kotlin-jvm` is `conventions.plugins.kotlin.jvm`, the version `kotlin` is `conventions.versions.kotlin`. A version needs
+`asProvider()` when another version's name is its own name followed by a dash and more: `junit`, beside
+`junit-platform`, is `conventions.versions.junit.asProvider()`.
 
 ```kotlin
 plugins {
@@ -189,6 +191,10 @@ create("conventions") {
 }
 ```
 
+Add only aliases the catalog doesn't have. With a `library(...).versionRef(...)` line for one it has, Gradle stops with
+`Undefined version reference in version catalog`, although the version exists. Delete the line: the alias then comes from
+the catalog.
+
 ## The Gradle version
 
 **Gradle only.** The version `gradle` is the Gradle release every consumer's wrapper runs. The consumer's root `build.gradle.kts`
@@ -222,7 +228,8 @@ The second run, on the same version, keeps the checksum and needs no option. The
 
 ## On the Kotlin Toolchain fork
 
-An app needs version `100.1.0` of the fork or a newer one. `./kotlin --version` prints the app's version, and
+An app needs version `100.1.0` of the fork or a newer one. If it also uses the plugins, it needs
+[the version that built them](toolchain/plugins.md#the-version-of-the-fork). `./kotlin --version` prints the app's version, and
 `./kotlin update` replaces the app's `kotlin` and `kotlin.bat` scripts with those of the newest release. If the scripts
 are JetBrains' own, `./kotlin update` doesn't install the fork. Replace both with those of the fork's
 [latest release](https://github.com/dev-marzahn/kotlin-toolchain/releases/latest), in the folder that contains them:
@@ -284,14 +291,41 @@ test-dependencies:
   - $conventions.junit.platform.launcher
 ```
 
-The [libraries and versions](../catalog/conventions.versions.toml) are the same as for Gradle. The fork ignores the
-catalog's `[plugins]`. The app's own libraries go into a `libs.versions.toml` in the app's root, and module files use them
-as `$libs.<alias>`.
+The fork runs JVM tests with a JUnit Platform version of its own unless the module names one. The version
+`junit-platform` is the one that belongs to the catalog's JUnit. A module with JVM tests needs both the setting, which
+is only for the test runner, and the JUnit BOM, which gives JUnit itself the catalog's version:
+
+```yaml
+settings:
+  jvm:
+    test:
+      junitPlatformVersion: $conventions.versions.junit.platform
+
+test-dependencies:
+  - bom: $conventions.junit.bom
+```
+
+Koin's compiler plugin is the library `koin-compiler-plugin`. Turn it on in each module that needs it, with the module's
+own path as `moduleId`, here for the module `sharedUI`:
+
+```yaml
+settings:
+  kotlin:
+    compilerPlugins:
+      - id: io.insert-koin.compiler.plugin
+        dependency: $conventions.koin.compiler.plugin
+        options:
+          moduleId: ":sharedUI"
+```
+
+The [libraries and versions](../catalog/conventions.versions.toml) are the same as for Gradle. The catalog's `[plugins]`,
+`koin-compiler` among them, are for Gradle only: the fork ignores them. The app's own libraries go into a
+`libs.versions.toml` in the app's root, and module files use them as `$libs.<alias>`.
 
 ### Checking the signature
 
-Without this step, a build checks the catalog only against the checksum in the same repository. That doesn't detect
-someone who replaced both. Add the key that signs every release of this repo:
+Without this step, a build checks the catalog and the plugins only against the checksums in the same repository. That
+doesn't detect someone who replaced a file and its checksum. Add the key that signs every release of this repo:
 
 1. In the app's root, beside `project.yaml`, create the folder `trusted-keys`.
 2. Copy [`keys/conventions-release.asc`](../keys/conventions-release.asc) from this repo into it as
@@ -311,7 +345,7 @@ Only this group is checked. Third-party libraries need no entry, and their signa
 
 ### When a build refuses a file
 
-The message names the catalog, its version and the repository.
+The message names the catalog or the plugin, its version and the repository.
 
 | Message | What to do |
 | --- | --- |
@@ -319,7 +353,7 @@ The message names the catalog, its version and the repository.
 | `… has no matching checksum for the catalog …` | The download is damaged or the file in the repository was changed. Build again. If it is refused again, report it. |
 | `… is signed with another key than this project expects` | Compare the app's file in `trusted-keys` with [`keys/conventions-release.asc`](../keys/conventions-release.asc). If they differ, copy the key again. If they are the same, don't use the file, and report it. |
 
-The fork's guide has [the other messages](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.1.0/docs/src/user-guide/dependencies.md#messages).
+The fork's guide has [the other messages](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.2.0/docs/src/user-guide/dependencies.md#messages).
 
 ## Changing the catalog
 
@@ -327,9 +361,15 @@ The fork's guide has [the other messages](https://github.com/dev-marzahn/kotlin-
 - The Gradle version: `gradle-version.txt`, one version on one line.
 - detekt: `gradle/libs.versions.toml`, so the catalog's detekt is always the one the rules are built against.
 
+After a change to `junit`, set `junit-platform` to the version that JUnit's BOM gives `junit-platform-launcher`. The
+catalog's check fails while the two differ, and names both versions.
+
 A version-less library needs the alias of the BOM that manages it in `platformAliases` in
 `catalog/consumer/build.gradle.kts`, or the catalog's check fails naming it.
 
 A new library also goes into `catalog/toolchain-consumer/libraries/module.yaml`, and a removed one out of it, or the
-check fails showing the difference. Give every version as a plain string, such as `"1.2.3"`: the fork can't use a rich
-version such as `{ strictly = "1.2.3" }`.
+check fails showing the difference. A Gradle app that already adds the same alias itself with a
+`library(...).versionRef(...)` line can't build with the new catalog until it
+[deletes the line](#adding-the-apps-own-entries), so say that under [`## Migration`](../CONTRIBUTING.md#commits). Give
+every version as a plain string, such as `"1.2.3"`: the fork can't use a rich version such as
+`{ strictly = "1.2.3" }`.

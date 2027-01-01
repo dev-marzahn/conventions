@@ -35,6 +35,11 @@ runs:
           exit 1
         fi
         echo "started-at=$event_file_created_at" >>"$GITHUB_OUTPUT"
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
     - name: Run the device tests
       id: device-tests
       uses: ./.release-gating/.github/release-gating/emulator
@@ -47,14 +52,13 @@ runs:
       with:
         script: '"$GITHUB_WORKSPACE/.release-gating/.github/release-gating/device-tests/run.sh"'
         api-level: ${{ inputs.api-level }}
-        java-version: ${{ inputs.java-version }}
         working-directory: ${{ inputs.working-directory }}
     - if: ${{ !cancelled() }}
       uses: ./.release-gating/.github/release-gating/test-report
       with:
         reports: ${{ inputs.working-directory }}/**/build/outputs/androidTest-results/**/TEST-*.xml
         title: Device tests on API ${{ inputs.api-level }}
-        outcome: ${{ steps.device-tests.outcome }}
+        outcome: ${{ steps.device-tests.outcome == 'success' && 'success' || 'failure' }}
         require-tests: 'true'
     - name: Print the device's last test lines
       if: ${{ failure() }}

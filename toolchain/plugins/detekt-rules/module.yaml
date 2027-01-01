@@ -1,0 +1,15 @@
+product: jvm/lib
+
+apply:
+  - //publishing.module-template.yaml
+
+layout: maven-like
+
+settings:
+  jvm:
+    release: 17
+
+dependencies:
+  - $libs.detekt.api: compile-only
+  - $libs.kotlin.analysis.api.implementation: compile-only
+  - $libs.kotlin.analysis.api.platform: compile-only

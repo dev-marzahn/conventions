@@ -1,0 +1,86 @@
+name: Kotlin smoke self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: kotlin-smoke-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  healthy:
+    if: github.event.label.name == 'kotlin-smoke-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: ['26', '37.0']
+    uses: ./.github/workflows/kotlin-smoke.yml
+    with:
+      channel: canary
+      application-id: dev.marzahn.conventions.kotlinsmoke
+      module: app
+      walk-module: walk
+      api-level: ${{ matrix.api-level }}
+      monkey-events: 500
+      working-directory: .github/kotlin-smoke/sample
+  crashing:
+    if: github.event.label.name == 'kotlin-smoke-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-smoke.yml
+    with:
+      channel: nightly
+      application-id: dev.marzahn.conventions.kotlinsmoke
+      module: app
+      walk-module: walk
+      working-directory: .github/kotlin-smoke/sample
+  broken:
+    if: github.event.label.name == 'kotlin-smoke-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        walk-module: [walk-that-freezes-the-app, walk-that-hangs, walk-without-tests]
+    uses: ./.github/workflows/kotlin-smoke.yml
+    with:
+      channel: canary
+      application-id: dev.marzahn.conventions.kotlinsmoke
+      module: app
+      walk-module: ${{ matrix.walk-module }}
+      working-directory: .github/kotlin-smoke/sample
+  expected:
+    name: Only the planted breaks failed, each for its own cause
+    needs: [healthy, crashing, broken]
+    if: ${{ !cancelled() && github.event.label.name == 'kotlin-smoke-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      HEALTHY: ${{ needs.healthy.result }}
+      APP: dev.marzahn.conventions.kotlinsmoke
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: smoke-*
+          path: reports
+      - run: |
+          failed=0
+          complain() { echo "::error::$*"; failed=1; }
+          failed_with() {
+            local folder=reports/$1-api-37.0 headline=$2 cause=$3
+            grep -xF "## $headline" "$folder/report.md" || complain "$1 did not fail with: $headline"
+            grep -F "$cause" "$folder/report.md" || complain "The report of $1 does not say: $cause"
+            [ -s "$folder/build/tasks/_app_codeAndroidSmoke/mapping.txt" ] || complain "$1 left no R8 mapping"
+          }
+          [ "$HEALTHY" = success ] || complain "The healthy walks ended in $HEALTHY"
+          failed_with smoke-nightly-walk "$APP crashed" 'Planted crash at start'
+          failed_with smoke-canary-walk-that-freezes-the-app "$APP stopped responding (ANR)" 'Input dispatching timed out'
+          failed_with smoke-canary-walk-that-hangs 'The walk failed: it ran out of time' 'TestRunner: started: neverEnds('
+          failed_with smoke-canary-walk-without-tests "The walk failed: $APP never started" 'No test ran'
+          exit "$failed"

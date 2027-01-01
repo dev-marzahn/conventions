@@ -1,5 +1,7 @@
 package dev.marzahn.conventions.gradle
 
+import dev.marzahn.conventions.testing.FAST_TEST_LIMIT_PROPERTY
+import dev.marzahn.conventions.testing.FastTestOverLimit
 import org.gradle.api.logging.Logging
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Input
@@ -9,10 +11,6 @@ import org.gradle.api.tasks.testing.TestListener
 import org.gradle.api.tasks.testing.TestResult
 import org.gradle.process.CommandLineArgumentProvider
 
-private const val OVER_LIMIT_FAILURE = "dev.marzahn.conventions.testing.FastTestOverLimit"
-
-internal const val DEFAULT_FAST_TEST_LIMIT_SECONDS = 10
-
 internal fun Test.failTestsOver(limitSeconds: Provider<Int>) {
     val onCi = project.providers.environmentVariable("CI").orNull.toBoolean()
     if (onCi) return
@@ -21,7 +19,7 @@ internal fun Test.failTestsOver(limitSeconds: Provider<Int>) {
 }
 
 private class FastTestLimit(@get:Input val limitSeconds: Provider<Int>) : CommandLineArgumentProvider {
-    override fun asArguments(): List<String> = listOf("-Dconventions.fastTestLimitSeconds=${limitSeconds.get()}")
+    override fun asArguments(): List<String> = listOf("-D$FAST_TEST_LIMIT_PROPERTY=${limitSeconds.get()}")
 }
 
 private class OverLimitMessages : TestListener {
@@ -33,7 +31,7 @@ private class OverLimitMessages : TestListener {
 
     override fun afterTest(test: TestDescriptor, result: TestResult) {
         result.failures.map { it.details }
-            .filter { it.className == OVER_LIMIT_FAILURE }
+            .filter { it.className == FastTestOverLimit::class.java.name }
             .forEach { logger.error("${test.className} > ${test.displayName}: ${it.message}") }
     }
 

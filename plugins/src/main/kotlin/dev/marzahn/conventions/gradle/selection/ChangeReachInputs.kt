@@ -1,6 +1,11 @@
 package dev.marzahn.conventions.gradle.selection
 
-import dev.marzahn.conventions.gradle.impact.TestImpact
+import dev.marzahn.conventions.testing.impact.TestImpact
+import dev.marzahn.conventions.testing.selection.BuildLayout
+import dev.marzahn.conventions.testing.selection.BuildTool
+import dev.marzahn.conventions.testing.selection.ChangeReach
+import dev.marzahn.conventions.testing.selection.Reach
+import dev.marzahn.conventions.testing.selection.SourceIndex
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.SetProperty
@@ -31,6 +36,7 @@ interface ChangeReachInputs {
 }
 
 internal fun ChangeReachInputs.buildLayout() = BuildLayout(
+    buildTool = BuildTool.GRADLE,
     directoryByModule = directoryByModule.get(),
     includedBuildDirectories = includedBuildDirectories.get(),
     deviceTestDirectories = deviceTestDirectories.get(),

@@ -1,17 +1,20 @@
 package dev.marzahn.conventions.gradle.selection
 
 import dev.marzahn.conventions.gradle.SampleBuild
+import dev.marzahn.conventions.gradle.SampleBuilds
 import dev.marzahn.conventions.gradle.SampleRepository
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
 private const val STORE = "data/src/main/kotlin/Store.kt"
 private const val SCREEN = "app/src/main/kotlin/Screen.kt"
 
+@Category(SampleBuilds::class)
 class AffectedTestsTest {
     @get:Rule
     val dir = TemporaryFolder()

@@ -1,0 +1,46 @@
+tasks:
+  lookAtModule:
+    action: !dev.marzahn.conventions.toolchain.detekt.lookAtModule
+      code:
+        moduleName: ${module.name}
+        moduleFolder: ${module.rootDir}
+        projectFolder: ${project.rootDir}
+        moduleFile: ${module.rootDir}/module.yaml
+        sources:
+          from: ${module.self}
+        classpaths:
+          from: ${module.self}
+        minSdk: ${module.settings.android.minSdk}
+        compiler:
+          jvmRelease: ${module.settings.jvm.release}
+          languageVersion: ${module.settings.kotlin.languageVersion}
+          apiVersion: ${module.settings.kotlin.apiVersion}
+          explicitApi: ${module.settings.kotlin.explicitApi}
+          progressiveMode: ${module.settings.kotlin.progressiveMode}
+          optIns: ${module.settings.kotlin.optIns}
+          freeCompilerArgs: ${module.settings.kotlin.freeCompilerArgs}
+        ruleSets:
+          dependencies: ${pluginSettings.ruleSets}
+      baselines: ${taskOutputDir}/baselines
+
+  runDetekt:
+    action: !dev.marzahn.conventions.toolchain.detekt.runDetekt
+      code: ${tasks.lookAtModule.action.code}
+      configs:
+        - ${project.rootDir}/config/detekt/detekt.yml
+        - ${module.rootDir}/detekt.yml
+      baselines: ${tasks.lookAtModule.action.baselines}
+      reports: ${taskOutputDir}/reports
+
+  writeBaselines:
+    action: !dev.marzahn.conventions.toolchain.detekt.writeBaselines
+      code: ${tasks.lookAtModule.action.code}
+      configs: ${tasks.runDetekt.action.configs}
+
+checks:
+  - name: detekt
+    performedBy: runDetekt
+
+commands:
+  - name: writeDetektBaselines
+    performedBy: writeBaselines

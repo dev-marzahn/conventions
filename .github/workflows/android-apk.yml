@@ -109,6 +109,8 @@ jobs:
       - id: plan
         env:
           WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_FILE: android-apk.yml
+          NAMES_THE_BUILD_USES: ORG_GRADLE_PROJECT_conventions.*|APK_TASK|APP_HOME|APP_BASE_NAME|CLASSPATH|DEFAULT_JVM_OPTS|JAVACMD|MAX_FD
           APP_NAME: ${{ inputs.app-name }}
           VERSION: ${{ inputs.version }}
           CHANNEL: ${{ inputs.channel }}
@@ -182,7 +184,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           BUILD_SECRET_1: ${{ secrets.BUILD_SECRET_1 }}
           BUILD_SECRET_2: ${{ secrets.BUILD_SECRET_2 }}
-        run: '"$SCRIPTS/build.sh"'
+        run: '"$SCRIPTS/build.sh" ./gradlew "$APK_TASK"'
       - name: Check and name the files
         if: steps.secrets.outputs.can-sign == 'true'
         env:

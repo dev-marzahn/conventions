@@ -19,19 +19,30 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .kotlin-check
-          sparse-checkout: .github/kotlin-setup
+          sparse-checkout: |
+            .github/flaky-tests
+            .github/kotlin-setup
+            .github/prerelease
           persist-credentials: false
       - name: Move the conventions out of the repo's checkout
         run: mv .kotlin-check ../.kotlin-check
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Compare the change with the default branch
+        if: github.event.repository.default_branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git remote set-head origin "$DEFAULT_BRANCH"
       - uses: ./../.kotlin-check/.github/kotlin-setup
         with:
           working-directory: ${{ inputs.working-directory }}
-      - name: Compile every module
+      - name: Compile every module, run the fast tests and the checks of the plugins
         working-directory: ${{ inputs.working-directory }}
-        run: ./kotlin build
-      - name: Run the tests
+        run: ./kotlin do fast-check
+      - name: Judge the failed tests
         working-directory: ${{ inputs.working-directory }}
-        run: ./kotlin test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$GITHUB_WORKSPACE/../.kotlin-check/.github/flaky-tests/judge.sh" build/flaky-tests/verdict.json'

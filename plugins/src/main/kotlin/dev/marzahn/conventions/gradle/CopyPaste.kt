@@ -1,17 +1,11 @@
 package dev.marzahn.conventions.gradle
 
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import dev.marzahn.conventions.duplicates.DuplicateReport
+import dev.marzahn.conventions.duplicates.MINIMUM_TOKENS
+import dev.marzahn.conventions.duplicates.findDuplicates
+import dev.marzahn.conventions.duplicates.readBaseline
 import java.io.File
-import java.security.MessageDigest
-import java.util.HexFormat
-import net.sourceforge.pmd.cpd.CPDConfiguration
-import net.sourceforge.pmd.cpd.CpdAnalysis
-import net.sourceforge.pmd.cpd.CpdLexer
-import net.sourceforge.pmd.cpd.Match
-import net.sourceforge.pmd.cpd.TokenFactory
-import net.sourceforge.pmd.lang.LanguagePropertyBundle
-import net.sourceforge.pmd.lang.LanguageRegistry
-import net.sourceforge.pmd.lang.kotlin.KotlinLanguageModule
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.Project
@@ -43,8 +37,6 @@ import org.gradle.work.DisableCachingByDefault
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
-
-private const val MINIMUM_TOKENS = 17
 
 private fun Project.handWrittenRoot(directory: File, vararg filters: PatternFilterable): KotlinSourceRoot? {
     val buildDirectory = layout.buildDirectory.get().asFile
@@ -101,10 +93,7 @@ internal fun Project.registerCopyPasteCheck(): TaskProvider<CopyPasteCheck> {
         val report = scan.flatMap { it.report }
         inputs.file(report)
         outputs.file(baseline)
-        doLast {
-            val keys = report.get().asFile.readLines().map { it.substringBefore('\t') }
-            baseline.asFile.writeText(keys.sorted().joinToString("") { "$it\n" })
-        }
+        doLast { DuplicateReport.readFrom(report.get().asFile).writeBaselineTo(baseline.asFile) }
     }
     return tasks.register<CopyPasteCheck>("cpdCheck") {
         mustRunAfter(writeBaseline)
@@ -120,34 +109,6 @@ class KotlinSourceRoot(
     @get:InputFiles @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE) val files: FileTree,
 )
 
-private class RecordingKotlinLanguage : KotlinLanguageModule() {
-    private val endOfFile: String? = null
-    private val images = mutableListOf<String?>()
-
-    override fun createCpdLexer(bundle: LanguagePropertyBundle): CpdLexer {
-        val lexer = super.createCpdLexer(bundle)
-        return CpdLexer { document, factory ->
-            lexer.tokenize(document, object : TokenFactory by factory {
-                override fun recordToken(image: String, line: Int, column: Int, endLine: Int, endColumn: Int) {
-                    factory.recordToken(image, line, column, endLine, endColumn)
-                    images.add(image)
-                }
-            })
-            images.add(endOfFile)
-        }
-    }
-
-    fun matchedCode(match: Match): String = buildString {
-        val mark = match.firstMark
-        repeat(match.tokenCount) { offset ->
-            val image = checkNotNull(images.getOrNull(mark.beginTokenIndex + offset)) {
-                "Missing CPD token at ${mark.location.fileId.absolutePath}:${mark.location.startLine}"
-            }
-            append(image.length).append(':').append(image)
-        }
-    }
-}
-
 @CacheableTask
 abstract class CopyPasteScan : DefaultTask() {
     @get:Internal
@@ -156,38 +117,13 @@ abstract class CopyPasteScan : DefaultTask() {
     @get:Nested
     abstract val sourceRoots: ListProperty<KotlinSourceRoot>
 
-    private fun relativePath(file: File) = file.relativeTo(sourceRoot.get().asFile).invariantSeparatorsPath
-
     @get:OutputFile
     abstract val report: RegularFileProperty
 
     @TaskAction
     fun scan() {
         val files = sourceRoots.get().flatMap { it.files.files }.distinct().sorted()
-        if (files.isEmpty()) {
-            report.get().asFile.writeText("")
-            return
-        }
-        val language = RecordingKotlinLanguage()
-        val config = CPDConfiguration(LanguageRegistry.singleton(language)).apply { minimumTileSize = MINIMUM_TOKENS }
-        CpdAnalysis.create(config).use { analysis ->
-            files.forEach { check(analysis.files().addFile(it.toPath())) { "CPD could not read ${relativePath(it)}" } }
-            analysis.performAnalysis { result ->
-                check(result.processingErrors.isEmpty()) { result.processingErrors.joinToString("\n") }
-                report.get().asFile.bufferedWriter().use { writer ->
-                    result.matches.forEach { writer.appendLine(describe(it, language.matchedCode(it))) }
-                }
-            }
-        }
-    }
-
-    private fun describe(match: Match, code: String): String {
-        val locations = match.map { it.location }
-        val paths = locations.map { relativePath(File(it.fileId.absolutePath)) }
-        val digest = MessageDigest.getInstance("SHA-256").digest(code.toByteArray())
-        val key = "${HexFormat.of().formatHex(digest)} ${match.tokenCount} ${paths.sorted().joinToString()}"
-        val places = paths.zip(locations) { path, location -> "$path:${location.startLine}" }
-        return "$key\t${match.tokenCount} tokens: ${places.joinToString()}"
+        findDuplicates(files, sourceRoot.get().asFile).writeTo(report.get().asFile)
     }
 }
 
@@ -203,18 +139,8 @@ abstract class CopyPasteCheck : DefaultTask() {
 
     @TaskAction
     fun verify() {
-        val baseline = baselineFiles.singleFile
-        val keys = if (baseline.exists()) baseline.readLines() else emptyList()
-        val known = keys.groupingBy { it }.eachCount().toMutableMap()
-        val newCopies = report.get().asFile.readLines().filter { line ->
-            val key = line.substringBefore('\t')
-            val remaining = known.getOrDefault(key, 0)
-            if (remaining > 0) known[key] = remaining - 1
-            remaining == 0
-        }
-        if (newCopies.isNotEmpty()) {
-            val details = newCopies.joinToString("\n") { it.substringAfter('\t') }
-            throw GradleException("CPD found ${newCopies.size} new Kotlin duplicates:\n$details")
-        }
+        val accepted = readBaseline(baselineFiles.singleFile)
+        val current = DuplicateReport.readFrom(report.get().asFile)
+        current.newSince(accepted).failureIfAny()?.let { throw GradleException(it) }
     }
 }

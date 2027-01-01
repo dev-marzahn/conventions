@@ -1,0 +1,12 @@
+product: jvm/lib
+
+test-dependencies:
+  - //testing
+
+settings:
+  jvm:
+    release: 17
+
+plugins:
+  copy-paste: enabled
+  detekt: enabled
