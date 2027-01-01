@@ -20,6 +20,7 @@ import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlinx.coroutines.CoroutineScope
+import org.jetbrains.amper.plugins.Classpath
 import org.jetbrains.amper.plugins.CompilationClasspath
 import org.jetbrains.amper.plugins.CompilationSources
 import org.jetbrains.amper.plugins.CompilationType
@@ -68,6 +69,7 @@ internal class ModuleFixture(
     private val project: Path,
     private val sourceSets: List<SourceSet>,
     override val compiler: CompilerSettings = CompilerFixture(),
+    ruleSetJars: List<Path> = emptyList(),
 ) : ModuleCode {
     private val module = (project / "library").createDirectories()
     private val androidPlatform = project / "sdk/platforms/android-36"
@@ -106,6 +108,11 @@ internal class ModuleFixture(
                 }
             }
         }
+    }
+
+    override val ruleSets = object : Classpath {
+        override val dependencies: List<Dependency> get() = error("The tasks read only the files")
+        override val resolvedFiles = ruleSetJars
     }
 
     init {

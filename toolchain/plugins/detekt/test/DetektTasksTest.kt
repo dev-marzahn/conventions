@@ -2,6 +2,7 @@ package dev.marzahn.conventions.toolchain.detekt
 
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
+import java.nio.file.Path
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.io.path.createTempDirectory
@@ -284,6 +285,20 @@ class DetektTasksTest {
             listOf(true, true, true, false),
             listOf("debug", "smoke", "debugUnitTest", "release").map { app.has("detekt-baseline-$it.xml") },
         )
+    }
+
+    @Test
+    fun `a further rule set checks only the modules that name it`() {
+        val furtherRules = listOf(writeJarOfFurtherRuleSet(project / "further-rules.jar"))
+        fun findingsWith(ruleSetJars: List<Path>): List<String> =
+            ModuleFixture(project, jvmLibrary, ruleSetJars = ruleSetJars)
+                .apply { write("src/app/Size.kt", droppedCause("size")) }
+                .findings()
+
+        val ofEveryModule = listOf("main: src/app/Size.kt FallbackWithoutCause")
+        assertEquals(ofEveryModule, findingsWith(emptyList()))
+        assertEquals(ofEveryModule + "main: src/app/Size.kt NoFunctions", findingsWith(furtherRules).sorted())
+        assertEquals(ofEveryModule, findingsWith(emptyList()))
     }
 
     @Test
