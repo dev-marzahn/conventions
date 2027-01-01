@@ -1,5 +1,8 @@
+import dev.marzahn.conventions.buildlogic.skipUntilInputsChange
+
 plugins {
     base
+    id("licensed-publishing") apply false
 }
 
 val nodeTest = tasks.register<Exec>("nodeTest") {
@@ -20,8 +23,6 @@ val nodeTest = tasks.register<Exec>("nodeTest") {
         rootProject.file("plugins/build.gradle.kts"),
         rootProject.file("rules/build.gradle.kts"),
     ).withPathSensitivity(PathSensitivity.RELATIVE)
-    val passed = layout.buildDirectory.file("node-test/passed")
-    outputs.file(passed)
     val node = providers.exec {
         commandLine("node", "--version")
     }.standardOutput.asText
@@ -33,7 +34,7 @@ val nodeTest = tasks.register<Exec>("nodeTest") {
         }
     }
     commandLine("node", "check.mjs")
-    doLast { passed.get().asFile.writeText("passed\n") }
+    skipUntilInputsChange()
 }
 
 tasks.check {

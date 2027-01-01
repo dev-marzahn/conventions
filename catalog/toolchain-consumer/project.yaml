@@ -1,0 +1,7 @@
+modules:
+  - libraries
+
+catalogs:
+  conventions:
+    from: com.github.dev-marzahn.conventions:catalog:109.1.0
+    repository: https://dev-marzahn.github.io/conventions/maven
