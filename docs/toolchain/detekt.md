@@ -108,7 +108,7 @@ the rule set to every module that enables the plugin.
 
 These files apply in this order, and a later one wins:
 
-1. the shared config;
+1. the shared config, with [`InvalidPackageDeclaration` off](#differences-from-gradle);
 2. `config/detekt/detekt.yml` in the project's root, for every module;
 3. `detekt.yml` in the module's folder, beside `module.yaml`.
 
@@ -146,6 +146,9 @@ If a Gradle source set, such as device tests, becomes a module, rename its basel
 - **A module with `testedApp` is test code.** Rules that check only tests read it:
   [`RealTimeWait`](../rules.md#conventions--realtimewait) reports a `Thread.sleep` there. Gradle takes the code of a
   `com.android.test` module in `src/main` for app code, where the rule reports nothing.
+- **`InvalidPackageDeclaration` is off.** The rule reports a file whose folder doesn't match its package. On the fork, a
+  file can lie directly in `src` or `test`, whatever its package. To turn the rule on, set `active: true` for it under
+  `naming` in a [config file](#config-files).
 - **Baselines need no setting.** The check reads the files above if they exist.
 - **The module's own config needs no setting.** It is always `detekt.yml` in the module's folder.
 - **Files are left out in the config.** For each rule set that reports them, such as `style`, set `excludes`, for

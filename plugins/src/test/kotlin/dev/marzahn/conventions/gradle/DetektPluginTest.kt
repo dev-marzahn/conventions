@@ -209,6 +209,16 @@ class DetektPluginTest {
     }
 
     @Test
+    fun `a file outside the folder of its package is reported`() {
+        val sample = SampleBuild(dir.root, "conventions.detekt", """apply(plugin = "org.jetbrains.kotlin.jvm")""")
+        sample.write("src/main/kotlin/Size.kt", "package sample\n\nfun size(text: String): Int = text.length")
+
+        val result = sample.runAndFail("detektMain")
+
+        assertContains(result.output, "[InvalidPackageDeclaration]")
+    }
+
+    @Test
     fun `typed detekt skips sources generated under the build directory`() {
         val sample = SampleBuild(
             dir.root,

@@ -23,6 +23,7 @@ internal fun ModuleCode.configsFor(
     fun write(name: String, text: String) = (workFolder / name).apply { writeText(text) }
     return buildList {
         add(write("shared.yml", resource("detekt.yml")))
+        add(write("flat-sources.yml", resource("flat-sources-detekt.yml")))
         if (analysis.isTest) add(write("tests.yml", rulesSilentInTests().toYaml()))
         add(write("source-roots.yml", mapOf("conventions" to sourceRoots(analysis)).toYaml()))
         addAll(ownConfigs.filter { it.exists() })
