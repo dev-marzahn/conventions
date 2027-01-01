@@ -1,0 +1,4 @@
+product: jvm/amper-plugin
+
+dependencies:
+  - org.tomlj:tomlj:2.2.0

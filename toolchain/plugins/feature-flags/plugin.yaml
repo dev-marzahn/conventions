@@ -1,0 +1,10 @@
+tasks:
+  generateFeatures:
+    action: !dev.marzahn.conventions.toolchain.features.generateFeatures
+      flagsFile: ${module.rootDir}/features.toml
+      sourceDirectory: ${taskOutputDir}
+
+generated:
+  sources:
+    - language: kotlin
+      directory: ${tasks.generateFeatures.action.sourceDirectory}
