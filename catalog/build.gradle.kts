@@ -31,7 +31,7 @@ val checkoutRepository = publishing.repositories.named<MavenArtifactRepository>(
 
 val resolvePublishedCatalog = tasks.register<Exec>("resolvePublishedCatalog") {
     description = "Imports the catalog published to the repository of this checkout into an empty project, " +
-        "resolves every alias and checks the Gradle version its wrapper reads."
+        "resolves every alias and checks the JUnit Platform version and the Gradle version its wrapper reads."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     dependsOn("publishAllPublicationsToCheckoutRepository")
     inputs.files(
@@ -47,6 +47,7 @@ val resolvePublishedCatalog = tasks.register<Exec>("resolvePublishedCatalog") {
         "-PconventionsVersion=${project.version}",
         "-PexpectedGradleVersion=$gradleVersion",
         "resolveCatalog",
+        "checkJunitPlatformVersion",
         "checkWrapperVersion",
     )
     skipUntilInputsChange()
