@@ -15,12 +15,12 @@
 setlocal
 
 @rem The version of the Kotlin Toolchain distribution to provision and use
-set kotlin_cli_version=100.1.0
+set kotlin_cli_version=100.2.0
 @rem Establish chain of trust from here by specifying the exact checksum of the Kotlin Toolchain distribution to be run
-set kotlin_cli_sha256=cab2c33588dc5f4ce7619a091205a2cd7945a2bdfaf44f6746835ebe6f7cbfd7
-set kotlin_cli_release_tag=v100.1.0
-set kotlin_cli_macos_aarch64_sha256=8c44a7c20c646067c463424a8d03549a2b9cd2dc80e30551e7bda65db88dae7e
-set kotlin_cli_linux_x64_sha256=708fd57f29d1ed6c6c9f332915cd2461aaa346429596d0d8d08761f42b0a47eb
+set kotlin_cli_sha256=f858cc755475437d54be0a3166dbe247538fc4cd449ca7aa9d3b5633f9bd3a98
+set kotlin_cli_release_tag=v100.2.0
+set kotlin_cli_macos_aarch64_sha256=2df92865e0f89ef4ea4ed269a1d2c7e4458615c468ce9bb3747cbf72f33f6296
+set kotlin_cli_linux_x64_sha256=100de6ba194d6abd372c52c52e548ade79091adc6de3c70c4cfc9e150038aa57
 set "KOTLIN_CLI_PINNING_SCRIPT=%~f0"
 
 @rem /!\ Careful: this needs to stay aligned with the other wrapper and with AmperUserCacheRoot

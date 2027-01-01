@@ -1,5 +1,8 @@
 product: jvm/lib
 
+apply:
+  - //publishing.module-template.yaml
+
 layout: maven-like
 
 settings:

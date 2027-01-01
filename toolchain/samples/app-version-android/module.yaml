@@ -1,0 +1,28 @@
+product: android/app
+
+dependencies:
+  - //samples/app-version-sample
+
+settings:
+  jvm:
+    release: 17
+  android:
+    namespace: dev.marzahn.conventions.samples.version.android
+    applicationId: dev.marzahn.conventions.samples.version.android
+    minSdk: 31
+    signing:
+      environment:
+        storeFile: ANDROID_KEYSTORE_FILE
+        storePassword: ANDROID_KEYSTORE_PASSWORD
+        keyAlias: ANDROID_KEY_ALIAS
+        keyPassword: ANDROID_KEY_PASSWORD
+
+variants:
+  smoke:
+    basedOn: release
+    signing: debug
+
+plugins:
+  app-version:
+    enabled: true
+    generateCode: false

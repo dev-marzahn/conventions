@@ -82,7 +82,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PGP_SIGNING_KEY: ${{ secrets.PGP_SIGNING_KEY }}
           PGP_SIGNING_PASSWORD: ${{ secrets.PGP_SIGNING_PASSWORD }}
-        run: '"$SCRIPTS/publish-pages.sh" "$GITHUB_REPOSITORY" "$TAG" >>"$GITHUB_STEP_SUMMARY"'
+        run: '"$SCRIPTS/publish-pages.sh" --publish "$GITHUB_REPOSITORY" "$TAG" >>"$GITHUB_STEP_SUMMARY"'
 
   request-pages-build:
     name: Request Pages build ${{ inputs.tag || github.ref_name }}

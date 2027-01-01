@@ -1,5 +1,8 @@
 product: jvm/amper-plugin
 
+apply:
+  - //publishing.module-template.yaml
+
 pluginInfo:
   settingsClass: dev.marzahn.conventions.toolchain.detekt.DetektSettings
 

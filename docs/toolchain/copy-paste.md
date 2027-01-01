@@ -8,14 +8,8 @@ generated files.
 
 ## Turning it on
 
-List the plugin under `plugins` in `project.yaml`. In this repo's `toolchain/` that is:
-
-```yaml
-plugins:
-  - //plugins/copy-paste
-```
-
-Then enable it in the `module.yaml` of each module it should check:
+[Name the plugin in `project.yaml`](plugins.md#naming-them-in-projectyaml). Then enable it in the `module.yaml` of each
+module it should check:
 
 ```yaml
 plugins:
