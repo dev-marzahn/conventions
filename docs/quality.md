@@ -19,7 +19,7 @@ Lint configuration. `conventions.test-tiers` always configures every `Test` task
 | `fastCheck` | [Compilation and fast tests](#test-tiers), [typed detekt on debug variants and JVM code](#which-tasks-run-where) and the [copy-paste check](#copy-paste-check) | [`gradle-check.yml`](workflows.md#check), [nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
 | `affectedCheck` | [Compilation, typed detekt on the changed files and the fast tests a change can reach](#affected-check), once the app adds `conventions.affected-check` | |
 | `check` | The same typed detekt, the [copy-paste check](#copy-paste-check) and the unit tests not marked heavy, [Android host tests and other variants' unit tests](#test-tiers) included | |
-| `detektNonDebug` | [Typed detekt on the other variants and the device tests](#which-tasks-run-where) | [Release build](workflows.md#release-build) on pull requests, [nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
+| `detektNonDebug` | [Typed detekt on the other variants and the device tests](#which-tasks-run-where) | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
 | `heavyTest` | The [unit tests marked heavy](#test-tiers) | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
 | `lint` | Android Lint | [Nightly tests](workflows.md#nightly-tests) and [release conditions](workflows.md#with-gradle) |
 
@@ -61,9 +61,9 @@ are:
 `com.android.library` module has no `fastCheck`, so [`gradle-check.yml`](workflows.md#check) skips its typed detekt:
 run `check` for that module.
 
-The shared [release build](workflows.md#release-build), nightly and release workflows run `detektNonDebug` by default,
-through their `detekt-task` input. A finding in `src/release` or `src/androidTest` therefore passes `check` and fails
-the pull request's release build, or the nightly if the app has no release build job. To catch it before you push, run:
+The shared nightly and release workflows run `detektNonDebug` by default, through their `detekt-task` input. A finding
+in `src/release` or `src/androidTest` therefore passes the pull request's check and fails the next nightly. To catch it
+before you push, run:
 
 ```sh
 ./gradlew detektNonDebug
@@ -545,9 +545,9 @@ CI runs most of the rest. With the [shared workflows](workflows.md#what-each-cha
 | Left out | Runs in |
 | --- | --- |
 | Fast tests your change breaks in a way [the check can't see](#what-it-cant-see), and, in modules with [test tiers](#test-tiers), typed detekt on the whole module and the [copy-paste check](#copy-paste-check) | The pull request's [check](workflows.md#check), which runs `fastCheck` |
-| The release variant of an Android app, and [`detektNonDebug`](#which-tasks-run-where) | The pull request's [release build](workflows.md#release-build) |
+| The release variant of an Android app | The canary, the nightly and the release, as [the signed APK](workflows.md#signed-apk) |
 | [The walk](workflows.md#the-smoke-job) on the shrunk app | The canary and the nightly, if they have the `smoke` job |
-| [Heavy tests](#marking-a-test-heavy) and `lint` in every module, and the device tests that the app's `device-test-task` input names | The nightly, or the release if no nightly passed on its commit |
+| [Heavy tests](#marking-a-test-heavy), `lint` and [`detektNonDebug`](#which-tasks-run-where) in every module, and the device tests that the app's `device-test-task` input names | The nightly, or the release if no nightly passed on its commit |
 
 **By default, no shared workflow runs the other tests outside the fast tier**: Android host tests and other variants'
 unit tests not marked heavy, a KMP library's other targets such as `iosTest`, unit tests in modules without test tiers,
@@ -793,8 +793,8 @@ A `lint.xml` needs no entry for these three checks.
 In an app, `assembleRelease` and `bundleRelease` run full Lint before packaging. For each release variant,
 including flavors, `package<Variant>`, `package<Variant>Bundle` and `bundle<Variant>` depend on `lint<Variant>`.
 If Lint fails, Gradle writes neither the APK nor the AAB for that variant. The plugin sets
-`checkReleaseBuilds = false` so `lintVital` doesn't run. On a pull request, the
-[release build](workflows.md#release-build) runs this Lint; the `lint` task runs in the nightly and release workflows.
+`checkReleaseBuilds = false` so `lintVital` doesn't run. In CI, this Lint runs when a canary, a nightly or a release
+builds [the signed APK](workflows.md#signed-apk); the `lint` task runs in the nightly and release workflows.
 
 When you upgrade, remove any `dependsOn` calls in your app that make packaging tasks wait for `lint<Variant>`
 and drop your `checkReleaseBuilds` override.

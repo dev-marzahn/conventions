@@ -1,8 +1,0 @@
-product: android/app
-
-dependencies:
-  - ../library-with-lint-error
-
-settings:
-  android:
-    applicationId: dev.marzahn.conventions.linterror

@@ -8,9 +8,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 import org.w3c.dom.Element
 
+@Category(SampleBuilds::class)
 class ChangedDetektTest {
     @get:Rule
     val dir = TemporaryFolder()

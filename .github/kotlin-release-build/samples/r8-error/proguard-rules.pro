@@ -1,1 +1,0 @@
--keep class dev.marzahn.conventions.desktop.DesktopOnly { *; }

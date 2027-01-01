@@ -1,6 +1,7 @@
 package dev.marzahn.conventions.gradle.impact
 
 import dev.marzahn.conventions.gradle.SampleBuild
+import dev.marzahn.conventions.gradle.SampleBuilds
 import dev.marzahn.conventions.testing.impact.TestImpact
 import java.io.File
 import kotlin.test.Test
@@ -9,8 +10,10 @@ import kotlin.test.assertEquals
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
+@Category(SampleBuilds::class)
 class TestImpactTaskTest {
     @get:Rule
     val dir = TemporaryFolder()
