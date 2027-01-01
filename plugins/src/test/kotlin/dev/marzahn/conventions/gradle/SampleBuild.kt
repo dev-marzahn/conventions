@@ -11,7 +11,8 @@ internal val checkoutRepository: File
 
 private fun propertyOfTestTask(name: String): String =
     requireNotNull(System.getProperty(name)) {
-        "System property $name is unset: run through ./gradlew :plugins:test."
+        "System property $name is unset: run through ./gradlew :plugins:sampleBuildTest, " +
+            "which takes the test classes marked @Category(SampleBuilds::class)."
     }
 
 class SampleBuild private constructor(
