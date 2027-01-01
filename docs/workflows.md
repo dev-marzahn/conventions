@@ -659,7 +659,8 @@ It differs from the Gradle release build in three ways:
   `module.yaml`.
 
 The job uses [the same caches as the check](#what-is-kept-between-runs). With the triggers above, a new pull request
-starts with the toolchain and the downloads that the check saved on `main`, and without build results.
+starts with the toolchain and the downloads that the check saved on `main`. It downloads Android Lint, which the check
+doesn't use, and has no build results yet. Lint checks every module again in each run.
 
 ## Merge queue
 
@@ -3781,8 +3782,8 @@ in `.github/kotlin-setup/`.
 Add the `kotlin-release-build-self-test` label to a pull request to run `kotlin-release-build.yml` on the project in
 `.github/kotlin-release-build/samples`, then remove it. `release` and `unchanged` run one after the other on its app
 `healthy`. Both must pass, and `unchanged` must compile nothing. The `broken` jobs must fail: `r8-error` for a missing
-class, `lint-error` for a Lint error in the library it uses, `r8-and-lint-error` for both, and `library` because it
-leaves no APK. The run always ends red: it is right when its last job,
+class, `lint-error` for a Lint error in the library it uses, `r8-and-lint-error` for a missing class and a Lint error in
+its own code, and `library` because it leaves no APK. The run always ends red: it is right when its last job,
 `Only the broken samples failed, each for its own cause`, passes.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.

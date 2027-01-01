@@ -53,7 +53,8 @@ jobs:
       - run: |
           compiled='Compilation successful'
           r8_error='Missing class java.awt.event.ActionListener'
-          lint_error="Android Lint found 1 error in the module 'library-with-lint-error'"
+          lint_error_in_library="Android Lint found 1 error in the module 'library-with-lint-error'"
+          lint_error_in_app="Android Lint found 1 error in the module 'r8-and-lint-error'"
           lint_passed='Check successful'
           no_apk='##[error]The build left no release APK of the module library'
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
@@ -82,10 +83,10 @@ jobs:
           says "$lint_passed"
           read_log_of 'broken (lint-error)' failure
           says 'lint-error-release.apk'
-          says "$lint_error"
+          says "$lint_error_in_library"
           read_log_of 'broken (r8-and-lint-error)' failure
           says "$r8_error"
-          says "$lint_error"
+          says "$lint_error_in_app"
           read_log_of 'broken (library)' failure
           says "$no_apk"
           says "$lint_passed"

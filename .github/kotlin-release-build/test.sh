@@ -31,10 +31,6 @@ build_that fails
 release_build fails 'a failed build, after which Lint still runs'
 log_has "$lint_command"
 
-build_that 'leaves no APK'
-release_build fails 'a build that leaves no APK'
-log_has '::error::The build left no release APK of the module app'
-
 mkdir -p "apps/player/$(dirname "$apk")"
 touch "apps/player/$apk"
 build_that 'leaves no APK'

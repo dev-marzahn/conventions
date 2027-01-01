@@ -2,7 +2,6 @@ product: android/app
 
 dependencies:
   - ../library-with-missing-class
-  - ../library-with-lint-error
 
 settings:
   android:

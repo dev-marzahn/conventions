@@ -50,8 +50,8 @@ jobs:
       - name: Check that the build left a release APK
         working-directory: ${{ inputs.working-directory }}
         run: |
-          apk=$(find build/tasks -name "$MODULE-release.apk")
-          [ -n "$apk" ] || { echo "::error::The build left no release APK of the module $MODULE"; exit 1; }
+          apk=$(compgen -G "build/tasks/*/$MODULE-release.apk") ||
+            { echo "::error::The build left no release APK of the module $MODULE"; exit 1; }
           echo "Built $apk"
       - name: Run Android Lint on the release variant
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
