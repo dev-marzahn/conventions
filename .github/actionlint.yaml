@@ -1,8 +1,8 @@
 paths:
-  .github/workflows/{android-apk,command-check,command-nightly,desktop-installers,gradle-check,kotlin-android-apk,kotlin-check,kotlin-smoke,publish-prerelease,prerelease-version,release,nightly,promote-nightly,publish-promotion,npm-package,npm-publish,pr-size,retry-unacquired-jobs,smoke}.yml:
+  .github/workflows/{android-apk,command-check,command-nightly,desktop-installers,gradle-check,kotlin-android-apk,kotlin-check,kotlin-nightly,kotlin-smoke,publish-prerelease,prerelease-version,release,nightly,promote-nightly,publish-promotion,npm-package,npm-publish,pr-size,retry-unacquired-jobs,smoke}.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'
-  .github/workflows/kotlin-check.yml:
+  .github/workflows/{kotlin-check,kotlin-nightly}.yml:
     ignore:
       - 'shellcheck reported issue in this script: SC1010:'
   .github/workflows/*docker-images.yml:

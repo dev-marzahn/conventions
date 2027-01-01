@@ -1,0 +1,17 @@
+product:
+  type: kmp/lib
+  platforms: [jvm, android]
+
+test-dependencies@jvm:
+  - //testing
+
+test-dependencies@android:
+  - //testing
+
+settings:
+  android:
+    namespace: dev.marzahn.conventions.kotlinnightly
+    minSdk: 26
+
+plugins:
+  test-tiers: enabled

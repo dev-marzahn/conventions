@@ -90,7 +90,13 @@ Without the variable, [the heavy test is left out](../quality.md#tests-started-w
 ## On CI
 
 The shared workflow [`kotlin-check.yml`](../workflows.md#a-check-with-the-kotlin-toolchain) runs `fast-check` on pull
-requests and does all that this section asks for. The rest is for a job of your own.
+requests and does all that this section asks for.
+[`kotlin-nightly.yml`](../workflows.md#a-nightly-with-the-kotlin-toolchain) runs `fast-check` and `heavy-tests` before a
+nightly is published. The rest is for a job of your own.
+
+To make every failed test count, set `CI=false`, as the nightly does: `CI=false ./kotlin do fast-check`. It then needs
+neither the history nor the steps below. `heavy-tests` fails on every failed test wherever it runs, but passes in a
+project that has no heavy test.
 
 Where `CI` is `true`, `fast-check` passes when only tests failed. It writes the failed tests to
 `build/flaky-tests/verdict.json`, each with whether the change can reach it, in the format that

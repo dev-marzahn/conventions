@@ -1,0 +1,9 @@
+product: android/test
+
+dependencies:
+  - $conventions.androidx.test.runner
+
+settings:
+  android:
+    namespace: dev.marzahn.conventions.kotlinnightly.hanging
+    minSdk: 26

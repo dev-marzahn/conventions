@@ -57,6 +57,18 @@
         "runs": [".github/release-gating/test-report/tests/test_report.py"]
       },
       { "script": ".github/release-gating/device-tests/test.sh" },
+      {
+        "script": ".github/kotlin-nightly/test.sh",
+        "reads": [
+          ".github/command-nightly/tests",
+          ".github/command-setup/tests",
+          ".github/kotlin-setup",
+          ".github/prerelease",
+          ".github/release-gating",
+          ".github/workflows/kotlin-nightly.yml",
+          "gradlew"
+        ]
+      },
       { "script": ".github/smoke/test.sh" },
       { "script": ".github/kotlin-smoke/test.sh" }
     ],

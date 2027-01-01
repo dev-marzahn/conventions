@@ -56,10 +56,9 @@ ln -s "$here/test.sh" "$work/bin/adb"
 ln -s "$here/test.sh" "$work/build/gradlew"
 cd "$work/build"
 export PATH="$work/bin:$PATH" DEVICE_LOG="$work/device-log" ADB_PIDS="$work/adb-pids" DAEMON_PID="$work/daemon-pid" \
-  RECORDED="$here/logs/orchestrated-crash.txt" DEVICE_TEST_TASK=:connectedDebugAndroidTest \
-  KILL_AFTER_SECONDS=10
+  RECORDED="$here/logs/orchestrated-crash.txt" KILL_AFTER_SECONDS=10
 shown=$here/logs/orchestrated-crash.shown.txt
-gradle_ran="gradle ran $DEVICE_TEST_TASK --continue"
+gradle_ran='gradle ran :connectedDebugAndroidTest --continue'
 ended_at_limit='::error::The device tests were ended at their time limit.'
 
 failed=0
@@ -82,7 +81,8 @@ run() {
   : >"$DEVICE_LOG.errors"
   : >"$ADB_PIDS"
   : >"$DAEMON_PID"
-  JOB_STARTED_AT=$(($(date +%s) - ${JOB_AGE:-0})) "$here/run.sh" >"$work/log" 2>&1 || status=$?
+  JOB_STARTED_AT=$(($(date +%s) - ${JOB_AGE:-0})) "$here/run.sh" ./gradlew :connectedDebugAndroidTest --continue \
+    >"$work/log" 2>&1 || status=$?
   [ "$status" -eq "$expected_status" ] || complain "$case: exit $status instead of $expected_status"
   log=$(without_the_shells_kill_notice <"$work/log")
   [ "$log" = "$expected_log" ] || complain "$case: the log is $log"

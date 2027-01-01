@@ -18,8 +18,9 @@ consumer pins it is in the [README](README.md).
 | Reusable GitHub workflows | `.github/workflows/` | [docs/workflows.md](docs/workflows.md) |
 | Action that sets flaky Vitest tests aside | `.github/flaky-tests/` | [docs/workflows.md](docs/workflows.md#in-a-vitest-repo) |
 | The setup that `command-check.yml` and `command-nightly.yml` share | `.github/command-setup/` | [docs/workflows.md](docs/workflows.md#a-check-without-gradle) |
-| The setup with caches for a project on the Kotlin Toolchain, for `kotlin-check.yml`, `kotlin-android-apk.yml` and `kotlin-smoke.yml`, and the `kotlin` script of the samples in `.github/` | `.github/kotlin-setup/` | [docs/workflows.md](docs/workflows.md#what-is-kept-between-runs) |
-| The sample projects that `kotlin-check.yml` is tested on | `.github/kotlin-check/` | [docs/workflows.md](docs/workflows.md#testing-a-change) |
+| The setup with caches for a project on the Kotlin Toolchain, for `kotlin-check.yml`, `kotlin-nightly.yml`, `kotlin-android-apk.yml` and `kotlin-smoke.yml`, and the `kotlin` script of the samples in `.github/` | `.github/kotlin-setup/` | [docs/workflows.md](docs/workflows.md#what-is-kept-between-runs) |
+| The sample projects that `kotlin-check.yml` and `kotlin-nightly.yml` are tested on | `.github/kotlin-check/` | [docs/workflows.md](docs/workflows.md#testing-a-change) |
+| The test of `kotlin-nightly.yml`, and its sample projects with device tests and Android Lint errors | `.github/kotlin-nightly/` | [docs/workflows.md](docs/workflows.md#testing-a-change) |
 | The scripts that run the walk and judge it, for `smoke.yml` and `kotlin-smoke.yml` | `.github/smoke/` | [docs/workflows.md](docs/workflows.md#the-smoke-job) |
 | The scripts that build and walk an app on the Kotlin Toolchain, for `kotlin-smoke.yml`, and its sample project | `.github/kotlin-smoke/` | [docs/workflows.md](docs/workflows.md#a-smoke-job-with-the-kotlin-toolchain) |
 | The scripts that read the list of jobs and run each one, for `command-nightly.yml` | `.github/command-nightly/` | [docs/workflows.md](docs/workflows.md#the-list-of-jobs) |

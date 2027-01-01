@@ -1,0 +1,206 @@
+name: Kotlin nightly tests
+
+on:
+  workflow_call:
+    inputs:
+      heavy-tests:
+        description: Whether to run the heavy tests, with ./kotlin do heavy-tests; a run in which no test ran fails the nightly
+        type: boolean
+        default: true
+      lint:
+        description: Whether to run Android Lint on every module; false for a project without an Android module, which has no such check
+        type: boolean
+        default: true
+      device-test-module:
+        description: The name of the module with the device tests, as ./kotlin show modules prints it; its product is android/test. Empty starts no emulator
+        type: string
+        default: ''
+      device-test-variant:
+        description: The variant of the app that the device tests open
+        type: string
+        default: debug
+      device-api-levels:
+        description: The emulators' API levels as a JSON list, e.g. [26, "37.0"] for the minSdk and the compileSdk; needed with device-test-module
+        type: string
+        default: ''
+      working-directory:
+        description: The folder that holds the project's kotlin script, relative to the repository root
+        type: string
+        default: .
+    outputs:
+      tested:
+        description: true when this run tested the commit; false when it skipped a commit a nightly already passed on
+        value: ${{ jobs.gate.outputs.run-tests }}
+
+permissions: {}
+
+jobs:
+  gate:
+    name: Find a green nightly on the commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run-tests: ${{ steps.gate.outputs.run-tests }}
+      commit: ${{ steps.gate.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: |
+            .github/prerelease
+            .github/release-gating
+          persist-credentials: false
+      - id: gate
+        uses: ./.release-gating/.github/release-gating/gate
+        with:
+          on-lookup-error: run-tests
+
+  check:
+    name: Run the fast check
+    needs: gate
+    if: needs.gate.outputs.run-tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: |
+            .github/kotlin-setup
+            .github/release-gating
+          persist-credentials: false
+      - uses: ./.release-gating/.github/kotlin-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Run the fast check, in which every failed test counts
+        id: fast-check
+        working-directory: ${{ inputs.working-directory }}
+        run: CI=false ./kotlin do fast-check
+      - if: ${{ !cancelled() && steps.fast-check.outcome != 'skipped' }}
+        uses: ./.release-gating/.github/release-gating/test-report
+        with:
+          reports: ${{ inputs.working-directory }}/build/reports/**/TEST-*.xml
+          title: Fast tests
+          outcome: ${{ steps.fast-check.outcome }}
+
+  heavy-tests:
+    name: Run the heavy tests
+    needs: gate
+    if: needs.gate.outputs.run-tests == 'true' && inputs.heavy-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    env:
+      CONVENTIONS_CHANNEL: nightly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: |
+            .github/kotlin-setup
+            .github/release-gating
+          persist-credentials: false
+      - uses: ./.release-gating/.github/kotlin-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Run the heavy tests under a virtual display
+        id: heavy-tests
+        working-directory: ${{ inputs.working-directory }}
+        run: xvfb-run --auto-servernum ./kotlin do heavy-tests
+      - if: ${{ !cancelled() && steps.heavy-tests.outcome != 'skipped' }}
+        uses: ./.release-gating/.github/release-gating/test-report
+        with:
+          reports: ${{ inputs.working-directory }}/build/reports/**/TEST-*.xml
+          title: Heavy tests
+          outcome: ${{ steps.heavy-tests.outcome }}
+          require-tests: any-report
+
+  lint:
+    name: Run Android Lint
+    needs: gate
+    if: needs.gate.outputs.run-tests == 'true' && inputs.lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      CONVENTIONS_CHANNEL: nightly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: .github/kotlin-setup
+          persist-credentials: false
+      - uses: ./.release-gating/.github/kotlin-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Run Android Lint on every module
+        working-directory: ${{ inputs.working-directory }}
+        run: ./kotlin check lint
+
+  device-tests:
+    name: Run the device tests on API ${{ matrix.api-level }}
+    needs: gate
+    if: needs.gate.outputs.run-tests == 'true' && inputs.device-test-module != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CONVENTIONS_CHANNEL: nightly
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: ${{ fromJSON(inputs.device-api-levels) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-gating
+          sparse-checkout: |
+            .github/kotlin-setup
+            .github/release-gating
+          persist-credentials: false
+      - uses: ./.release-gating/.github/kotlin-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - uses: ./.release-gating/.github/release-gating/device-tests
+        env:
+          DEVICE_TEST_MODULE: ${{ inputs.device-test-module }}
+          DEVICE_TEST_VARIANT: ${{ inputs.device-test-variant }}
+        with:
+          command: ./kotlin test -m "$DEVICE_TEST_MODULE" -v "$DEVICE_TEST_VARIANT"
+          reports: ${{ inputs.working-directory }}/build/reports/*/android/TEST-*.xml
+          api-level: ${{ matrix.api-level }}
+          working-directory: ${{ inputs.working-directory }}

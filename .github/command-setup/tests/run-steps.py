@@ -100,7 +100,8 @@ class Runner:
             else:
                 passed, outputs = self.run_step(step, context, env, action_env or {})
                 outcome = "success" if passed else "failure"
-                succeeded = succeeded and (passed or step.get("continue-on-error", False))
+                continues = passed or self.evaluate(str(step.get("continue-on-error", False)), context)
+                succeeded = succeeded and continues
             if "id" in step:
                 done[step["id"]] = {"outcome": outcome, "outputs": outputs}
         return succeeded, done
