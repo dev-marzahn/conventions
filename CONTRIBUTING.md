@@ -91,7 +91,7 @@ the consumer at `mavenLocal()` with version `dev`.
 | The filter for selected tests and the time limit | Unit tests in `testing/src/test` run sample JUnit 5 and JUnit 4 classes with and without a selection file, and with and without a limit. Run them with `./gradlew :testing:test`. |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
 | Workflows and actions | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease, promotion, Android APK and Docker image workflows, real canaries and releases in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
-| Dependency updates and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the [drift tests](docs/keeping-up.md#tests), the consumer preset tests (`keeping-up/preset.test.mjs`) and checks for this repo's Renovate rules, Dependabot coverage and action pins (`keeping-up/repo-renovate.test.mjs`). |
+| Dependency updates and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the [drift tests](docs/keeping-up.md#tests), the consumer preset tests (`keeping-up/preset.test.mjs` and, for an app on the Kotlin Toolchain, `keeping-up/toolchain-preset.test.mjs`) and checks for this repo's Renovate rules, Dependabot coverage and action pins (`keeping-up/repo-renovate.test.mjs`). |
 
 Before a release, run it against every consumer's checkout without
 committing there: each still builds and passes its own check.

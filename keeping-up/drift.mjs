@@ -3,17 +3,28 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const RELEASE = /^\d+\.\d+\.\d+$/;
-const SOURCES = ["*.gradle.kts", "*.versions.toml", ":(glob).github/workflows/*.yml", ":(glob).github/workflows/*.yaml"];
+const WORKFLOWS = ".github/workflows/";
+const SOURCES = [
+  "*.gradle.kts",
+  "*.versions.toml",
+  ":(glob)**/project.yaml",
+  ":(glob)**/module.yaml",
+  "*.module-template.yaml",
+  `:(glob)${WORKFLOWS}*.yml`,
+  `:(glob)${WORKFLOWS}*.yaml`,
+];
 const GITHUB_USE = /^dev-marzahn\/conventions\/\.github\/[\w.-]+(?:\/[\w.-]+)*@([^\s]+)$/;
-const BLOCK_SCALAR_HEADER = /^[|>](?:[+-][1-9]?|[1-9][+-]?)?(?:[ \t]+#.*|[ \t]*)$/;
+const BLOCK_SCALAR_HEADER = /^[|>][+-]?([1-9]?)[+-]?(?:[ \t]+#.*|[ \t]*)$/;
+const FIRST_INDENT = /(?:[ \t]*\n)*([ \t]*)/y;
 const BLOCK_KEY = /^((?:[^:#]|:(?![ \t]|$)|(?<![ \t])#)*?):(?=[ \t]|$)/;
-const FLOW_TRIVIA = /(?:[ \t\n]+|#[^\n]*)*/y;
+const FLOW_TRIVIA = /(?:[ \t\n]+|#[^\n]*|\?(?=[ \t\n]))*/y;
 const DOUBLE_QUOTED = /"((?:\\[\s\S]|[^"\\])*)"/y;
 const SINGLE_QUOTED = /'((?:''|[^'])*)'/y;
 const BLOCK_VALUE = /(?:[^\n#]|(?<![ \t])#)*/y;
-const FLOW_VALUE = /(?:[^,{}\[\]\n#]|(?<![ \t])#)*/y;
-const FLOW_KEY = /[^:,}\]\n]*/y;
-const COORDINATE = /^['"]com\.github\.dev-marzahn\.conventions:[a-z-]+:([^'"\s]+)['"]$/;
+const FLOW_SCALAR = /(?:[^:,{}\[\]\n#]|:(?![ \t\n,{}\[\]]|$)|(?<![ \t])#)*/y;
+const COORDINATE = /com\.github\.dev-marzahn\.conventions:[a-z-]+:([^'"\s]+)/.source;
+const BARE_COORDINATE = new RegExp(`^${COORDINATE}$`);
+const QUOTED_COORDINATE = new RegExp(`^['"]${COORDINATE}['"]$`);
 const KOTLIN_CODE = /\/\/[^\n]*|\/\*|'(?:\\.|[^'\\\n])'|"""|"|[{}]/g;
 const KOTLIN_COMMENT = /\/\*|\*\//g;
 const KOTLIN_STRING = /\\.|\$\{|"/g;
@@ -106,11 +117,38 @@ function readPlain(source, start, pattern) {
   return { value: match[0].trim(), end: pattern.lastIndex };
 }
 
+function skipIndentedLines(source, start, minIndent) {
+  let end = start;
+  while (end < source.length) {
+    const content = skipSpaces(source, end);
+    if (content < lineEnd(source, end) && content - end < minIndent) break;
+    end = nextLine(source, end);
+  }
+  return end;
+}
+
+function firstIndent(source, start) {
+  FIRST_INDENT.lastIndex = start;
+  return FIRST_INDENT.exec(source)[1].length;
+}
+
+function readBlockScalar(source, headerStart, parentIndent) {
+  const headerEnd = lineEnd(source, headerStart);
+  const header = BLOCK_SCALAR_HEADER.exec(source.slice(headerStart, headerEnd));
+  if (!header) return null;
+  const start = nextLine(source, headerEnd);
+  const contentIndent = header[1]
+    ? parentIndent + Number(header[1])
+    : Math.max(parentIndent + 1, firstIndent(source, start));
+  const end = skipIndentedLines(source, start, contentIndent);
+  return { value: source.slice(start, end).trim(), end };
+}
+
 const isQuote = (ch) => ch === "'" || ch === '"';
 
 function tryPushFlow(flow, ch) {
   if (ch !== "{" && ch !== "[") return false;
-  flow.push({ kind: ch, expectKey: ch === "{" });
+  flow.push({ key: undefined });
   return true;
 }
 
@@ -131,8 +169,8 @@ function readBlockKey(source, start, end) {
   return match ? { key: match[1].trim(), afterColon: start + match[0].length } : null;
 }
 
-function advanceFlow(source, start, flow, uses) {
-  let i = skipFlowTrivia(source, start);
+function advanceFlow(source, start, flow, scalars) {
+  const i = skipFlowTrivia(source, start);
   if (i >= source.length) return i;
   const ch = source[i];
   if (tryPushFlow(flow, ch)) return i + 1;
@@ -140,94 +178,90 @@ function advanceFlow(source, start, flow, uses) {
     flow.pop();
     return flow.length === 0 ? nextLine(source, i + 1) : i + 1;
   }
+  const entry = flow.at(-1);
   if (ch === ",") {
-    if (flow.at(-1).kind === "{") flow.at(-1).expectKey = true;
+    entry.key = undefined;
     return i + 1;
   }
-  const top = flow.at(-1);
-  if (top.kind === "{" && top.expectKey) {
-    const key = readScalar(source, i, FLOW_KEY);
-    i = skipFlowTrivia(source, key.end);
-    if (source[i] !== ":") return Math.max(i, start + 1);
-    i = skipFlowTrivia(source, i + 1);
-    top.expectKey = false;
-    if (key.value === "uses" && i < source.length && !/[{[}\],]/.test(source[i])) {
-      const scalar = readScalar(source, i, FLOW_VALUE);
-      if (scalar.value) uses.push(scalar.value);
-      return scalar.end;
-    }
-    return i;
+  const scalar = readScalar(source, i, FLOW_SCALAR);
+  const next = skipFlowTrivia(source, scalar.end);
+  if (source[next] === ":") {
+    scalars.push({ text: scalar.value });
+    entry.key = scalar.value;
+    return next + 1;
   }
-  if (isQuote(ch)) return readQuoted(source, i).end;
-  return Math.max(readPlain(source, i, FLOW_VALUE).end, i + 1);
+  scalars.push({ text: scalar.value, key: entry.key });
+  return next;
 }
 
-function advanceBlock(source, startOfLine, state, uses) {
+function advanceBlock(source, startOfLine, flow, scalars) {
   const end = lineEnd(source, startOfLine);
   const next = Math.min(end + 1, source.length);
   const content = skipSpaces(source, startOfLine);
-  if (content >= end) return next;
-  const lineIndent = content - startOfLine;
-  if (state.skipIndent >= 0) {
-    if (lineIndent > state.skipIndent) return next;
-    state.skipIndent = -1;
-  }
-  if (source[content] === "#") return next;
+  if (content >= end || source[content] === "#") return next;
 
   let i = content;
-  let dashIndent = lineIndent;
-  while (source[i] === "-" && (i + 1 === end || source[i + 1] === " " || source[i + 1] === "\t")) {
-    dashIndent = i - startOfLine;
+  let indicatorIndent = content - startOfLine;
+  while (/[-?]/.test(source[i]) && (i + 1 === end || source[i + 1] === " " || source[i + 1] === "\t")) {
+    indicatorIndent = i - startOfLine;
     i = skipSpaces(source, i + 1);
   }
   const indent = i - startOfLine;
   if (i >= end || source[i] === "#") return next;
-  if (tryPushFlow(state.flow, source[i])) return i + 1;
-  if (BLOCK_SCALAR_HEADER.test(source.slice(i, end))) {
-    state.skipIndent = dashIndent;
-    return next;
+  if (tryPushFlow(flow, source[i])) return i + 1;
+  const blockItem = readBlockScalar(source, i, indicatorIndent);
+  if (blockItem) {
+    scalars.push({ text: blockItem.value });
+    return blockItem.end;
   }
 
   const entry = readBlockKey(source, i, end);
   if (!entry) {
-    if (isQuote(source[i])) return nextLine(source, readQuoted(source, i).end);
-    if (i > content) state.skipIndent = dashIndent;
-    return next;
+    const scalar = readScalar(source, i, BLOCK_VALUE);
+    scalars.push({ text: scalar.value });
+    const following = nextLine(source, scalar.end);
+    return isQuote(source[i]) || i === content ? following : skipIndentedLines(source, following, indicatorIndent + 1);
   }
+  scalars.push({ text: entry.key });
 
   const valueStart = skipSpaces(source, entry.afterColon);
   const valueEnd = lineEnd(source, valueStart);
   if (valueStart >= valueEnd || source[valueStart] === "#") return nextLine(source, valueEnd);
-  if (tryPushFlow(state.flow, source[valueStart])) return valueStart + 1;
-  if (BLOCK_SCALAR_HEADER.test(source.slice(valueStart, valueEnd))) {
-    state.skipIndent = indent;
-    return nextLine(source, valueEnd);
+  if (tryPushFlow(flow, source[valueStart])) return valueStart + 1;
+  const blockValue = readBlockScalar(source, valueStart, indent);
+  if (blockValue) {
+    scalars.push({ text: blockValue.value, key: entry.key });
+    return blockValue.end;
   }
-  if (entry.key === "uses") {
-    const scalar = readScalar(source, valueStart, BLOCK_VALUE);
-    if (scalar.value) uses.push(scalar.value);
-    return nextLine(source, scalar.end);
-  }
-  if (isQuote(source[valueStart])) return nextLine(source, readQuoted(source, valueStart).end);
-  if (source[valueStart] !== "&" && source[valueStart] !== "!") state.skipIndent = indent;
-  return nextLine(source, valueEnd);
+  const scalar = readScalar(source, valueStart, BLOCK_VALUE);
+  scalars.push({ text: scalar.value, key: entry.key });
+  const following = nextLine(source, scalar.end);
+  return /['"&!]/.test(source[valueStart]) ? following : skipIndentedLines(source, following, indent + 1);
 }
 
-export function yamlUses(text) {
+function yamlScalars(text) {
   const source = text.replace(/\r\n?/g, "\n");
-  const uses = [];
-  const state = { flow: [], skipIndent: -1 };
+  const scalars = [];
+  const flow = [];
   let i = 0;
   while (i < source.length) {
-    i = state.flow.length > 0 ? advanceFlow(source, i, state.flow, uses) : advanceBlock(source, i, state, uses);
+    i = (flow.length > 0 ? advanceFlow : advanceBlock)(source, i, flow, scalars);
   }
-  return uses;
+  return scalars;
 }
 
+export const yamlUses = (text) =>
+  yamlScalars(text)
+    .filter(({ key, text }) => key === "uses" && text)
+    .map(({ text }) => text);
+
+const captured = (pattern, texts) => texts.map((text) => pattern.exec(text)?.[1]).filter(Boolean);
+
 function versions(file, text) {
-  if (/\.ya?ml$/.test(file)) return yamlUses(text).map((value) => GITHUB_USE.exec(value)?.[1]).filter(Boolean);
-  const tokens = file.endsWith(".toml") ? text.match(TOML_TOKENS) ?? [] : kotlinStrings(text);
-  return tokens.map((token) => COORDINATE.exec(token)?.[1]).filter(Boolean);
+  if (file.endsWith(".toml")) return captured(QUOTED_COORDINATE, text.match(TOML_TOKENS) ?? []);
+  if (file.endsWith(".kts")) return captured(QUOTED_COORDINATE, kotlinStrings(text));
+  if (file.startsWith(WORKFLOWS)) return captured(GITHUB_USE, yamlUses(text));
+  return captured(BARE_COORDINATE, yamlScalars(text).map((scalar) => scalar.text));
 }
 
 function pinsIn(dir) {
