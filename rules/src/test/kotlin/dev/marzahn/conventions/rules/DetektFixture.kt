@@ -7,7 +7,7 @@ import java.io.File
 import org.junit.rules.TemporaryFolder
 
 internal fun detektFindings(input: File, config: File, vararg libraries: Class<*>) =
-    detekt(input, listOf("--config", config.path, "--disable-default-rulesets"), libraries)
+    detektFindings(input, config, libraries.map { it.library })
 
 internal fun TemporaryFolder.source(set: String, name: String, code: String) {
     val file = root.resolve("src/$set/kotlin/$name.kt")
@@ -29,7 +29,7 @@ internal fun TemporaryFolder.findingsByRule(
     val configs = listOfNotNull(System.getProperty("conventions.sharedConfig"), overrides?.path)
     val args = configs.flatMap { listOf("--config", it) } +
         listOf("--build-upon-default-config", "--base-path", root.path)
-    return detekt(root, args, libraries)
+    return detekt(root, args, libraries.map { it.library })
         .filter { it.ruleInstance.id in ruleIds }
         .groupBy { it.ruleInstance.id }
         .mapValues { (_, issues) ->
@@ -47,19 +47,22 @@ internal fun TemporaryFolder.unresolvedCode(vararg libraries: File): List<String
         .map { "${it.location.path.fileName}:${it.location.source.line}: ${it.message}" }
 }
 
-private fun detekt(input: File, configArgs: List<String>, libraries: Array<out Class<*>>): List<Issue> {
-    val analysisArgs = if (libraries.isEmpty()) emptyList() else fullAnalysis(libraries.map(::locationOf))
+internal fun detektFindings(input: File, config: File, libraries: List<File>) =
+    detekt(input, listOf("--config", config.path, "--disable-default-rulesets"), libraries)
+
+private fun detekt(input: File, configArgs: List<String>, libraries: List<File>): List<Issue> {
+    val analysisArgs = if (libraries.isEmpty()) emptyList() else fullAnalysis(libraries)
     val run = runDetekt(input, configArgs + analysisArgs)
     check("compiler error" !in run.output) { run.output }
     return run.issues
 }
 
+private val Class<*>.library get() = File(protectionDomain.codeSource.location.toURI())
+
 private fun fullAnalysis(libraries: List<File>): List<String> {
-    val classpath = (libraries + locationOf(Unit::class.java)).joinToString(File.pathSeparator) { it.path }
+    val classpath = (libraries + Unit::class.java.library).joinToString(File.pathSeparator) { it.path }
     return listOf("--analysis-mode", "full", "--classpath", classpath)
 }
-
-private fun locationOf(type: Class<*>): File = File(type.protectionDomain.codeSource.location.toURI())
 
 private class DetektRun(val issues: List<Issue>, val output: String)
 
