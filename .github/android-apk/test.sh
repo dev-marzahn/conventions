@@ -31,8 +31,11 @@ refuses() {
   [ "$status" -ne 0 ] && [[ $said == *"::error::"*"$1"* ]] && [ ! -s "$work/output" ]
 }
 
+workflow=$here/../workflows/android-apk.yml
+names_the_build_uses=$(sed -n 's/^ *NAMES_THE_BUILD_USES: //p' "$workflow")
+
 plan() {
-  run GITHUB_EVENT_NAME=push GITHUB_REPOSITORY=o/app WORKFLOW_REPOSITORY=o/conventions APP_NAME=sample VERSION=1.2.3 \
+  run WORKFLOW_FILE=android-apk.yml NAMES_THE_BUILD_USES="$names_the_build_uses" GITHUB_EVENT_NAME=push GITHUB_REPOSITORY=o/app WORKFLOW_REPOSITORY=o/conventions APP_NAME=sample VERSION=1.2.3 \
     CHANNEL=release COMMIT=0123456789abcdef0123456789abcdef01234567 ENVIRONMENT='' BUILD_SECRET_NAMES='' "$@" "$here/plan.sh"
 }
 
@@ -137,8 +140,8 @@ SH
 chmod +x "$work/app/gradlew"
 
 build() {
-  run WORKING_DIRECTORY="$work/app" APK_TASK=:app:assembleRelease BUILD_SECRET_NAMES='TRUD_API_KEY MAPS_KEY' \
-    BUILD_SECRET_1='one two' BUILD_SECRET_2=$'three\nfour' "$@" "$here/build.sh"
+  run WORKING_DIRECTORY="$work/app" BUILD_SECRET_NAMES='TRUD_API_KEY MAPS_KEY' \
+    BUILD_SECRET_1='one two' BUILD_SECRET_2=$'three\nfour' "$@" "$here/build.sh" ./gradlew :app:assembleRelease
 }
 
 says() {
@@ -156,14 +159,7 @@ build BUILD_SECRET_2=$' \n'
 check 'Gradle sees no variable for a blank build secret' says \
   'ran :app:assembleRelease with one two and no key, slots unset unset'
 
-workflow=$here/../workflows/android-apk.yml
-build_variables=$(python3 -I -c '
-import sys, yaml
-
-job = yaml.safe_load(open(sys.argv[1]))["jobs"]["build"]
-gradle_step = next(step for step in job["steps"] if step.get("name") == "Run the Gradle task")
-print(*job["env"], *gradle_step["env"])
-' "$workflow")
+build_variables=$(python3 -I "$here/tests/build-variables.py" "$workflow" 'Run the Gradle task')
 for name in $build_variables ANDROID_KEYSTORE_FILE PATH APP_HOME; do
   plan BUILD_SECRET_NAMES="OTHER_KEY $name"
   check "a build secret can't take the name $name, which the build already uses" refuses "not '$name'"

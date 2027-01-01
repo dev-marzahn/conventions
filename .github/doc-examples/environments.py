@@ -9,9 +9,10 @@ from types import SimpleNamespace
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-CALL = re.compile(r"dev-marzahn/conventions/\.github/workflows/((?:android-apk|npm-publish)\.yml)@")
+CALL = re.compile(r"dev-marzahn/conventions/\.github/workflows/((?:(?:kotlin-)?android-apk|npm-publish)\.yml)@")
 YAML_BLOCK = re.compile(r"^( *)```yaml\n(.*?)^\1```$", re.MULTILINE | re.DOTALL)
 EXPRESSION = re.compile(r"\$\{\{ (.*?) \}\}")
+TRIGGERS_OF_A_LONE_JOB = {"workflow_dispatch": ""}
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 VALUES_IN_CALLER = {
     "github.ref_name": "1.2.3",
@@ -56,7 +57,7 @@ def kind_of(channel, triggers):
 
 
 def calls_in(example):
-    triggers = example["on"]
+    triggers = example.get("on", TRIGGERS_OF_A_LONE_JOB)
     for job in example["jobs"].values():
         if call := CALL.match(job.get("uses", "")):
             given = {name: fill_in(value) for name, value in job["with"].items()}
@@ -70,7 +71,7 @@ def examples_in(path):
     examples = [block for block in blocks if CALL.search(block)]
     in_examples = sum(len(CALL.findall(example)) for example in examples)
     if in_examples != len(CALL.findall(text)):
-        sys.exit(f"{path} calls android-apk.yml or npm-publish.yml outside a yaml code block")
+        sys.exit(f"{path} calls an APK workflow or npm-publish.yml outside a yaml code block")
     return examples
 
 
