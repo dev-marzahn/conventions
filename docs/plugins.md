@@ -247,6 +247,8 @@ declarations in `jvmMain`, so correct code can fail to compile and broken code c
 
 `conventions.android-app` sets the app's `versionName` and `versionCode` from the Gradle property `conventionsVersion`.
 [`android-apk.yml`](workflows.md#signed-apk) passes it on every canary, nightly and release.
+An app built with the fork of the Kotlin Toolchain uses the plugin in
+[The app's version on the Kotlin Toolchain fork](toolchain/app-version.md).
 
 | `conventionsVersion` | `versionName` | `versionCode` |
 | --- | --- | --- |

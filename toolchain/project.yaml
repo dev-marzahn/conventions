@@ -3,4 +3,6 @@ modules:
   - samples/*
 
 plugins:
+  - //plugins/app-version
+  - //plugins/feature-flags
   - //plugins/wildcard-imports
