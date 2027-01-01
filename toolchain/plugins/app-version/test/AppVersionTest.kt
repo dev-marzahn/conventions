@@ -25,6 +25,17 @@ class AppVersionTest {
     }
 
     @Test
+    fun `a DMG has the three numbers alone, and none below the lowest version macOS accepts`() {
+        mapOf(
+            "102.11.0" to "102.11.0",
+            "v102.11.0+5.abc1234" to "102.11.0",
+            "1.0.0" to "1.0.0",
+            "0.0.0" to null,
+            "0.9.1" to null,
+        ).forEach { (version, desktop) -> assertEquals(desktop, AppVersion.parse(version).desktop, version) }
+    }
+
+    @Test
     fun `each later build installs over the earlier one`() {
         val codes = listOf(
             "0.0.0",

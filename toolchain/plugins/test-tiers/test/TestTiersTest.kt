@@ -87,6 +87,20 @@ class TestTiersTest {
     }
 
     @Test
+    fun `the toolchain's warnings above its lists are taken for neither checks nor modules`() {
+        repeat(2) { fake.record("shared", listOf("SharedTest")) }
+        fake.printWarningsAbove("checks.txt")
+        fake.printWarningsAbove("modules.txt")
+
+        fake.project.checkLocally()
+
+        assertEquals(
+            listOf("build", "test --platform jvm --platform android", "check detekt:detekt"),
+            fake.commands,
+        )
+    }
+
+    @Test
     fun `a test process that left no record fails the run, and so does one that stopped halfway`() {
         fake.record("shared")
         fake.fail("test")

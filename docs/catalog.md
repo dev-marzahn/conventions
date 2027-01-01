@@ -228,7 +228,8 @@ The second run, on the same version, keeps the checksum and needs no option. The
 
 ## On the Kotlin Toolchain fork
 
-An app needs version `100.1.0` of the fork or a newer one. `./kotlin --version` prints the app's version, and
+An app needs version `100.1.0` of the fork or a newer one. If it also uses the plugins, it needs
+[the version that built them](toolchain/plugins.md#the-version-of-the-fork). `./kotlin --version` prints the app's version, and
 `./kotlin update` replaces the app's `kotlin` and `kotlin.bat` scripts with those of the newest release. If the scripts
 are JetBrains' own, `./kotlin update` doesn't install the fork. Replace both with those of the fork's
 [latest release](https://github.com/dev-marzahn/kotlin-toolchain/releases/latest), in the folder that contains them:
@@ -323,8 +324,8 @@ The [libraries and versions](../catalog/conventions.versions.toml) are the same 
 
 ### Checking the signature
 
-Without this step, a build checks the catalog only against the checksum in the same repository. That doesn't detect
-someone who replaced both. Add the key that signs every release of this repo:
+Without this step, a build checks the catalog and the plugins only against the checksums in the same repository. That
+doesn't detect someone who replaced a file and its checksum. Add the key that signs every release of this repo:
 
 1. In the app's root, beside `project.yaml`, create the folder `trusted-keys`.
 2. Copy [`keys/conventions-release.asc`](../keys/conventions-release.asc) from this repo into it as
@@ -344,7 +345,7 @@ Only this group is checked. Third-party libraries need no entry, and their signa
 
 ### When a build refuses a file
 
-The message names the catalog, its version and the repository.
+The message names the catalog or the plugin, its version and the repository.
 
 | Message | What to do |
 | --- | --- |
@@ -352,7 +353,7 @@ The message names the catalog, its version and the repository.
 | `… has no matching checksum for the catalog …` | The download is damaged or the file in the repository was changed. Build again. If it is refused again, report it. |
 | `… is signed with another key than this project expects` | Compare the app's file in `trusted-keys` with [`keys/conventions-release.asc`](../keys/conventions-release.asc). If they differ, copy the key again. If they are the same, don't use the file, and report it. |
 
-The fork's guide has [the other messages](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.1.0/docs/src/user-guide/dependencies.md#messages).
+The fork's guide has [the other messages](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.2.0/docs/src/user-guide/dependencies.md#messages).
 
 ## Changing the catalog
 

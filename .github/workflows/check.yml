@@ -58,8 +58,9 @@ jobs:
             !~/.cache/JetBrains/Kotlin/cli
           key: kotlin-downloads-${{ hashFiles('toolchain/kotlin') }}-${{ hashFiles('toolchain/**/*.yaml', 'gradle/libs.versions.toml') }}
           restore-keys: kotlin-downloads-${{ hashFiles('toolchain/kotlin') }}-
-      - name: Build and check toolchain/
+      - name: Build, check and publish toolchain/
         working-directory: toolchain
         run: |
           ./kotlin build
           ./kotlin check
+          ./kotlin publish mavenLocal

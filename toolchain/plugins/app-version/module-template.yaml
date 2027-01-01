@@ -1,0 +1,8 @@
+settings:
+  android:
+    signing:
+      environment:
+        storeFile: ANDROID_KEYSTORE_FILE
+        storePassword: ANDROID_KEYSTORE_PASSWORD
+        keyAlias: ANDROID_KEY_ALIAS
+        keyPassword: ANDROID_KEY_PASSWORD

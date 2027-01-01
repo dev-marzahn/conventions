@@ -193,41 +193,15 @@ for name, value in jobs["release"]["env"].items():
 while IFS= read -r setting; do export "${setting?}"; done <"$work/job.env"
 ln -s "$source_root/.github/release-this-repo/test.sh" "$work/bin/gh"
 
-keygen=$work/keygen
-mkdir -p "$keygen/gradle/wrapper" "$keygen/src/main/java"
-cp "$source_root/gradlew" "$keygen/"
-cp "$source_root/gradle/wrapper/gradle-wrapper.jar" "$keygen/gradle/wrapper/"
-cp "$source_root/gradle/wrapper/gradle-wrapper.properties" "$keygen/gradle/wrapper/"
-cp "$source_root/.github/release-this-repo/fixtures/GenerateKey.java" "$keygen/src/main/java/"
-cat >"$keygen/settings.gradle.kts" <<'EOF'
-rootProject.name = "keygen"
-EOF
-cat >"$keygen/build.gradle.kts" <<'EOF'
-plugins {
-    application
-}
-
-repositories {
-    mavenCentral()
-}
-
-dependencies {
-    implementation("org.bouncycastle:bcpg-jdk18on:1.80")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
-    implementation("org.bouncycastle:bcutil-jdk18on:1.80")
-}
-
-application {
-    mainClass = "GenerateKey"
-}
-EOF
-
 signing_password='test-passphrase'
-key_fingerprint=$(
-  cd "$keygen" && ./gradlew --no-daemon --quiet run --args="$work/private.asc $work/public.asc $signing_password"
-)
-[[ $key_fingerprint =~ ^[0-9A-F]{40}$ ]] || { fail "unexpected key fingerprint: $key_fingerprint"; exit 1; }
-signing_key=$(<"$work/private.asc")
+keyring=$work/keyring
+mkdir -m 700 "$keyring"
+release_key() { gpg --homedir "$keyring" --batch --quiet --pinentry-mode loopback --passphrase "$signing_password" "$@"; }
+trap 'gpgconf --homedir "$keyring" --kill all; rm -rf "$work"' EXIT
+release_key --quick-generate-key 'Conventions Test <test@example.com>' rsa3072 cert,sign never
+release_key --armor --export >"$work/public.asc"
+signing_key=$(release_key --armor --export-secret-keys)
+key_fingerprint=$(release_key --with-colons --list-keys | sed -n 's/^fpr:*\([0-9A-F]*\):$/\1/p')
 
 origin=$work/origin.git
 git init --quiet --bare "$origin"
@@ -587,7 +561,7 @@ fi
 
 rev_after_100_1_0=$(gh_pages_rev)
 if PGP_SIGNING_KEY="$signing_key" PGP_SIGNING_PASSWORD="$signing_password" \
-  .github/release-this-repo/publish-pages.sh o/r 100.1.0 >"$work/log" 2>&1; then
+  .github/release-this-repo/publish-pages.sh --publish o/r 100.1.0 >"$work/log" 2>&1; then
   fail 'D2: republishing an existing version passed'
 fi
 grep -Fq 'is already published to gh-pages' "$work/log" || fail 'D2: did not report already published'
@@ -619,7 +593,7 @@ git tag 100.1.3
 git checkout --quiet -
 : >"$work/releases/100.1.3"
 if PGP_SIGNING_KEY="$signing_key" PGP_SIGNING_PASSWORD="$signing_password" \
-  .github/release-this-repo/publish-pages.sh o/r 100.1.3 >"$work/log" 2>&1; then
+  .github/release-this-repo/publish-pages.sh --publish o/r 100.1.3 >"$work/log" 2>&1; then
   fail 'R1-S5: modifying an existing published file passed'
 fi
 grep -Fq 'refusing to modify or delete existing file on gh-pages: maven/com/github/o/r/catalog/100.1.0/catalog-100.1.0.pom' "$work/log" \
@@ -644,7 +618,7 @@ grep -Fxq 'POST repos/o/r/pages/builds' "$work/api-writes" || fail 'R2-S1: rerun
 rev_before_d4=$(gh_pages_rev)
 rm -f "$work/releases/100.1.1"
 if PGP_SIGNING_KEY="$signing_key" PGP_SIGNING_PASSWORD="$signing_password" \
-  .github/release-this-repo/publish-pages.sh o/r 100.1.1 >"$work/log" 2>&1; then
+  .github/release-this-repo/publish-pages.sh --publish o/r 100.1.1 >"$work/log" 2>&1; then
   fail 'D4: Pages publish without GitHub release passed'
 fi
 grep -Fq 'no GitHub release exists for 100.1.1' "$work/log" || fail 'D4: did not report missing GitHub release'
@@ -652,14 +626,14 @@ grep -Fq 'no GitHub release exists for 100.1.1' "$work/log" || fail 'D4: did not
 
 : >"$work/releases/100.1.1"
 if PGP_SIGNING_KEY='' PGP_SIGNING_PASSWORD="$signing_password" \
-  .github/release-this-repo/publish-pages.sh o/r 100.1.1 >"$work/log" 2>&1; then
+  .github/release-this-repo/publish-pages.sh --publish o/r 100.1.1 >"$work/log" 2>&1; then
   fail 'D5: Pages publish without PGP_SIGNING_KEY passed'
 fi
 grep -Fq 'PGP_SIGNING_KEY is not set' "$work/log" || fail 'D5: did not report missing PGP_SIGNING_KEY'
 [ "$(gh_pages_rev)" = "$rev_before_d4" ] || fail 'D5: gh-pages changed without PGP_SIGNING_KEY'
 
 if PGP_SIGNING_KEY="$signing_key" PGP_SIGNING_PASSWORD='' \
-  .github/release-this-repo/publish-pages.sh o/r 100.1.1 >"$work/log" 2>&1; then
+  .github/release-this-repo/publish-pages.sh --publish o/r 100.1.1 >"$work/log" 2>&1; then
   fail 'D5: Pages publish without PGP_SIGNING_PASSWORD passed'
 fi
 grep -Fq 'PGP_SIGNING_PASSWORD is not set' "$work/log" || fail 'D5: did not report missing PGP_SIGNING_PASSWORD'
@@ -735,5 +709,78 @@ for tag in canary v100.1.0 100.1.0-rc.1 99.0.0; do
   releases_nothing "the tag $tag" "$tag" "$tag is not a stable X.Y.Z tag"
 done
 releases_nothing 'a tag that does not exist' 100.2.0 'there is no tag 100.2.0'
+
+for module in "$source_root"/toolchain/plugins/*/module.yaml; do
+  grep -Fxq '  - //publishing.module-template.yaml' "$module" || fail "${module#"$source_root/"} does not apply publishing.module-template.yaml, so the release would fail"
+done
+
+add_toolchain_module() {
+  mkdir -p "toolchain/plugins/$1/src"
+  printf 'product: jvm/lib\n\napply:\n  - //publishing.module-template.yaml\n' >"toolchain/plugins/$1/module.yaml"
+  printf 'fun %s() = Unit\n' "$1" >"toolchain/plugins/$1/src/$1.kt"
+}
+
+tag_toolchain() {
+  git add toolchain
+  commit "feat(toolchain): $1"
+  git tag "$1"
+  : >"$work/releases/$1"
+}
+
+publish_pages() {
+  PGP_SIGNING_KEY="$signing_key" PGP_SIGNING_PASSWORD="$signing_password" \
+    .github/release-this-repo/publish-pages.sh "$@" >"$work/published" 2>"$work/log"
+}
+
+publishes_nothing() {
+  local case=$1 tag=$2 reason=$3 before
+  before=$(gh_pages_rev)
+  if publish_pages --publish o/r "$tag"; then fail "$case: the publish passed"; fi
+  grep -Fq -- "$reason" "$work/log" || fail "$case: the publish did not say $reason"
+  [ "$(gh_pages_rev)" = "$before" ] || fail "$case: gh-pages changed"
+}
+
+mkdir -p toolchain
+cp "$source_root/toolchain/kotlin" "$source_root/toolchain/publishing-target.module-template.yaml" toolchain/
+sed 's/group: .*/group: com.github.o.r/' "$source_root/toolchain/publishing.module-template.yaml" >toolchain/publishing.module-template.yaml
+printf 'modules:\n  - plugins/*\n' >toolchain/project.yaml
+add_toolchain_module greeting
+tag_toolchain 102.0.0
+publish_pages --publish o/r 102.0.0 || fail 'a release with a toolchain plugin failed'
+git -C "$origin" ls-tree -r --name-only gh-pages >"$work/pages-tree"
+for suffix in jar pom module; do
+  file=maven/com/github/o/r/greeting/102.0.0/greeting-102.0.0.$suffix
+  grep -Fxq "$file" "$work/pages-tree" || fail "a release with a toolchain plugin: missing $file"
+  git -C "$origin" show "gh-pages:$file" >"$work/signed"
+  git -C "$origin" show "gh-pages:$file.asc" >"$work/signed.asc"
+  release_key --verify "$work/signed.asc" "$work/signed" 2>"$work/log" || fail "a release with a toolchain plugin: $file has no signature of the release key"
+done
+
+add_toolchain_module farewell
+tag_toolchain 102.1.0
+rev_before_dry_run=$(gh_pages_rev)
+publish_pages o/r 102.1.0 || fail 'the dry run with a second toolchain plugin failed'
+[ "$(gh_pages_rev)" = "$rev_before_dry_run" ] || fail 'the dry run changed gh-pages'
+for file in farewell/102.1.0/farewell-102.1.0.jar.asc greeting/102.1.0/greeting-102.1.0.jar.asc greeting/maven-metadata.xml; do
+  grep -Fxq "maven/com/github/o/r/$file" "$work/published" || fail "the dry run does not list $file"
+done
+
+echo 'product: jvm/lib' >toolchain/plugins/farewell/module.yaml
+tag_toolchain 102.2.0
+publishes_nothing 'a toolchain plugin that is not published' 102.2.0 "Module 'farewell' does not have repository with id 'release'"
+
+add_toolchain_module farewell
+echo 'fun farewell() = missing' >toolchain/plugins/farewell/src/farewell.kt
+tag_toolchain 102.3.0
+publishes_nothing 'a toolchain plugin that does not compile' 102.3.0 "Unresolved reference 'missing'"
+
+add_toolchain_module farewell
+tag_toolchain 102.4.0
+key_that_gradle_alone_signs_with=$(
+  release_key --quick-generate-key 'Certify only <certify@example.com>' rsa3072 cert never
+  release_key --armor --export-secret-keys certify@example.com
+)
+signing_key=$key_that_gradle_alone_signs_with \
+  publishes_nothing 'a toolchain plugin that cannot be signed' 102.4.0 "doesn't contain any signing-capable (sub-)key"
 
 exit "$failed"

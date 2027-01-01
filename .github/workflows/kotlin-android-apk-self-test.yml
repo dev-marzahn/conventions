@@ -131,17 +131,16 @@ jobs:
       app-name: unsigned
       module: app-version-android
       version: 1.2.3+45.abcdef0
-      channel: nightly
+      channel: canary
       environment: android-apk-self-test
       working-directory: toolchain
     secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
+      ANDROID_KEYSTORE_BASE64: '     '
       ANDROID_KEYSTORE_PASSWORD: made-up-key-password
-      ANDROID_KEY_ALIAS: '     '
+      ANDROID_KEY_ALIAS: made-up-key-alias
       ANDROID_KEY_PASSWORD: made-up-key-password
-  no-build-secret:
+  no-secrets:
     if: github.event.label.name == 'kotlin-android-apk-self-test'
-    needs: key
     permissions:
       contents: read
     uses: ./.github/workflows/kotlin-android-apk.yml
@@ -153,11 +152,6 @@ jobs:
       environment: android-apk-self-test
       build-secret-names: SAMPLE_BUILD_SECRET
       working-directory: toolchain
-    secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ needs.key.outputs.keystore-base64 }}
-      ANDROID_KEYSTORE_PASSWORD: made-up-key-password
-      ANDROID_KEY_ALIAS: made-up-key-alias
-      ANDROID_KEY_PASSWORD: made-up-key-password
   library:
     needs: [key, release-files]
     permissions:
@@ -177,7 +171,7 @@ jobs:
       ANDROID_KEY_PASSWORD: made-up-key-password
   expected:
     name: Only the broken callers failed, each for its own cause
-    needs: [canary-files, release-files, unsigned, no-build-secret, library]
+    needs: [canary-files, release-files, unsigned, no-secrets, library]
     if: ${{ !cancelled() && github.event.label.name == 'kotlin-android-apk-self-test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -192,7 +186,7 @@ jobs:
       - run: |
           [ "$CANARY" = success ] || { echo "::error::The check of the canary ended in $CANARY"; exit 1; }
           [ "$RELEASE" = success ] || { echo "::error::The check of the release ended in $RELEASE"; exit 1; }
-          [ "$UNSIGNED" = 'success, built false' ] || { echo "::error::The nightly with a blank key alias ended in $UNSIGNED"; exit 1; }
+          [ "$UNSIGNED" = 'success, built false' ] || { echo "::error::The canary with a blank keystore ended in $UNSIGNED"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
           failed_for() {
             local caller=$1 cause=$2 job
@@ -202,5 +196,6 @@ jobs:
             gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
             grep -F -- "##[error]$cause" job.log || { echo "::error::The log of $caller does not say: $cause"; exit 1; }
           }
-          failed_for no-build-secret 'A release needs these missing secrets: SAMPLE_BUILD_SECRET.'
+          signing_secrets='ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD'
+          failed_for no-secrets "A release needs these missing secrets: $signing_secrets SAMPLE_BUILD_SECRET."
           failed_for library 'The build left no release APK at '
