@@ -34,7 +34,8 @@ config from the plugins artifact. By default, detekt fails the build on error-le
 - turns on the `conventions` rule set, with `NewApi` on only where the [API-level rule](#the-api-level-rule) gets
   its inputs.
 
-The plugin adds the rules artifact to `detektPlugins` at the version of the plugins.
+The plugin adds the rules artifact to `detektPlugins` at the version of the plugins. It also tells the rules
+[which files are tests](rules.md#which-files-are-tests), from the module's source sets.
 
 ### Which tasks run where
 
