@@ -1,0 +1,49 @@
+name: Set up a project on the Kotlin Toolchain
+description: Restores the toolchain, its downloads and the last build results for the checked out project, and saves them when the job succeeds. Then ./kotlin is ready to run in the project's folder
+
+inputs:
+  working-directory:
+    description: The folder that holds the project's kotlin script, relative to the repository root
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - id: digests
+      name: Identify the toolchain's version, the dependencies and what the build reads
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: '"$GITHUB_ACTION_PATH/digests.sh" >>"$GITHUB_OUTPUT"'
+    - name: Restore the toolchain
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ~/.cache/JetBrains/Kotlin/cli
+        key: kotlin-${{ steps.digests.outputs.version }}-toolchain
+    - name: Restore the downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cache/JetBrains/Kotlin/*
+          !~/.cache/JetBrains/Kotlin/cli
+          !~/.cache/JetBrains/Kotlin/fus
+          !~/.cache/JetBrains/Kotlin/telemetry
+        key: kotlin-${{ steps.digests.outputs.version }}-downloads-${{ steps.digests.outputs.dependencies }}-${{ github.job }}
+        restore-keys: |
+          kotlin-${{ steps.digests.outputs.version }}-downloads-${{ steps.digests.outputs.dependencies }}-
+          kotlin-${{ steps.digests.outputs.version }}-downloads-
+    - name: Restore the build results
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ${{ inputs.working-directory }}/build/*
+          !${{ inputs.working-directory }}/build/logs
+          !${{ inputs.working-directory }}/build/temp
+        key: kotlin-${{ steps.digests.outputs.version }}-results-${{ github.job }}-${{ steps.digests.outputs.inputs }}
+        restore-keys: kotlin-${{ steps.digests.outputs.version }}-results-${{ github.job }}-
+    - name: Give each source file a time that follows from its content
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: python3 -I "$GITHUB_ACTION_PATH/date-files.py" sources .
+    - name: Give each file of the Android SDK a time that follows from its package's revision
+      shell: bash
+      run: sudo python3 -I "$GITHUB_ACTION_PATH/date-files.py" android-sdk "$ANDROID_HOME"

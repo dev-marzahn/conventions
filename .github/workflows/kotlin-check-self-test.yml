@@ -1,0 +1,73 @@
+name: Kotlin check self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: kotlin-check-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.event.label.name == 'kotlin-check-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-check.yml
+    with:
+      working-directory: .github/kotlin-check/samples/healthy
+  unchanged:
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-check.yml
+    with:
+      working-directory: .github/kotlin-check/samples/healthy
+  broken:
+    if: github.event.label.name == 'kotlin-check-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [compile-error, failed-test]
+    uses: ./.github/workflows/kotlin-check.yml
+    with:
+      working-directory: .github/kotlin-check/samples/${{ matrix.sample }}
+  expected:
+    name: Only the broken samples failed, each for its own cause
+    needs: [check, unchanged, broken]
+    if: ${{ !cancelled() && github.event.label.name == 'kotlin-check-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          failed=0
+          complain() { echo "::error::$*"; failed=1; }
+          read_log_of() {
+            local caller=$1 conclusion=$2 job
+            job=$(jq -r --arg name "$caller / Run fastCheck" --arg conclusion "$conclusion" \
+              '.jobs[] | select(.name == $name and .conclusion == $conclusion) | .id' jobs.json)
+            [ -n "$job" ] || { complain "$caller did not end in $conclusion"; : >job.log; return; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+          }
+          says() { grep -F -- "$1" job.log || complain "The log does not say: $1"; }
+          read_log_of check success
+          says 'Passed namesThePlatform()'
+          read_log_of unchanged success
+          says 'Build successful'
+          says 'Passed namesThePlatform()'
+          ! grep -F 'Compilation successful' job.log || complain 'The second run compiled what had not changed'
+          read_log_of 'broken (compile-error)' failure
+          says 'src/main.kt:2:13'
+          read_log_of 'broken (failed-test)' failure
+          says 'PlantedFailureTest:plantedFailure()'
+          says 'Compilation successful'
+          exit "$failed"
