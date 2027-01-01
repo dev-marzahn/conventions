@@ -65,14 +65,14 @@ jobs:
           persist-credentials: false
       - name: Move the conventions out of the repo's checkout
         run: mv .kotlin-desktop-installers ../.kotlin-desktop-installers
-      - id: plan
+      - id: inputs
         name: Check the inputs
         env:
           APP_NAME: ${{ inputs.app-name }}
           VERSION: ${{ inputs.version }}
           CHANNEL: ${{ inputs.channel }}
           COMMIT: ${{ inputs.commit || github.sha }}
-        run: '"$SCRIPTS/kotlin-desktop-installers/plan.sh"'
+        run: '"$SCRIPTS/app-build/check-inputs.sh"'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.commit || github.sha }}
@@ -84,8 +84,8 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         env:
           MODULE: ${{ inputs.module }}
-          INSTALLER: ${{ inputs.app-name }}-${{ steps.plan.outputs.label }}-${{ matrix.platform }}.dmg
-          CONVENTIONS_VERSION: ${{ steps.plan.outputs.version }}
+          INSTALLER: ${{ inputs.app-name }}-${{ steps.inputs.outputs.label }}-${{ matrix.platform }}.dmg
+          CONVENTIONS_VERSION: ${{ steps.inputs.outputs.version }}
           CONVENTIONS_CHANNEL: ${{ inputs.channel }}
         run: '"$SCRIPTS/kotlin-desktop-installers/build-dmg.sh" "$MODULE" "$RUNNER_TEMP/desktop-installers/$INSTALLER"'
       - name: Start the apps

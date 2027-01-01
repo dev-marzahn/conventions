@@ -2,7 +2,7 @@
 set -euo pipefail
 
 refuse() {
-  echo "::error::$1" >&2
+  echo "::error::$1"
   exit 1
 }
 
@@ -21,4 +21,8 @@ case $CHANNEL in
 esac
 [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || refuse "commit must be a full commit SHA, not '$COMMIT'"
 
-echo "$version $label"
+{
+  echo "version=$version"
+  echo "package-version=${version%%+*}"
+  echo "label=$label"
+} >>"$GITHUB_OUTPUT"
