@@ -89,7 +89,10 @@ the consumer at `mavenLocal()` with version `dev`.
 
 `toolchain/` is a project of its own, built without Gradle by a
 [fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain).
-The Gradle build doesn't read it. Run it from its folder:
+The two builds share two things: the versions in `gradle/libs.versions.toml`,
+which `toolchain/gradle/libs.versions.toml` links to, and the code in
+`toolchain/plugins/copy-paste/src/shared`, which the Gradle module `plugins`
+compiles too. Run the project from its folder:
 
 ```sh
 cd toolchain
@@ -115,7 +118,7 @@ license.
 | --- | --- |
 | A plugin | `plugins/<name>/`, and its line under `plugins` in `project.yaml` |
 | The modules every plugin is tried on: a JVM library, an Android app and a multiplatform library | `samples/jvm-library/`, `samples/android-app/`, `samples/kmp-library/` |
-| A module only one plugin needs | `samples/<plugin name>/` |
+| A module only one plugin needs | `samples/<plugin name>-<what it shows>/`, since two modules can't have the same folder name |
 | The docs of a plugin | `docs/toolchain/<plugin name>.md`, from the repo's root |
 
 `project.yaml` finds the modules in `plugins/` and `samples/` by itself. A

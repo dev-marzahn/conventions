@@ -10,4 +10,5 @@ settings:
     minSdk: 31
 
 plugins:
+  copy-paste: enabled
   wildcard-imports: enabled

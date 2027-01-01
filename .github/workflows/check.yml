@@ -40,7 +40,7 @@ jobs:
           path: |
             ~/.cache/JetBrains/Kotlin/*
             !~/.cache/JetBrains/Kotlin/cli
-          key: kotlin-downloads-${{ hashFiles('toolchain/kotlin') }}-${{ hashFiles('toolchain/**/*.yaml') }}
+          key: kotlin-downloads-${{ hashFiles('toolchain/kotlin') }}-${{ hashFiles('toolchain/**/*.yaml', 'gradle/libs.versions.toml') }}
           restore-keys: kotlin-downloads-${{ hashFiles('toolchain/kotlin') }}-
       - name: Build and check toolchain/
         working-directory: toolchain

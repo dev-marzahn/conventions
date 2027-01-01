@@ -3,4 +3,5 @@ modules:
   - samples/*
 
 plugins:
+  - //plugins/copy-paste
   - //plugins/wildcard-imports
