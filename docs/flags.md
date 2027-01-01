@@ -120,8 +120,8 @@ env:
 
 Do the same in your nightly workflow with `nightly`. Gradle reads the variable as the property `conventionsChannel`.
 Leave it out of your check and release workflows. The shared `nightly.yml` sets `nightly` for every task it runs but the
-fast check ([which flags the release's tests ran with](workflows.md#with-gradle)). Three shared workflows take the
-channel as their `channel` input: [`smoke.yml`](workflows.md#the-smoke-job), and
+fast check ([which flags the release's tests ran with](workflows.md#with-gradle)). The shared workflows that build an
+app with Gradle for a channel take it as their `channel` input: [`smoke.yml`](workflows.md#the-smoke-job), and
 [`android-apk.yml`](workflows.md#signed-apk) and [`desktop-installers.yml`](workflows.md#desktop-installers), to which a
 release passes `release`.
 

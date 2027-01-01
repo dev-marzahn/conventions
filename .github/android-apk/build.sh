@@ -11,4 +11,4 @@ is_blank "$first_secret" || export "$first_name=$first_secret"
 is_blank "$second_secret" || export "$second_name=$second_secret"
 
 cd "$WORKING_DIRECTORY"
-./gradlew "$APK_TASK"
+"$@"

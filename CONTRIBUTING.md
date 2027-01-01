@@ -18,12 +18,15 @@ consumer pins it is in the [README](README.md).
 | Reusable GitHub workflows | `.github/workflows/` | [docs/workflows.md](docs/workflows.md) |
 | Action that sets flaky Vitest tests aside | `.github/flaky-tests/` | [docs/workflows.md](docs/workflows.md#in-a-vitest-repo) |
 | The setup that `command-check.yml` and `command-nightly.yml` share | `.github/command-setup/` | [docs/workflows.md](docs/workflows.md#a-check-without-gradle) |
-| The setup with caches for a project on the Kotlin Toolchain, for `kotlin-check.yml`, and the `kotlin` script of its samples | `.github/kotlin-setup/` | [docs/workflows.md](docs/workflows.md#what-is-kept-between-runs) |
+| The setup with caches for a project on the Kotlin Toolchain, for `kotlin-check.yml`, `kotlin-android-apk.yml` and `kotlin-smoke.yml`, and the `kotlin` script of the samples in `.github/` | `.github/kotlin-setup/` | [docs/workflows.md](docs/workflows.md#what-is-kept-between-runs) |
 | The sample projects that `kotlin-check.yml` is tested on | `.github/kotlin-check/` | [docs/workflows.md](docs/workflows.md#testing-a-change) |
+| The scripts that run the walk and judge it, for `smoke.yml` and `kotlin-smoke.yml` | `.github/smoke/` | [docs/workflows.md](docs/workflows.md#the-smoke-job) |
+| The scripts that build and walk an app on the Kotlin Toolchain, for `kotlin-smoke.yml`, and its sample project | `.github/kotlin-smoke/` | [docs/workflows.md](docs/workflows.md#a-smoke-job-with-the-kotlin-toolchain) |
 | The scripts that read the list of jobs and run each one, for `command-nightly.yml` | `.github/command-nightly/` | [docs/workflows.md](docs/workflows.md#the-list-of-jobs) |
 | Action that names a job's failed and skipped tests | `.github/release-gating/test-report/` | [docs/workflows.md](docs/workflows.md#failed-and-skipped-tests) |
-| The check of the inputs that `android-apk.yml` and `desktop-installers.yml` share | `.github/app-build/` | [docs/workflows.md](docs/workflows.md#signed-apk) |
-| The scripts that check the event and the secrets, build the APK and name its files, for `android-apk.yml` | `.github/android-apk/` | [docs/workflows.md](docs/workflows.md#signed-apk) |
+| The check of the inputs that `android-apk.yml`, `kotlin-android-apk.yml` and `desktop-installers.yml` share | `.github/app-build/` | [docs/workflows.md](docs/workflows.md#signed-apk) |
+| The scripts that check the event and the secrets, build the APK and name its files, for `android-apk.yml`; all but the last also for `kotlin-android-apk.yml` | `.github/android-apk/` | [docs/workflows.md](docs/workflows.md#signed-apk) |
+| The script that checks and names the files of `kotlin-android-apk.yml`, and the test of that workflow | `.github/kotlin-android-apk/` | [docs/workflows.md](docs/workflows.md#an-apk-with-the-kotlin-toolchain) |
 | The scripts that build, promote and tag images, for `docker-images.yml`, `promote-docker-images.yml` and `tag-docker-images.yml` | `.github/docker-images/` | [docs/workflows.md](docs/workflows.md#docker-images) |
 | The scripts that pack and publish an npm package, for `npm-package.yml` and `npm-publish.yml` | `.github/npm/` | [docs/workflows.md](docs/workflows.md#releasing-an-npm-package) |
 | The scripts that build a desktop app's installers, for `desktop-installers.yml` | `.github/desktop-installers/` | [docs/workflows.md](docs/workflows.md#desktop-installers) |

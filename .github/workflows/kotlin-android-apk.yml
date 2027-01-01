@@ -1,0 +1,194 @@
+name: Kotlin Android APK
+
+on:
+  workflow_call:
+    inputs:
+      app-name:
+        description: The first part of every file name
+        type: string
+        required: true
+      module:
+        description: The name of the app module, as ./kotlin show modules prints it; its product is android/app
+        type: string
+        required: true
+      version:
+        description: The version the app is built with, X.Y.Z or, on canary and nightly, a prerelease version as prerelease-version.yml gives it; a leading v is dropped
+        type: string
+        required: true
+      channel:
+        description: canary, nightly or release; canary and nightly stand in the file names in place of the version
+        type: string
+        required: true
+      commit:
+        description: The full SHA of the commit to build; the run's own commit when empty
+        type: string
+        default: ''
+      environment:
+        description: The GitHub environment that holds the signing and build secrets; signing when empty, on every channel
+        type: string
+        default: ''
+      attach-mapping:
+        description: Whether to upload the R8 mapping file beside the APK
+        type: boolean
+        default: false
+      build-secret-names:
+        description: The environment variables the build reads BUILD_SECRET_1 and BUILD_SECRET_2 from, in that order, one per line; each starts with a capital letter and is not one the build already uses
+        type: string
+        default: ''
+      working-directory:
+        description: The folder that holds the project's kotlin script, relative to the repository root
+        type: string
+        default: .
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        description: The keystore file, base64-encoded; without it or another signing secret a canary or nightly builds nothing and a release fails
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        description: The keystore's password
+        required: false
+      ANDROID_KEY_ALIAS:
+        description: The signing key's alias in the keystore
+        required: false
+      ANDROID_KEY_PASSWORD:
+        description: The signing key's password
+        required: false
+      BUILD_SECRET_1:
+        description: The secret for the first name in build-secret-names; without it a canary or nightly warns and a release fails
+        required: false
+      BUILD_SECRET_2:
+        description: The secret for the second name in build-secret-names
+        required: false
+    outputs:
+      built:
+        description: Whether the run left the signed files in the artifact android-apk, true or false
+        value: ${{ jobs.signed-apk.outputs.built }}
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Check the inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      label: ${{ steps.plan.outputs.label }}
+      environment: ${{ steps.plan.outputs.environment }}
+      build-secret-names: ${{ steps.plan.outputs.build-secret-names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          sparse-checkout: |
+            .github/android-apk
+            .github/app-build
+          persist-credentials: false
+      - id: plan
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_FILE: kotlin-android-apk.yml
+          NAMES_THE_BUILD_USES: CONVENTIONS_.*|KOTLIN_.*|MODULE|APK|MAPPING
+          APP_NAME: ${{ inputs.app-name }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          BUILD_SECRET_NAMES: ${{ inputs.build-secret-names }}
+        run: .github/android-apk/plan.sh
+  signed-apk:
+    name: Build the APK
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    environment: ${{ needs.plan.outputs.environment }}
+    outputs:
+      built: ${{ steps.upload.outcome == 'success' }}
+    env:
+      SCRIPTS: ../.kotlin-android-apk/.github
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      MODULE: ${{ inputs.module }}
+      APK: ${{ inputs.working-directory }}/build/tasks/_${{ inputs.module }}_buildAndroidRelease/${{ inputs.module }}-release.apk
+      MAPPING: ${{ inputs.working-directory }}/build/tasks/_${{ inputs.module }}_codeAndroidRelease/mapping.txt
+      BUILD_SECRET_NAMES: ${{ needs.plan.outputs.build-secret-names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kotlin-android-apk
+          sparse-checkout: |
+            .github/android-apk
+            .github/android-signing
+            .github/kotlin-android-apk
+            .github/kotlin-setup
+          persist-credentials: false
+      - name: Move the conventions out of the repo's checkout
+        run: mv .kotlin-android-apk ../.kotlin-android-apk
+      - name: Check that the secrets are there
+        id: secrets
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          ENVIRONMENT: ${{ needs.plan.outputs.environment }}
+          HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != 0 || contains(secrets.ANDROID_KEYSTORE_BASE64, '0') }}
+          HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != 0 || contains(secrets.ANDROID_KEYSTORE_PASSWORD, '0') }}
+          HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != 0 || contains(secrets.ANDROID_KEY_ALIAS, '0') }}
+          HAS_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != 0 || contains(secrets.ANDROID_KEY_PASSWORD, '0') }}
+          HAS_BUILD_SECRET_1: ${{ secrets.BUILD_SECRET_1 != 0 || contains(secrets.BUILD_SECRET_1, '0') }}
+          HAS_BUILD_SECRET_2: ${{ secrets.BUILD_SECRET_2 != 0 || contains(secrets.BUILD_SECRET_2, '0') }}
+        run: '"$SCRIPTS/android-apk/check-secrets.sh"'
+      - if: steps.secrets.outputs.can-sign == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - if: steps.secrets.outputs.can-sign == 'true'
+        uses: ./../.kotlin-android-apk/.github/kotlin-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Delete the APK of an earlier run
+        if: steps.secrets.outputs.can-sign == 'true'
+        run: rm -f "$APK"
+      - name: Prepare the signing key
+        if: steps.secrets.outputs.can-sign == 'true'
+        uses: ./../.kotlin-android-apk/.github/android-signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Build the release APK
+        if: steps.secrets.outputs.can-sign == 'true'
+        env:
+          CONVENTIONS_VERSION: ${{ needs.plan.outputs.version }}
+          CONVENTIONS_CHANNEL: ${{ inputs.channel }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_SECRET_1: ${{ secrets.BUILD_SECRET_1 }}
+          BUILD_SECRET_2: ${{ secrets.BUILD_SECRET_2 }}
+        run: '"$SCRIPTS/android-apk/build.sh" ./kotlin build -m "$MODULE" -v release'
+      - name: Check and name the files
+        if: steps.secrets.outputs.can-sign == 'true'
+        env:
+          NAME: ${{ inputs.app-name }}-${{ needs.plan.outputs.label }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          ATTACH_MAPPING: ${{ inputs.attach-mapping }}
+        run: |
+          "$SCRIPTS/kotlin-android-apk/collect.sh" "$APK" "$MAPPING" "$VERSION" "$NAME" "$RUNNER_TEMP/android-apk"
+      - id: upload
+        if: steps.secrets.outputs.can-sign == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-apk
+          path: ${{ runner.temp }}/android-apk
+          if-no-files-found: error
+          overwrite: true

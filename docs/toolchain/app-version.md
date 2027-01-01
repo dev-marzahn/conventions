@@ -62,6 +62,9 @@ These steps start from a project that [names the plugin in `project.yaml`](plugi
    | AAB | `./kotlin package -m android-app` |
    | DMG, on a Mac | `./kotlin package -m desktop-app --format=dmg` |
 
+   In CI, [`kotlin-android-apk.yml`](../workflows.md#an-apk-with-the-kotlin-toolchain) builds the APK of a canary, a
+   nightly or a release, with the version and [the key](#signing-the-release) that your job passes it.
+
 `NAME` is a `const val`. A build with another version compiles the modules that read it again, without a clean build. A
 build with the same version doesn't.
 

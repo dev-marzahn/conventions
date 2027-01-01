@@ -5,9 +5,9 @@ npm and release workflows: their files and the inputs a consumer passes, and two
 [flaky tests in a Vitest repo](#in-a-vitest-repo) and for [Android signing](#signing). Call each one at the release tag
 the consumer pins ([pinning a release](../README.md#pinning-a-release)).
 
-No workflow takes a secret, except two:
+No workflow takes a secret, except three:
 
-- `android-apk.yml` takes [the signing key and up to two secrets of your own](#the-apks-secrets).
+- `android-apk.yml` and `kotlin-android-apk.yml` take [the signing key and up to two secrets of your own](#the-apks-secrets).
 - `docker-images.yml` takes one, `build-secret`, for [the build of an image](#a-build-secret). It must be a long random
   token, never a password.
 
@@ -22,11 +22,13 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `kotlin-check.yml` | `./kotlin do fast-check` in [a project on the Kotlin Toolchain](#a-check-with-the-kotlin-toolchain), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `android-apk.yml` | Builds an Android app's [signed release APK](#signed-apk) for a canary, a nightly or a release | `contents: read` |
+| `kotlin-android-apk.yml` | Builds the signed release APK of [an app on the Kotlin Toolchain](#an-apk-with-the-kotlin-toolchain) for a canary, a nightly or a release | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
 | `command-nightly.yml` | The check command and heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
+| `kotlin-smoke.yml` | Does the same for [an app on the Kotlin Toolchain](#a-smoke-job-with-the-kotlin-toolchain) | `contents: read` |
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux, checks the classes of the app in each and starts it | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary, nightly or promotion whose job never got a runner | `actions: write`, `checks: read` |
 | `docker-images.yml` | Builds the [Docker images](#docker-images) of a canary or nightly, checks them and pushes them without a tag | `contents: read`, `packages: write` |
@@ -149,8 +151,10 @@ The required status check keeps its name.
 
 #### What is kept between runs
 
-A job of `kotlin-check.yml` that succeeds saves three caches. Each belongs to the exact `kotlin` script of the project,
-so a new version of the toolchain starts with none of them.
+A job of `kotlin-check.yml`, [`kotlin-android-apk.yml`](#an-apk-with-the-kotlin-toolchain) or
+[`kotlin-smoke.yml`](#a-smoke-job-with-the-kotlin-toolchain) that succeeds saves three caches. Each belongs to the exact
+`kotlin` script of the project, so a new version of the toolchain starts with none of them. The workflows share the
+toolchain and the downloads, and each keeps build results of its own.
 
 | Cache | A run starts from |
 | --- | --- |
@@ -159,8 +163,8 @@ so a new version of the toolchain starts with none of them.
 | The build results in `build/` | Those of the same files in the whole repository, on the same version of GitHub's machine image, or else the latest ones |
 
 The toolchain compiles a module again when a file that it read has another time than in the last run. A checkout gives
-every file the current time, and GitHub's machines differ in the times of the same Android SDK. The workflow therefore
-sets the time of each file in the repository from its content, and that of the SDK's platforms and build tools from their
+every file the current time, and GitHub's machines differ in the times of the same Android SDK. The workflows therefore
+set the time of each file in the repository from its content, and that of the SDK's platforms and build tools from their
 revision. A symbolic link to a file gets the time of that file. Only changed files then count as changed, with two
 exceptions that are compiled in every run:
 
@@ -1049,8 +1053,10 @@ In a repo that calls `command-check.yml`:
 | [End-to-end tests and other heavy suites](#a-nightly-without-gradle) | no | no | yes | no: [promote a nightly](#promoting-a-nightly), or tag a commit whose nightly passed |
 | [Images build and answer their health address](#docker-images) | no | yes | yes | no: the release has the nightly's images |
 
-In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, no shared workflow builds or tests a canary, a nightly
-or a release. Run what the pull request leaves out on your machine:
+In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, `kotlin-android-apk.yml`
+[builds the release variant](#an-apk-with-the-kotlin-toolchain) of a canary, a nightly and a release, and
+`kotlin-smoke.yml` [walks the shrunk app](#a-smoke-job-with-the-kotlin-toolchain) of a canary and a nightly. No shared
+workflow runs the other checks for a channel. Run what the pull request leaves out on your machine:
 
 | Check | Pull request | On your machine |
 | --- | --- | --- |
@@ -1137,22 +1143,117 @@ emulator there. `publish` is then skipped on pull requests too, because it needs
 if: needs.tests.outputs.tested == 'true' && github.event_name != 'pull_request'
 ```
 
+#### A smoke job with the Kotlin Toolchain
+
+`kotlin-smoke.yml` does the same for an app that builds with
+[this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain), from version `100.1.0`. In one job
+on GitHub's `ubuntu-latest`, without Gradle, it runs the project's own script twice:
+
+1. `./kotlin build -m <module> -m <walk-module> -v <variant>` builds the app and its walk, before the emulator starts. An
+   app that R8 didn't shrink fails the job.
+2. `./kotlin test -m <walk-module> -v <variant>` installs both on the emulator and runs the walk. A walk in which no
+   test ran fails the job.
+
+To add it to an app:
+
+1. In the app's `module.yaml`, add a variant that is shrunk like the release and signed with the debug key:
+
+   ```yaml
+   variants:
+     smoke:
+       basedOn: release
+       signing: debug
+   ```
+
+   To give it fake data, put the code in
+   [folders or dependencies of that variant](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.1.0/docs/src/user-guide/product-types/android-app.md#variants).
+2. Create the walk's module and list its folder under `modules` in `project.yaml`. This `smoke-test/module.yaml` is for
+   an app in the folder `app`, in a project that
+   [imports the catalog](catalog.md#on-the-kotlin-toolchain-fork):
+
+   ```yaml
+   product: android/test
+   testedApp: ../app
+
+   dependencies:
+     - $conventions.androidx.test.ext.junit
+     - $conventions.androidx.test.runner
+     - $conventions.androidx.test.uiautomator
+
+   settings:
+     android:
+       namespace: com.example.app.walk
+   ```
+
+3. Write the walk as [for a Gradle build](plugins.md#the-smoke-build), in `smoke-test/src/AppWalk.kt`. Open the
+   app only as shown there. With the calls that section rules out, a walk on API 26 whose app crashes at start hangs
+   until the walk's time limit.
+4. Start an emulator and run `./kotlin test -m smoke-test -v smoke`.
+5. Add the job to the canary workflow, and to the nightly workflow with `channel: nightly`. Name it in the `needs` of
+   `publish`:
+
+   ```yaml
+   smoke:
+     permissions:
+       contents: read
+     uses: dev-marzahn/conventions/.github/workflows/kotlin-smoke.yml@X.Y.Z
+     with:
+       channel: canary
+       application-id: com.example.app
+       module: app
+       walk-module: smoke-test
+   ```
+
+What [the section above](#the-smoke-job) says about `needs`, `if:` and pull requests holds here too, and so do its
+inputs `api-level`, `monkey-events` and `monkey-seed`. The others are:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `channel` | required | `canary` or `nightly`: the build gets it as `CONVENTIONS_CHANNEL`, for its [feature flags](toolchain/feature-flags.md), and its tag marks the last published build |
+| `application-id` | required | The `applicationId` in the `module.yaml` of the app module |
+| `module` | required | The name of the app module, as `./kotlin show modules` prints it |
+| `walk-module` | required | The name of the walk's module |
+| `variant` | `smoke` | The app's variant to walk |
+| `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
+
+The build may take 30 minutes and the walk 20. No input changes these limits. The job uses
+[the same kinds of caches as the check](#what-is-kept-between-runs) and saves them when it succeeds.
+
 ### When the smoke job fails
 
 Nothing is published, and the channel's release and tag stay as they are. The job's summary, repeated in the log
 of its step `Judge the walk`, says what failed, with the stack trace of a crash. R8 renamed the app's code there.
-Translate it with `retrace` from the Android SDK's command-line tools, here for a canary of the module `app`:
+Translate it with `retrace` from the Android SDK's command-line tools, here for a canary of the module `app` in a Gradle
+build:
 
 ```sh
 gh run download RUN_ID --name smoke-canary-api-37.0 --dir smoke-report
 retrace smoke-report/app/build/outputs/mapping/smoke/mapping.txt smoke-report/report.md
 ```
 
-The artifact also has the device's log (`logcat.txt`) and Gradle's (`walk.log`). Under `Suspect commits`, the summary
-lists every commit since the channel's last published build, those whose own canary was replaced included. If that
-build passed the walk, one of them broke the app or the walk. `None` means that build has the same commits: look for a
-cause outside the code. If the channel has no tag, as before its first publish, the summary names only the tested
-commit.
+With `kotlin-smoke.yml`, the artifact's name has the walk's module too, and the mapping file is in another folder. For the
+modules `app` and `smoke-test`:
+
+```sh
+gh run download RUN_ID --name smoke-canary-smoke-test-api-37.0 --dir smoke-report
+retrace smoke-report/build/tasks/_app_codeAndroidSmoke/mapping.txt smoke-report/report.md
+```
+
+The artifact also has the device's log (`logcat.txt`) and the walk's (`walk.log`): the output of Gradle or of `./kotlin
+test`. With `kotlin-smoke.yml`, these failures need a closer look:
+
+- **`The walk failed: it ran out of time`**: the walk took over 20 minutes. Below `Its last test lines on the device:`
+  is where it stopped. After `started: opensHome(...)`, it hung in the test `opensHome`, or that test takes too long.
+- **`The walk failed: <application-id> never started`**: the output of `./kotlin test` below it has the cause. `No test
+  ran` means that the walk's module has no test, or that all of them were skipped. Without an error there, check
+  `application-id`.
+- **The step `Build the app and its walk` failed**: no emulator started, so there is no summary and no artifact. The
+  step's log has the cause.
+
+Under `Suspect commits`, the summary lists every commit since the channel's last published build, those whose own canary
+was replaced included. If that build passed the walk, one of them broke the app or the walk. `None` means that build has
+the same commits: look for a cause outside the code. If the channel has no tag, as before its first publish, the summary
+names only the tested commit.
 
 ### Shared test inputs
 
@@ -2973,6 +3074,9 @@ uploads it as the artifact `android-apk`. It publishes nothing: the job that pub
 attaches the artifact, as in the examples for [a canary](#canary-and-nightly), [a nightly](#nightly-tests),
 [a promotion](#promoting-a-signed-app) and [a tag pushed by hand](#with-gradle).
 
+An app that builds with the Kotlin Toolchain uses [`kotlin-android-apk.yml`](#an-apk-with-the-kotlin-toolchain)
+instead. The file names and the secrets below are the same for both.
+
 The app applies [`conventions.android-app`](plugins.md), which takes its version and its signing key from this workflow,
 and the repo has [the environments](#the-environments), with [the key](#signing) in them.
 
@@ -3042,7 +3146,7 @@ are needed:
 ### The APK's secrets
 
 The calling job passes each secret by name, as in the examples. It names no environment, since GitHub allows none on a
-job that calls a workflow: `android-apk.yml` runs its build in the one from its `environment` input and reads the
+job that calls a workflow: the workflow runs its build in the one from its `environment` input and reads the
 secrets there. A secret that the caller doesn't pass is empty in the build, even if the environment has it.
 
 Don't use `secrets: inherit`. It lets the workflow access every secret of the repository and the environment, although it
@@ -3061,7 +3165,7 @@ its tests and publishes nothing either. After you set the secrets, start the nig
 
 #### Secrets your build reads
 
-If the Gradle build needs a secret of your own, such as an API key it compiles into the app, name the environment
+If the build needs a secret of your own, such as an API key it compiles into the app, name the environment
 variable it reads in `build-secret-names` and pass the secret as `BUILD_SECRET_1`. This adds to the job `apk` in each
 workflow:
 
@@ -3090,10 +3194,105 @@ gh secret set MAPS_API_KEY --env release
 
 The variable is unset in local builds and in a canary or nightly without the secret. The build has to pass there too.
 
+### An APK with the Kotlin Toolchain
+
+`kotlin-android-apk.yml` does the same for an Android app that builds with
+[this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). It runs
+`./kotlin build -m <module> -v release` and leaves files with [the same names](#file-names) in the artifact
+`android-apk`, so the jobs that publish them don't differ. It takes [the same secrets](#the-apks-secrets), has the same
+output `built`, and runs on the same events.
+
+The app module enables the plugin `app-version`, which gives the APK
+[its version](toolchain/app-version.md#setting-the-version) and
+[signs it](toolchain/app-version.md#signing-the-release). The workflow sets the environment variables that the plugin
+reads and, for [the feature flags](toolchain/feature-flags.md), `CONVENTIONS_CHANNEL`.
+
+In [the canary](#canary-and-nightly), this is the job `apk` of an app named `example` in the module `android-app`:
+
+```yaml
+jobs:
+  apk:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-android-apk.yml@X.Y.Z
+    with:
+      app-name: example
+      module: android-app
+      version: ${{ needs.version.outputs.version }}
+      channel: canary
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+```
+
+In [the nightly](#nightly-tests):
+
+```yaml
+jobs:
+  apk:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-android-apk.yml@X.Y.Z
+    with:
+      app-name: example
+      module: android-app
+      version: ${{ needs.version.outputs.version }}
+      channel: nightly
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+```
+
+In the release that [promotes a nightly](#promoting-a-signed-app):
+
+```yaml
+jobs:
+  apk:
+    needs: check
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-android-apk.yml@X.Y.Z
+    with:
+      app-name: example
+      module: android-app
+      version: ${{ needs.check.outputs.version }}
+      channel: release
+      commit: ${{ needs.check.outputs.commit }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+```
+
+The inputs `app-name`, `version`, `channel`, `commit`, `environment`, `attach-mapping` and `build-secret-names` are
+[those of `android-apk.yml`](#signed-apk). Two are different:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `module` | required | The name of the app module, as `./kotlin show modules` prints it |
+| `working-directory` | `.` | The folder that holds the `kotlin` script, relative to the repository root |
+
+What differs from Gradle:
+
+- **One APK for all ABIs.** There is no input `abis`.
+- **No Android Lint in this job.** `./kotlin check lint -m <module> -v release` runs it on the release variant.
+- **No inputs for the JDK.** The app sets its JDK in `module.yaml`, under `settings.jvm.jdk`.
+- **The build results are kept for the next run**, in [the same caches as the check](#what-is-kept-between-runs). Pull
+  requests can read the caches of `main`. The key and its passwords are not in them, but the key's alias is, and so is
+  what your build writes of [a secret of its own](#secrets-your-build-reads) into `build/`, such as generated code.
+
 ## Signing
 
 An Android app's canary, nightly and release builds are signed from four secrets, kept in
-[GitHub environments](#the-environments). [`android-apk.yml`](#signed-apk) reads them there and signs with the action
+[GitHub environments](#the-environments). [`android-apk.yml`](#signed-apk) and
+[`kotlin-android-apk.yml`](#an-apk-with-the-kotlin-toolchain) read them there and sign with the action
 `dev-marzahn/conventions/.github/android-signing`.
 
 | Secret | Holds |
@@ -3111,9 +3310,10 @@ A pull request's jobs name neither environment, so they see no signing secret, e
 repository. A repository-level secret would reach any branch that edits a workflow.
 
 The action checks and masks all four secrets, decodes the keystore into the runner's temporary directory and exports only
-`ANDROID_KEYSTORE_FILE` to the job. The Gradle step that signs takes `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` on its own `env`, so later steps do not see them, and
-[`conventions.android-app`](plugins.md#signing-the-release-build) reads all four to sign the `release` build type.
+`ANDROID_KEYSTORE_FILE` to the job. The build step that signs takes `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` on its own `env`, so later steps do not see them. With Gradle,
+[`conventions.android-app`](plugins.md#signing-the-release-build) reads all four to sign the `release` build type. With
+the Kotlin Toolchain, [the plugin `app-version`](toolchain/app-version.md#signing-the-release) does.
 
 ### Storing the key
 
@@ -3229,6 +3429,14 @@ In `android-apk.yml`:
 | The build doesn't sign the APK | `is unsigned or its signature does not verify` |
 | `attach-mapping` is `true`, but the app turns R8 off for its release build | `The build left no mapping file at` and the path: turn R8 on or leave `attach-mapping` out |
 | The workflow runs on another event, such as `pull_request` | `android-apk.yml signs only on push, schedule or workflow_dispatch` |
+
+In `kotlin-android-apk.yml`, the failures of the secrets, the signature, the `versionName` and the event have the same
+messages, the last one with this workflow's name. These have a cause of their own:
+
+| Failure | Message |
+| --- | --- |
+| `module` isn't an `android/app` module | `The build left no release APK at` and the path |
+| The app module doesn't enable [`app-version`](toolchain/app-version.md#setting-the-version) | `is unsigned or its signature does not verify`, or, if the module sets up its signing itself, `has versionName '...', expected '...'` |
 
 In a job of your own that runs the action and then Gradle:
 
@@ -3657,6 +3865,8 @@ under 5 minutes, its time limit. To run a test the same way on your machine:
 
 `.github/workflow-tests/test.sh` checks the picking and the copies on a small repo.
 `.github/smoke/test.sh` judges recorded device logs.
+`.github/kotlin-smoke/test.sh` checks that an app that isn't shrunk fails the build, and that a walk ended at its limit
+names its last test lines. It has stand-ins for the `kotlin` script, `adb` and `timeout`.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
 APK or publishes to npm.
 `.github/npm/test.sh` packs a small package and publishes it to a registry in a local container. It needs Docker,
@@ -3688,6 +3898,9 @@ log. It needs `timeout` and `uuidgen`.
 `.github/kotlin-setup/test.sh` runs the steps of `kotlin-check.yml` the same way, with a stand-in for the project's
 `kotlin` script. It checks the cache keys, the files' times and what becomes of a failed test, and needs `jq` and Python
 with PyYAML too.
+`.github/kotlin-android-apk/test.sh` does so for `kotlin-android-apk.yml`, with a throwaway key. It checks the files'
+names, version and signer, the missing secrets on each channel, and the builds that must upload nothing. It also needs
+a JDK, `openssl` and the Android SDK in `ANDROID_HOME`.
 
 `Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
 and starts it with arguments. It runs only on x64 Linux.
@@ -3763,9 +3976,24 @@ mapping file, and a release split by ABI, and checks the files' names, versions 
 signing secret must build nothing. A release without its build secret, `broken`, must fail. The run always ends red: it
 is right when its last job, `Only the broken caller failed, for its own cause`, passes.
 
+Add the `kotlin-android-apk-self-test` label to a pull request to run `kotlin-android-apk.yml` on the app
+`toolchain/samples/app-version-android` with a throwaway key, then remove it. It builds a canary with a mapping file and
+then a release, and checks the files' names, versions and signer. A canary with a blank keystore must build nothing. Two
+callers must fail: `no-secrets`, a release without its key and its build secret, and `library`, whose module leaves no
+APK. The run always ends red: it is right when its last job, `Only the broken callers failed, each for its own cause`,
+passes.
+
 Add the `smoke-self-test` label to a pull request to run `smoke.yml` on API 26 and 37.0, then remove it. It walks the
 app in `.github/smoke/fixture` once healthy and once with a planted crash at start. The run always ends red: it is
 right when its last job, `Only the planted crashes failed`, passes.
+
+Add the `kotlin-smoke-self-test` label to a pull request to run `kotlin-smoke.yml` on the project in
+`.github/kotlin-smoke/sample`, then remove it. The `healthy` jobs walk its app on API 26 and 37.0 as a canary and must
+pass. `crashing` walks it as a nightly, whose flag makes it crash at start. Each `broken` job has another walk: one
+freezes the app, one hangs until the walk's time limit, and one has only a skipped test. The run always ends red: it is
+right when its last job, `Only the planted breaks failed, each for its own cause`, passes. That job looks for each cause
+in the reports. The sample links to the feature flag plugin and to `testing` in `toolchain/`, which the plugin's tests
+need.
 
 Add the `desktop-installers-self-test` label to a pull request to run `desktop-installers.yml` on the app in
 `.github/desktop-installers/sample`, then remove it. The caller `sample` builds and checks all five installers and has to

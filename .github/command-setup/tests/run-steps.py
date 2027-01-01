@@ -14,7 +14,7 @@ TOKEN = "ghs_secret"
 JOB_FAILED = 10
 SECONDS_BEFORE_THE_COMMANDS = 60
 SECONDS_PER_CHECKOUT = 10
-CONTEXT = re.compile(r"\b(?:github|jobs?|inputs|steps|needs|matrix)\.[\w.-]+")
+CONTEXT = re.compile(r"\b(?:github|jobs?|inputs|steps|needs|matrix|runner|secrets)\.[\w.-]+")
 STATUS_FUNCTION = re.compile(r"\b(?:cancelled|failure)\(\)")
 SIMULATED_SETUP = (
     "actions/cache@",
@@ -25,9 +25,23 @@ SIMULATED_SETUP = (
 )
 
 
+class Text(str):
+    def __repr__(self):
+        return f"Text({super().__repr__()})"
+
+    def __ne__(self, number_or_text):
+        if isinstance(number_or_text, str):
+            return super().__ne__(number_or_text)
+        try:
+            return float(self.strip() or 0) != number_or_text
+        except ValueError:
+            return True
+
+
 class Runner:
-    def __init__(self, workspace, event):
+    def __init__(self, workspace, event, secrets=()):
         self.workspace = Path(workspace)
+        self.secrets = dict(secrets)
         self.github = {"token": TOKEN, "event": event, "sha": os.environ.get("GITHUB_SHA", "")}
         self.workflow_env = {}
         self.exported = {}
@@ -67,7 +81,8 @@ class Runner:
         self.exported = {}
         self.github["job"] = name
         self.checked_out_at = time.time() - SECONDS_BEFORE_THE_COMMANDS
-        succeeded, steps = self.run_steps(job["steps"], context, self.workflow_env)
+        env = self.workflow_env | self.fill_all(job.get("env", {}), context)
+        succeeded, steps = self.run_steps(job["steps"], context, env)
         result = "success" if succeeded else "failure"
         print(f"job {self.fill(job.get('name', name), context)}: {result}", flush=True)
         return {"result": result, "outputs": self.fill_all(job.get("outputs", {}), context | {"steps": steps})}
@@ -160,8 +175,11 @@ class Runner:
 
     def upload(self, given):
         for path in given["path"].splitlines():
-            for file in sorted(self.workspace.glob(path)):
-                print(f"kept in {given['name']}: {file.relative_to(self.workspace)}", flush=True)
+            folder, files = self.workspace, path
+            if Path(path).is_absolute():
+                folder, files = Path(path), "*"
+            for file in sorted(folder.glob(files)):
+                print(f"kept in {given['name']}: {file.relative_to(folder)}", flush=True)
 
     def fill_all(self, values, context):
         return {name: self.fill(value, context) for name, value in values.items()}
@@ -174,9 +192,11 @@ class Runner:
     def evaluate(self, expression, context):
         expression = expression.removeprefix("${{").removesuffix("}}").strip()
         python = re.sub(r"!(?!=)", " not ", expression.replace("&&", " and ").replace("||", " or "))
-        python = CONTEXT.sub(lambda found: repr(self.look_up(found[0], context)), python)
+        python = CONTEXT.sub(lambda found: literal(self.look_up(found[0], context)), python)
         functions = {
+            "Text": Text,
             "cancelled": lambda: False,
+            "contains": lambda text, part: part in text,
             "failure": lambda: context["job"]["status"] == "failure",
             "fromJSON": json.loads,
             "toJSON": json.dumps,
@@ -187,10 +207,16 @@ class Runner:
         value = context | {
             "github": self.github | context.get("github", {}),
             "job": {"workflow_repository": "o/conventions", "workflow_sha": "main"} | context.get("job", {}),
+            "runner": {"temp": os.environ["RUNNER_TEMP"]},
+            "secrets": self.secrets,
         }
         for key in name.split("."):
             value = value.get(key, "") if isinstance(value, dict) else ""
         return value
+
+
+def literal(value):
+    return repr(Text(value) if isinstance(value, str) else value)
 
 
 def as_text(value):
@@ -201,12 +227,16 @@ def as_list(value):
     return value if isinstance(value, list) else [value]
 
 
+def settings(lines):
+    return dict(line.split("=", 1) for line in lines)
+
+
 def settings_in(file):
-    return dict(line.split("=", 1) for line in file.read_text().splitlines())
+    return settings(file.read_text().splitlines())
 
 
 def inputs_of(callee, given):
-    declared = callee["inputs"]
+    declared = callee.get("inputs", {})
     if unknown := given.keys() - declared.keys():
         raise ValueError(f"no such inputs: {unknown}")
     if missing := {name for name, spec in declared.items() if spec.get("required")} - given.keys():
@@ -217,8 +247,9 @@ def inputs_of(callee, given):
 def main():
     workflow_or_action, workspace, event, *given = sys.argv[1:]
     source = Path(workflow_or_action)
-    given = dict(pair.split("=", 1) for pair in given)
-    runner = Runner(workspace, json.loads(event))
+    secrets = settings([pair.removeprefix("secrets.") for pair in given if pair.startswith("secrets.")])
+    given = settings([pair for pair in given if not pair.startswith("secrets.")])
+    runner = Runner(workspace, json.loads(event), secrets)
     if source.is_dir():
         passed, _ = runner.run_action(source, given, {})
     else:

@@ -57,7 +57,8 @@
         "runs": [".github/release-gating/test-report/tests/test_report.py"]
       },
       { "script": ".github/release-gating/device-tests/test.sh" },
-      { "script": ".github/smoke/test.sh" }
+      { "script": ".github/smoke/test.sh" },
+      { "script": ".github/kotlin-smoke/test.sh" }
     ],
     "Checks": [
       { "script": ".github/workflow-tests/test.sh" },
@@ -122,6 +123,17 @@
         "reads": [".github/android-signing", ".github/app-build", ".github/workflows/android-apk.yml"]
       },
       { "script": ".github/android-apk/test-collect.sh" },
+      {
+        "script": ".github/kotlin-android-apk/test.sh",
+        "reads": [
+          ".github/android-apk",
+          ".github/android-signing",
+          ".github/app-build",
+          ".github/command-setup/tests",
+          ".github/kotlin-setup",
+          ".github/workflows/kotlin-android-apk.yml"
+        ]
+      },
       { "script": ".github/desktop-installers/test.sh", "reads": [".github/app-build"] },
       { "script": ".github/desktop-installers/test-appimage.sh" },
       {
@@ -165,6 +177,7 @@
           ".github/app-build",
           ".github/command-setup/tests",
           ".github/workflows/android-apk.yml",
+          ".github/workflows/kotlin-android-apk.yml",
           ".github/workflows/npm-publish.yml",
           "docs/workflows.md"
         ]
