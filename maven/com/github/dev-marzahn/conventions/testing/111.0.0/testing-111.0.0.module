@@ -1,0 +1,96 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "testing",
+    "version": "111.0.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.4"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "testing-111.0.0.jar",
+          "url": "testing-111.0.0.jar",
+          "size": 198539,
+          "sha512": "8449d0b39683b44e2d88e8324851df3a794e0f7c9a8b9be890440d70602caa3b67e6adf712b13403d847224be125955486ede70b6c5a76cc5af0d5b75599e84a",
+          "sha256": "05faf5544faaf0e356c3923290d6f7e58c1f41f9845bfdaa548e12f103acd3da",
+          "sha1": "579dc1ea895f321258ecbab18f047ea5bf0f867f",
+          "md5": "b2852df7849f9decec490c76b5ae0711"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.ow2.asm",
+          "module": "asm-commons",
+          "version": {
+            "requires": "9.11"
+          }
+        },
+        {
+          "group": "org.snakeyaml",
+          "module": "snakeyaml-engine",
+          "version": {
+            "requires": "3.2"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "testing-111.0.0.jar",
+          "url": "testing-111.0.0.jar",
+          "size": 198539,
+          "sha512": "8449d0b39683b44e2d88e8324851df3a794e0f7c9a8b9be890440d70602caa3b67e6adf712b13403d847224be125955486ede70b6c5a76cc5af0d5b75599e84a",
+          "sha256": "05faf5544faaf0e356c3923290d6f7e58c1f41f9845bfdaa548e12f103acd3da",
+          "sha1": "579dc1ea895f321258ecbab18f047ea5bf0f867f",
+          "md5": "b2852df7849f9decec490c76b5ae0711"
+        }
+      ]
+    }
+  ]
+}

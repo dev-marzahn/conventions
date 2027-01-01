@@ -1,0 +1,67 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "app-version",
+    "version": "111.0.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "kotlinToolchain": {
+      "version": "100.2.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "app-version-111.0.0.jar",
+          "url": "app-version-111.0.0.jar",
+          "size": 14412,
+          "sha512": "aad603ec046cf3d1357959f54eaed341ce81a56c1c3711dbbbd3ee353f40145b34eb9256a90c02b3a1e644c7dc64f3c6ff7b19011d287450b6c661a5c3785961",
+          "sha256": "849592325a386b30d50b122e47aecb65b6cee18252579fb63d74f61361a94e08",
+          "sha1": "7232114965e77146d9cb88b252d2920a10b4f288",
+          "md5": "01dff0ed65fa035e6ec9b3a1c9fad2bc"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "app-version-111.0.0.jar",
+          "url": "app-version-111.0.0.jar",
+          "size": 14412,
+          "sha512": "aad603ec046cf3d1357959f54eaed341ce81a56c1c3711dbbbd3ee353f40145b34eb9256a90c02b3a1e644c7dc64f3c6ff7b19011d287450b6c661a5c3785961",
+          "sha256": "849592325a386b30d50b122e47aecb65b6cee18252579fb63d74f61361a94e08",
+          "sha1": "7232114965e77146d9cb88b252d2920a10b4f288",
+          "md5": "01dff0ed65fa035e6ec9b3a1c9fad2bc"
+        }
+      ]
+    }
+  ]
+}

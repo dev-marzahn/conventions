@@ -1,0 +1,67 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "detekt-rules",
+    "version": "111.0.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "kotlinToolchain": {
+      "version": "100.2.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "detekt-rules-111.0.0.jar",
+          "url": "detekt-rules-111.0.0.jar",
+          "size": 364595,
+          "sha512": "623c6f6811f67cd08f122d45c50d3b46475f3b435b3413dd3e0c0434af4cc174d57adbc36c2e4a50d7bf94fc9a6a1fc6afc79e01710bf286a007826f00b3e6e6",
+          "sha256": "8060a00bf5b09f452cddbf51074eff6594a9899766c3573fbc93ee6c7bbb3520",
+          "sha1": "83a8f26dd545433863272d4d94173f42328a07ce",
+          "md5": "9fe97af6edc9a116f8b03cf530202248"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "detekt-rules-111.0.0.jar",
+          "url": "detekt-rules-111.0.0.jar",
+          "size": 364595,
+          "sha512": "623c6f6811f67cd08f122d45c50d3b46475f3b435b3413dd3e0c0434af4cc174d57adbc36c2e4a50d7bf94fc9a6a1fc6afc79e01710bf286a007826f00b3e6e6",
+          "sha256": "8060a00bf5b09f452cddbf51074eff6594a9899766c3573fbc93ee6c7bbb3520",
+          "sha1": "83a8f26dd545433863272d4d94173f42328a07ce",
+          "md5": "9fe97af6edc9a116f8b03cf530202248"
+        }
+      ]
+    }
+  ]
+}
