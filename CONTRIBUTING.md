@@ -38,13 +38,14 @@ consumer pins it is in the [README](README.md).
 | Drift check | `keeping-up/`, `.github/workflows/drift.yml` | [docs/keeping-up.md](docs/keeping-up.md#the-drift-check) |
 | Plugins for the Kotlin Toolchain fork, with sample modules to run them on | `toolchain/` | [The project in `toolchain/`](#the-project-in-toolchain) |
 
-Each Gradle module but `keeping-up` is one published artifact. The group is JitPack's own for
+Each Gradle module but `keeping-up` is one published artifact, and so is each
+module in `toolchain/plugins/`. The group is JitPack's own for
 a multi-module repo, `com.github.dev-marzahn.conventions`: it needs no domain
 or DNS record, and JitPack builds any tag without a token. It is set in
-`gradle.properties`; changing it breaks every consumer, so it needs a major
-release.
+`gradle.properties` and `toolchain/publishing.module-template.yaml`; changing it
+breaks every consumer, so it needs a major release.
 
-Every published module applies `licensed-publishing` from the included build
+Every published Gradle module applies `licensed-publishing` from the included build
 in `build-logic/`: it writes the GPL-3.0-only license into each POM, and its
 `checkPomLicense` task, part of `check`, fails on a POM that declares any
 other.
@@ -74,9 +75,9 @@ auto-merges those updates.
 You need JDK 17 or newer, Node.js with `npm` and `npx` (the version is in
 [the drift check's tests](docs/keeping-up.md#tests)), GnuPG (`gpg`), and an Android SDK with
 platforms 36 and 37.1, named by `ANDROID_HOME` or by `sdk.dir` in the repo's
-`local.properties`. On a pull request, the `toolchain` job builds and
-checks [the project in `toolchain/`](#the-project-in-toolchain), and the `check`
-job runs this command:
+`local.properties`. On a pull request, the `toolchain` job builds, checks and
+publishes [the project in `toolchain/`](#the-project-in-toolchain) to Maven
+local, and the `check` job runs this command:
 
 ```sh
 ./gradlew build publishToMavenLocal
@@ -146,9 +147,43 @@ license.
 plugin runs only on the modules that enable it, under `plugins` in their
 `module.yaml`.
 
-Each module with tests needs `testing`
-[in its test dependencies](docs/toolchain/test-tiers.md#adding-it), or as a
-dependency. Otherwise `./kotlin do fast-check` fails and names the module.
+Each module with tests needs `//testing` under `test-dependencies`, or as a
+dependency. A multiplatform module names it under `test-dependencies@jvm` and
+`test-dependencies@android`, for each of the two platforms it has. Otherwise
+`./kotlin do fast-check` fails and names the module.
+
+[A release](#what-the-release-runs) publishes every module in `plugins/`. Two
+files in the plugin's folder matter for that:
+
+- `module.yaml` must have these lines, or the release fails:
+
+  ```yaml
+  apply:
+    - //publishing.module-template.yaml
+  ```
+
+- `module-template.yaml`, if there is one, holds settings for the modules of an
+  app that enable the plugin. It has no effect on `samples/`, which use the
+  plugin from its own project.
+
+To try a plugin in an app before it is released, publish the project to Maven
+local as version `dev`:
+
+```sh
+cd toolchain
+./kotlin publish mavenLocal
+```
+
+In the app, set the version `dev` and `repository: mavenLocal` in
+[its `publishedPlugins`](docs/toolchain/plugins.md#naming-them-in-projectyaml).
+For `testing`, add `mavenLocal` to the `repositories` of each module that uses
+it. An app that [checks signatures](docs/toolchain/plugins.md#checking-their-signatures)
+refuses these files, because they aren't signed: take the key out of its
+`trusted-keys` while you test.
+
+An app needs the version of the fork that built the plugins. When you change the
+version in `toolchain/kotlin` and `toolchain/kotlin.bat`, add a row to
+[the table of releases](docs/toolchain/plugins.md#the-version-of-the-fork).
 
 To run the project on a fork built from source, clone the fork with its whole
 history and call its `kotlin-from-sources` in place of `./kotlin`. It builds
@@ -168,7 +203,7 @@ runs every test on `main`:
 | Tests | On a pull request | In the nightly | Locally |
 | --- | --- | --- | --- |
 | The Gradle build, without the sample builds | All, in the job `check` | All | `./gradlew build publishToMavenLocal` |
-| [The project in `toolchain/`](#the-project-in-toolchain) | All, in the job `toolchain` | All | `./kotlin build` and `./kotlin check`, in `toolchain/` |
+| [The project in `toolchain/`](#the-project-in-toolchain) | All, in the job `toolchain` | All | `./kotlin build`, `./kotlin check` and `./kotlin publish mavenLocal`, in `toolchain/` |
 | The plugins' sample builds | None | All | `./gradlew :plugins:sampleBuildTest`, for one class with `--tests <class>` |
 | The workflow tests | Those that [read a changed file](docs/workflows.md#testing-a-change) | All | `.github/workflow-tests/workflow-tests.py run <script>...` |
 
@@ -320,10 +355,12 @@ runs these jobs in order, each only if the one before it succeeded:
 3. `publish-pages` (`.github/release-this-repo/publish-pages.sh`): checks that
    the GitHub release exists, checks out the tag, builds and PGP-signs
    (`catalog`, `plugins`, `rules`, `testing`, excluding plugin marker
-   publications) with `.github/release-this-repo/publish-pages.init.gradle.kts`,
-   writes `.nojekyll` if absent, and pushes the signed artifacts (`.pom`,
-   `.module`, `.toml`/`.jar`, and `.asc`) to `maven/` on `gh-pages` without
-   `--force`. This step reads two repository secrets, `PGP_SIGNING_KEY`
+   publications) with `.github/release-this-repo/publish-pages.init.gradle.kts`
+   and every module in `toolchain/plugins/` with
+   `.github/release-this-repo/publish-toolchain.py`, writes `.nojekyll` if
+   absent, and pushes the signed artifacts (`.pom`, `.module`, `.toml`/`.jar`,
+   and `.asc`) to `maven/` on `gh-pages` in one commit, without `--force`. If
+   one of them can't be built or signed, it pushes nothing. This step reads two repository secrets, `PGP_SIGNING_KEY`
    (armored private key) and `PGP_SIGNING_PASSWORD`, scoped only to this step.
    The matching armored public key lives at `keys/conventions-release.asc`
    ([verifying signatures](docs/catalog.md#verifying-signatures)).
@@ -365,6 +402,19 @@ To see the GitHub release title and notes without creating a release or pushing
 
 ```sh
 .github/release-this-repo/release.sh dev-marzahn/conventions X.Y.Z
+```
+
+To see which files `publish-pages` would push, run it without `--publish`, as
+below. It builds and signs everything, lists the files and pushes nothing. The
+tag can be one that exists only in your checkout. Sign with a throwaway key, in
+Bash:
+
+```sh
+export GNUPGHOME=$(mktemp -d)
+export PGP_SIGNING_PASSWORD=throwaway
+gpg --batch --pinentry-mode loopback --passphrase throwaway --quick-gen-key throwaway rsa3072 sign 1d
+export PGP_SIGNING_KEY=$(gpg --batch --pinentry-mode loopback --passphrase throwaway --armor --export-secret-keys)
+.github/release-this-repo/publish-pages.sh dev-marzahn/conventions X.Y.Z
 ```
 
 ### GitHub Pages

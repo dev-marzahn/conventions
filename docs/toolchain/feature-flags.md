@@ -10,8 +10,7 @@ variable.
 
 ## Using it
 
-These steps start from a project whose `project.yaml` lists the plugin's module under `plugins`, as
-[`toolchain/project.yaml`](../../toolchain/project.yaml) does.
+These steps start from a project that [names the plugin in `project.yaml`](plugins.md#naming-them-in-projectyaml).
 
 1. Pick the module that owns the flags [as with Gradle](../flags.md#applying-the-plugin). Enable the plugin in its
    `module.yaml`, and in no other module:

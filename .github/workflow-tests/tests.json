@@ -191,7 +191,11 @@
           ".github/workflows/release-this-repo.yml",
           "cliff.toml",
           "gradle/wrapper",
-          "gradlew"
+          "gradlew",
+          "toolchain/kotlin",
+          "toolchain/plugins",
+          "toolchain/publishing-target.module-template.yaml",
+          "toolchain/publishing.module-template.yaml"
         ]
       }
     ]

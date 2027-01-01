@@ -72,7 +72,7 @@ catalogs:
     repository: https://dev-marzahn.github.io/conventions/maven
 ```
 
-If `project.yaml` has no `catalogs` section, add all four lines at its top level, next to `modules`. Otherwise add only `conventions` with its two keys to the section. Renovate moves the `from` line together with the workflow pins.
+If `project.yaml` has no `catalogs` section, add all four lines at its top level, next to `modules`. Otherwise add only `conventions` with its two keys to the section. Renovate moves the `from` line together with the workflow pins and the [plugins](toolchain/plugins.md).
 
 **The toolchain.** The pull request changes only the pins in `kotlin` and `kotlin.bat`: the version, the release tag and the three checksums. The checksums come from the `SHA256SUMS` of the release. The rest of both scripts stays as it is until you run `./kotlin update`, which replaces them with the newest release's scripts. Renovate offers nothing for the scripts of a nightly or canary, or for those that JetBrains publishes.
 
@@ -87,7 +87,7 @@ It offers nothing, and prints no warning, for:
 - an unquoted version of two parts under `settings`. YAML reads `version: 2.2` as a number, so write `version: "2.2"`;
 - a version in any other setting, under `test-settings` or under the settings of one platform, such as `settings@android`.
 
-Renovate doesn't read `repositories` in `module.yaml`, or the `repository` of an imported catalog in `project.yaml`. For a library or a catalog from another repository, name that repository in the app's `renovate.json`. The conventions catalog needs no such rule. This example is for a library from JitPack. Add `packageRules` at the top level of the file, or only the rule if the file has a `packageRules` list, and put in your library's group:
+Renovate doesn't read `repositories` in `module.yaml`, or the `repository` of an imported catalog in `project.yaml`. For a library or a catalog from another repository, name that repository in the app's `renovate.json`. The artifacts of this repo need no such rule. This example is for a library from JitPack. Add `packageRules` at the top level of the file, or only the rule if the file has a `packageRules` list, and put in your library's group:
 
 ```json
 {

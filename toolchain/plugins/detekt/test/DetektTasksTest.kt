@@ -1,5 +1,6 @@
 package dev.marzahn.conventions.toolchain.detekt
 
+import dev.marzahn.conventions.testing.TimeLimit
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Path
@@ -16,6 +17,7 @@ import kotlin.test.assertFalse
 import org.jetbrains.amper.plugins.CompilationType.Main
 import org.jetbrains.amper.plugins.Platform.Android
 
+@TimeLimit(seconds = 40)
 class DetektTasksTest {
     private val project = createTempDirectory().toRealPath()
 

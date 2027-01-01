@@ -15,16 +15,7 @@ Each command covers the whole project and fails when a test fails, after it name
 
 ## Adding it
 
-These steps start from a project that has the modules [`toolchain/plugins/test-tiers`](../../toolchain/plugins/test-tiers)
-and [`toolchain/testing`](../../toolchain/testing), as [`toolchain/project.yaml`](../../toolchain/project.yaml) does.
-
-1. List the plugin in `project.yaml`:
-
-   ```yaml
-   plugins:
-     - //plugins/test-tiers
-   ```
-
+1. [Name the plugin in `project.yaml`](plugins.md#naming-them-in-projectyaml).
 2. Enable it in the `module.yaml` of one module, such as the app's shared library, and in no other. The commands cover
    every module from there. With the plugin in two modules, each command runs twice at the same time.
 
@@ -33,22 +24,29 @@ and [`toolchain/testing`](../../toolchain/testing), as [`toolchain/project.yaml`
      test-tiers: enabled
    ```
 
-3. Add `testing` to each module that has tests. It is what tells heavy tests from fast ones. In a JVM module or an
-   Android app:
+3. Add `testing` and its repository to each module that has tests, with the version of the plugin for `X.Y.Z`. It is what
+   tells heavy tests from fast ones. If the `module.yaml` already has one of these sections, add only the entry to it. In
+   a JVM module or an Android app:
 
    ```yaml
+   repositories:
+     - https://dev-marzahn.github.io/conventions/maven
+
    test-dependencies:
-     - //testing
+     - com.github.dev-marzahn.conventions:testing:X.Y.Z
    ```
 
    In a multiplatform module, name it for each platform it has of these two:
 
    ```yaml
+   repositories:
+     - https://dev-marzahn.github.io/conventions/maven
+
    test-dependencies@jvm:
-     - //testing
+     - com.github.dev-marzahn.conventions:testing:X.Y.Z
 
    test-dependencies@android:
-     - //testing
+     - com.github.dev-marzahn.conventions:testing:X.Y.Z
    ```
 
    The three commands fail and name the module if it is missing. `./kotlin test` doesn't notice, and runs the module's
