@@ -3202,18 +3202,10 @@ The variable is unset in local builds and in a canary or nightly without the sec
 `android-apk`, so the jobs that publish them don't differ. It takes [the same secrets](#the-apks-secrets), has the same
 output `built`, and runs on the same events.
 
-The app takes its version and its key from environment variables that the workflow sets. For both it needs version
-`100.2.0` of the fork or a newer one:
-
-- **The version** is in `CONVENTIONS_VERSION`. The run fails if the APK has another `versionName`. The plugin
-  [`app-version`](toolchain/app-version.md) gives the version to the app's code and doesn't set the `versionName`. Set it
-  with
-  [a plugin of your own](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.2.0/docs/src/user-guide/plugins/topics/tasks.md#setting-the-version-of-an-app).
-- **The key** is in the variables `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
-  `ANDROID_KEY_PASSWORD`. Name them in
-  [the app's `module.yaml`](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.2.0/docs/src/user-guide/product-types/android-app.md#signing-with-a-key-from-environment-variables).
-
-For [the feature flags](toolchain/feature-flags.md), the workflow also sets `CONVENTIONS_CHANNEL`.
+The app module enables the plugin `app-version`, which gives the APK
+[its version](toolchain/app-version.md#setting-the-version) and
+[signs it](toolchain/app-version.md#signing-the-release). The workflow sets the environment variables that the plugin
+reads and, for [the feature flags](toolchain/feature-flags.md), `CONVENTIONS_CHANNEL`.
 
 In [the canary](#canary-and-nightly), this is the job `apk` of an app named `example` in the module `android-app`:
 
@@ -3321,7 +3313,7 @@ The action checks and masks all four secrets, decodes the keystore into the runn
 `ANDROID_KEYSTORE_FILE` to the job. The build step that signs takes `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` on its own `env`, so later steps do not see them. With Gradle,
 [`conventions.android-app`](plugins.md#signing-the-release-build) reads all four to sign the `release` build type. With
-the Kotlin Toolchain, [the app's `module.yaml`](#an-apk-with-the-kotlin-toolchain) names them.
+the Kotlin Toolchain, [the plugin `app-version`](toolchain/app-version.md#signing-the-release) does.
 
 ### Storing the key
 
@@ -3444,8 +3436,7 @@ messages, the last one with this workflow's name. These have a cause of their ow
 | Failure | Message |
 | --- | --- |
 | `module` isn't an `android/app` module | `The build left no release APK at` and the path |
-| The app's `module.yaml` doesn't [name the variables of the key](#an-apk-with-the-kotlin-toolchain) | `is unsigned or its signature does not verify` |
-| The app doesn't [set its `versionName` from `CONVENTIONS_VERSION`](#an-apk-with-the-kotlin-toolchain) | `has versionName '...', expected '...'` |
+| The app module doesn't enable [`app-version`](toolchain/app-version.md#setting-the-version) | `is unsigned or its signature does not verify`, or, if the module sets up its signing itself, `has versionName '...', expected '...'` |
 
 In a job of your own that runs the action and then Gradle:
 
@@ -3984,6 +3975,13 @@ Add the `android-apk-self-test` label to a pull request to run `android-apk.yml`
 mapping file, and a release split by ABI, and checks the files' names, versions and signer. A nightly with a blank
 signing secret must build nothing. A release without its build secret, `broken`, must fail. The run always ends red: it
 is right when its last job, `Only the broken caller failed, for its own cause`, passes.
+
+Add the `kotlin-android-apk-self-test` label to a pull request to run `kotlin-android-apk.yml` on the app
+`toolchain/samples/app-version-android` with a throwaway key, then remove it. It builds a canary with a mapping file and
+then a release, and checks the files' names, versions and signer. A canary with a blank keystore must build nothing. Two
+callers must fail: `no-secrets`, a release without its key and its build secret, and `library`, whose module leaves no
+APK. The run always ends red: it is right when its last job, `Only the broken callers failed, each for its own cause`,
+passes.
 
 Add the `smoke-self-test` label to a pull request to run `smoke.yml` on API 26 and 37.0, then remove it. It walks the
 app in `.github/smoke/fixture` once healthy and once with a planted crash at start. The run always ends red: it is
