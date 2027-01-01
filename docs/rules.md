@@ -24,6 +24,42 @@ Set `active: true` on `conventions` and on each rule you want under it, as in th
 The plain `detekt` task runs without types and reports none of the `conventions` findings.
 Unless a section lists other keys, the rule has no other setting for you to change.
 
+## Which files are tests
+
+`RestatedDesignValue`, `MeasuredTimeAssertion` and `RealTimeWait` check only tests. `RunBlockingOutsideMain`,
+`MigrationCallsLiveCode` and the shared config's [`ForbiddenMethodCall`](#style--forbiddenmethodcall) leave tests out.
+
+With [conventions.detekt](quality.md#detekt), you set nothing: the plugin reads the source folders of the module's
+Gradle source sets. A source set holds tests if its name is `test`, starts with `test` or `androidTest` and a capital
+letter, or ends in `Test`: `jvmTest`, `testFixtures`, `androidTestDebug`. Its folders can have any name, such as
+`test@jvm`. A folder that main code uses, alone or shared with tests, counts as tests only if its folder under `src`
+has such a name, as in `src/sharedTest/kotlin`.
+
+Without the plugin, a file is a test if its folder under `src` has such a name, as in `src/jvmTest/kotlin`. If your
+folders are named differently, list them in detekt's config:
+
+```yaml
+conventions:
+  mainSourceRoots: ['shared/src', 'shared/src@jvm']
+  testSourceRoots: ['shared/test', 'shared/test@jvm', 'shared/deviceTest/src']
+```
+
+| Key | Value |
+| --- | --- |
+| `testSourceRoots` | The folders that hold tests |
+| `mainSourceRoots` | The folders that hold app code, whatever their name. They keep a package named `test`, as in `shared/src/test/Client.kt`, from being taken for tests |
+
+Write the paths relative to detekt's base path, which is the root project's folder in Gradle. If one listed folder is
+inside another, the inner one counts. A folder in both lists holds tests. A file outside every listed folder is judged
+by its folder name.
+
+The plugin writes both lists to `build/conventions/detekt/source-roots.yml` in each module. A list in your own config
+replaces the plugin's list of the same name. To move a folder from one list to the other, set both.
+
+`ForbiddenMethodCall` is detekt's own rule and doesn't read the lists. The plugin writes its `excludes` to the same
+file. Without the plugin, set them yourself, for example `excludes: ['./shared/test/**']`. An exclude covers the whole
+folder, so this rule also skips an app folder inside a test folder.
+
 ## `conventions` / `UnresolvedCode`
 
 Rules that need types can miss findings in code that detekt can't resolve. This rule reports each
@@ -97,7 +133,7 @@ Either way, the other typed rules can still miss findings in that code.
 
 ## `conventions` / `RestatedDesignValue`
 
-In test sources such as `src/test` and `src/commonTest`, check the expected side of Kotlin test
+In [tests](#which-files-are-tests), check the expected side of Kotlin test
 and JUnit 4 `assertEquals`, and AssertJ and Truth `isEqualTo` chains. For example,
 `assertEquals(12.dp, width)` repeats the design. `assertEquals(Dimens.padding, width)`
 reads it back from production. Neither checks how the layout behaves.
@@ -224,9 +260,9 @@ The shared config enables this built-in rule for Ktor calls that read a whole re
 | `HttpResponse` | `bodyAsText`, `bodyAsBytes`, `readRawBytes`, `readBytes()` | `response.readBytes(16)` for a count of 16 bytes |
 | `ByteReadChannel` | `toByteArray()`, `readRemaining()`, `readBuffer()` | `response.bodyAsChannel().readBuffer(MAX.toInt())` with a byte limit |
 
-The `methods` list selects the signatures above. The `excludes` patterns skip test source sets
-such as `src/test`, `src/jvmTest` and `src/androidTest`. A package named `test` under
-`src/main/kotlin` doesn't exempt a call.
+The `methods` list selects the signatures above. The plugin sets `excludes` so that the rule skips
+[tests](#which-files-are-tests). A package named `test` in app code doesn't exempt a call. If you set `excludes` in
+your own config, yours replace the plugin's.
 
 ## `conventions` / `StateWrittenDuringLayout`
 

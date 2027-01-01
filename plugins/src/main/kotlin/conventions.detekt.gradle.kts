@@ -18,6 +18,7 @@ import dev.marzahn.conventions.gradle.isTypedDetektTask
 import dev.marzahn.conventions.gradle.registerChangedDetekt
 import dev.marzahn.conventions.gradle.registerCopyPasteCheck
 import dev.marzahn.conventions.gradle.registerSharedDetektConfig
+import dev.marzahn.conventions.gradle.registerSourceRootsConfig
 import dev.marzahn.conventions.gradle.removeFromCheck
 import dev.marzahn.conventions.gradle.skipSourcesUnder
 import org.gradle.language.base.plugins.LifecycleBasePlugin
@@ -31,7 +32,7 @@ private val sharedDetektConfig = registerSharedDetektConfig()
 
 detekt {
     buildUponDefaultConfig.convention(true)
-    config.setFrom(sharedDetektConfig, config.from.toList())
+    config.setFrom(sharedDetektConfig, registerSourceRootsConfig(basePath), config.from.toList())
 }
 
 dependencies {
