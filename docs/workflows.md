@@ -1242,8 +1242,9 @@ To add it to an app:
        namespace: com.example.app.walk
    ```
 
-3. Write the walk as [for a Gradle build](plugins.md#the-smoke-build), in `smoke-test/src/AppWalk.kt`. What that section
-   says about opening the app holds here too.
+3. Write the walk as [for a Gradle build](plugins.md#the-smoke-build), in `smoke-test/src/AppWalk.kt`. Open the
+   app only as shown there. With the calls that section rules out, a walk on API 26 whose app crashes at start hangs
+   until the walk's time limit.
 4. Start an emulator and run `./kotlin test -m smoke-test -v smoke`.
 5. Add the job to the canary workflow, and to the nightly workflow with `channel: nightly`. Name it in the `needs` of
    `publish`:
@@ -1261,11 +1262,12 @@ To add it to an app:
    ```
 
 What [the section above](#the-smoke-job) says about `needs`, `if:` and pull requests holds here too, and so do its
-inputs `application-id`, `api-level`, `monkey-events` and `monkey-seed`. The others are:
+inputs `api-level`, `monkey-events` and `monkey-seed`. The others are:
 
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `channel` | required | `canary` or `nightly`: the build gets it as `CONVENTIONS_CHANNEL`, for its [feature flags](toolchain/feature-flags.md), and its tag marks the last published build |
+| `application-id` | required | The `applicationId` in the `module.yaml` of the app module |
 | `module` | required | The name of the app module, as `./kotlin show modules` prints it |
 | `walk-module` | required | The name of the walk's module |
 | `variant` | `smoke` | The app's variant to walk |
@@ -1305,11 +1307,10 @@ test`. With `kotlin-smoke.yml`, these failures need a closer look:
 - **The step `Build the app and its walk` failed**: no emulator started, so there is no summary and no artifact. The
   step's log has the cause.
 
-Under `Suspect commits`, the summary
-lists every commit since the channel's last published build, those whose own canary was replaced included. If that
-build passed the walk, one of them broke the app or the walk. `None` means that build has the same commits: look for a
-cause outside the code. If the channel has no tag, as before its first publish, the summary names only the tested
-commit.
+Under `Suspect commits`, the summary lists every commit since the channel's last published build, those whose own canary
+was replaced included. If that build passed the walk, one of them broke the app or the walk. `None` means that build has
+the same commits: look for a cause outside the code. If the channel has no tag, as before its first publish, the summary
+names only the tested commit.
 
 ### Shared test inputs
 
@@ -3899,8 +3900,8 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `.github/npm/`, `.github/docker-images/` and `.github/doc-examples/`, and
 `.github/desktop-installers/launch/test-classes.sh`.
 `.github/smoke/test.sh` judges recorded device logs.
-`.github/kotlin-smoke/test.sh` checks with a stand-in for the `kotlin` script that an app that isn't shrunk fails the
-build, and that a walk that hangs ends at its limit and names its last test lines. It needs `timeout`.
+`.github/kotlin-smoke/test.sh` checks that an app that isn't shrunk fails the build, and that a walk ended at its limit
+names its last test lines. It has stand-ins for the `kotlin` script, `adb` and `timeout`.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
 APK or publishes to npm.
 `.github/npm/test.sh` packs a small package and publishes it to a registry in a local container. It needs Docker,
