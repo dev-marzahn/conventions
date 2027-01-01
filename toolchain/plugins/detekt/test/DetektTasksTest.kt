@@ -2,6 +2,7 @@ package dev.marzahn.conventions.toolchain.detekt
 
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
+import java.nio.file.Path
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.io.path.createTempDirectory
@@ -12,6 +13,8 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import org.jetbrains.amper.plugins.CompilationType.Main
+import org.jetbrains.amper.plugins.Platform.Android
 
 class DetektTasksTest {
     private val project = createTempDirectory().toRealPath()
@@ -167,6 +170,22 @@ class DetektTasksTest {
     }
 
     @Test
+    fun `tests that drive an app may force a value, also if the project excludes only its test folders`() {
+        val walk = module(listOf(SourceSet(Android, Main, "src")))
+        walk.writeForProject(
+            "config/detekt/detekt.yml",
+            "potential-bugs:\n  UnsafeCallOnNullableType:\n    excludes: ['**/test/**']\n",
+        )
+        walk.write("src/app/Walk.kt", "package app\n\nfun first(text: String?): Char = text!![0]\n")
+
+        walk.write("module.yaml", "product: android/test\n")
+        assertEquals(listOf("main: src/app/Walk.kt UnsafeCallOnNullableType"), walk.findings())
+
+        walk.write("module.yaml", "product: android/test\ntestedApp: ../app\n")
+        assertEquals(emptyList(), walk.findings())
+    }
+
+    @Test
     fun `rules for tests and rules for app code each keep to their folders`() {
         val library = module(jvmAndAndroidLibrary)
         library.writeForProject(
@@ -266,6 +285,20 @@ class DetektTasksTest {
             listOf(true, true, true, false),
             listOf("debug", "smoke", "debugUnitTest", "release").map { app.has("detekt-baseline-$it.xml") },
         )
+    }
+
+    @Test
+    fun `a further rule set checks only the modules that name it`() {
+        val furtherRules = listOf(writeJarOfFurtherRuleSet(project / "further-rules.jar"))
+        fun findingsWith(ruleSetJars: List<Path>): List<String> =
+            ModuleFixture(project, jvmLibrary, ruleSetJars = ruleSetJars)
+                .apply { write("src/app/Size.kt", droppedCause("size")) }
+                .findings()
+
+        val ofEveryModule = listOf("main: src/app/Size.kt FallbackWithoutCause")
+        assertEquals(ofEveryModule, findingsWith(emptyList()))
+        assertEquals(ofEveryModule + "main: src/app/Size.kt NoFunctions", findingsWith(furtherRules).sorted())
+        assertEquals(ofEveryModule, findingsWith(emptyList()))
     }
 
     @Test

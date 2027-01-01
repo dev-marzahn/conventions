@@ -62,24 +62,53 @@ All code in `test` and folders such as `test@jvm` counts as test code, as does a
 code to tests or back, set both `mainSourceRoots` and `testSourceRoots` in your config.
 
 Detekt's rules that leave out tests by default are off in the test folders, and so is `ForbiddenMethodCall`. To run such
-a rule in tests, set its `excludes` in your config, for example to `[]`.
+a rule in tests, set its `excludes` in your config, for example to `[]`. In a module with `testedApp`, the rules in
+[`walk-detekt.yml`](../../plugins/src/main/resources/dev/marzahn/conventions/gradle/walk-detekt.yml) are always off.
 
 [`NewApi`](../rules.md#conventions--newapi) checks Android main code against the module's `minSdk`.
 
 ## Settings
 
-The plugin has no settings of its own. It takes these from `module.yaml`:
+The plugin has one setting of its own, `ruleSets`, for [further rule sets](#further-rule-sets). The plugin also reads
+these settings of the module:
 
 - `settings.android.minSdk`
 - `settings.jvm.release`
 - `languageVersion`, `apiVersion`, `explicitApi`, `progressiveMode`, `optIns` and `freeCompilerArgs` under
   `settings.kotlin`; `explicitApi` only for main code, as the compiler does
 
-It reads only the block `settings`, of `module.yaml` and the templates it applies, not blocks such as `settings@android`
-or `test-settings`. If a `settings@` block in one of these files sets `minSdk`, the check names the block, its file and
-the `minSdk` it uses instead. It says nothing about a `minSdk` in `test-settings`, since `NewApi` doesn't check tests,
-or about the other settings: an opt-in that only `settings@jvm` has can make correct code report
+It reads them only from the block `settings` of `module.yaml` and the templates it applies, not from blocks such as
+`settings@android` or `test-settings`. If a `settings@` block in one of these files sets `minSdk`, the check names the
+block, its file and the `minSdk` it uses instead. It says nothing about a `minSdk` in `test-settings`, since `NewApi`
+doesn't check tests, or about the other settings: an opt-in that only `settings@jvm` has can make correct code report
 [`UnresolvedCode`](../rules.md#conventions--unresolvedcode).
+
+## Further rule sets
+
+`ruleSets` lists libraries with more detekt rules, as `detektPlugins` does with Gradle. To add the
+[Compose rules](https://mrmans0n.github.io/compose-rules/) at the version of the conventions' catalog,
+[import the catalog](../catalog.md#importing-it-in-projectyaml) and name its `compose-rules-detekt` in the `module.yaml`
+of each module they should check:
+
+```yaml
+plugins:
+  detekt:
+    enabled: true
+    ruleSets:
+      - $conventions.compose.rules.detekt
+```
+
+Their settings go into the block `Compose` of a [config file](#config-files):
+
+```yaml
+Compose:
+  Material2:
+    active: true
+```
+
+As with Gradle, the check fails in a module that has such a block in one of its config files but not the rule set:
+`Property 'Compose' is misspelled or does not exist.` If the block is in the project's `config/detekt/detekt.yml`, add
+the rule set to every module that enables the plugin.
 
 ## Config files
 
@@ -115,11 +144,18 @@ the first of these files that exists:
 2. in a module with JVM and Android, the one both targets share, such as `detekt-baseline-main.xml`;
 3. `detekt-baseline.xml`.
 
+If a Gradle source set, such as device tests, becomes a module, rename its baseline to `detekt-baseline-main.xml`.
+
 ## Differences from Gradle
 
 - **All variants are in `check`.** Gradle leaves `release` and other build types to `detektNonDebug`.
+- **A module with `testedApp` is test code.** Rules that check only tests read it:
+  [`RealTimeWait`](../rules.md#conventions--realtimewait) reports a `Thread.sleep` there. Gradle takes the code of a
+  `com.android.test` module in `src/main` for app code, where the rule reports nothing.
 - **Baselines need no setting.** The check reads the files above if they exist.
 - **The module's own config needs no setting.** It is always `detekt.yml` in the module's folder.
-- **No further rule sets.** Nothing takes the place of `detektPlugins`, so the Compose rules can't be added.
+- **Files are left out in the config.** For each rule set that reports them, such as `style`, set `excludes`, for
+  example to `['**/icons/**']`, in the module's `detekt.yml`. Gradle's tasks have `exclude` for it.
+- **Further rule sets are a setting.** [`ruleSets`](#further-rule-sets) takes the place of `detektPlugins`.
 - **No `detekt { }` block.** `buildUponDefaultConfig` is always on, and detekt's `parallel` always off. The modules
   themselves are checked side by side.

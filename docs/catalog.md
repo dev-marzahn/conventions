@@ -148,7 +148,9 @@ not only `com.github.dev-marzahn.conventions`. Use it only during a Pages outage
 **Gradle only.** For the fork, see [Using it in module files](#using-it-in-module-files).
 
 Each alias's dashes become dots in its accessor: `ktor-client-core` is `conventions.ktor.client.core`, the plugin
-`kotlin-jvm` is `conventions.plugins.kotlin.jvm`, the version `kotlin` is `conventions.versions.kotlin`.
+`kotlin-jvm` is `conventions.plugins.kotlin.jvm`, the version `kotlin` is `conventions.versions.kotlin`. A version needs
+`asProvider()` when another version's name is its own name followed by a dash and more: `junit`, beside
+`junit-platform`, is `conventions.versions.junit.asProvider()`.
 
 ```kotlin
 plugins {
@@ -188,6 +190,10 @@ create("conventions") {
     library("kotlin-reflect", "org.jetbrains.kotlin", "kotlin-reflect").versionRef("kotlin")
 }
 ```
+
+Add only aliases the catalog doesn't have. With a `library(...).versionRef(...)` line for one it has, Gradle stops with
+`Undefined version reference in version catalog`, although the version exists. Delete the line: the alias then comes from
+the catalog.
 
 ## The Gradle version
 
@@ -284,9 +290,36 @@ test-dependencies:
   - $conventions.junit.platform.launcher
 ```
 
-The [libraries and versions](../catalog/conventions.versions.toml) are the same as for Gradle. The fork ignores the
-catalog's `[plugins]`. The app's own libraries go into a `libs.versions.toml` in the app's root, and module files use them
-as `$libs.<alias>`.
+The fork runs JVM tests with a JUnit Platform version of its own unless the module names one. The version
+`junit-platform` is the one that belongs to the catalog's JUnit. A module with JVM tests needs both the setting, which
+is only for the test runner, and the JUnit BOM, which gives JUnit itself the catalog's version:
+
+```yaml
+settings:
+  jvm:
+    test:
+      junitPlatformVersion: $conventions.versions.junit.platform
+
+test-dependencies:
+  - bom: $conventions.junit.bom
+```
+
+Koin's compiler plugin is the library `koin-compiler-plugin`. Turn it on in each module that needs it, with the module's
+own path as `moduleId`, here for the module `sharedUI`:
+
+```yaml
+settings:
+  kotlin:
+    compilerPlugins:
+      - id: io.insert-koin.compiler.plugin
+        dependency: $conventions.koin.compiler.plugin
+        options:
+          moduleId: ":sharedUI"
+```
+
+The [libraries and versions](../catalog/conventions.versions.toml) are the same as for Gradle. The catalog's `[plugins]`,
+`koin-compiler` among them, are for Gradle only: the fork ignores them. The app's own libraries go into a
+`libs.versions.toml` in the app's root, and module files use them as `$libs.<alias>`.
 
 ### Checking the signature
 
@@ -327,9 +360,15 @@ The fork's guide has [the other messages](https://github.com/dev-marzahn/kotlin-
 - The Gradle version: `gradle-version.txt`, one version on one line.
 - detekt: `gradle/libs.versions.toml`, so the catalog's detekt is always the one the rules are built against.
 
+After a change to `junit`, set `junit-platform` to the version that JUnit's BOM gives `junit-platform-launcher`. The
+catalog's check fails while the two differ, and names both versions.
+
 A version-less library needs the alias of the BOM that manages it in `platformAliases` in
 `catalog/consumer/build.gradle.kts`, or the catalog's check fails naming it.
 
 A new library also goes into `catalog/toolchain-consumer/libraries/module.yaml`, and a removed one out of it, or the
-check fails showing the difference. Give every version as a plain string, such as `"1.2.3"`: the fork can't use a rich
-version such as `{ strictly = "1.2.3" }`.
+check fails showing the difference. A Gradle app that already adds the same alias itself with a
+`library(...).versionRef(...)` line can't build with the new catalog until it
+[deletes the line](#adding-the-apps-own-entries), so say that under [`## Migration`](../CONTRIBUTING.md#commits). Give
+every version as a plain string, such as `"1.2.3"`: the fork can't use a rich version such as
+`{ strictly = "1.2.3" }`.

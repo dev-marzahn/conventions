@@ -1,4 +1,4 @@
 product: jvm/amper-plugin
 
-pluginInfo:
-  settingsClass: dev.marzahn.conventions.toolchain.version.AppVersionSettings
+test-dependencies:
+  - //testing

@@ -1,9 +1,16 @@
 modules:
   - plugins/*
   - samples/*
+  - testing
+
+catalogs:
+  conventions:
+    from: com.github.dev-marzahn.conventions:catalog:110.0.0
+    repository: https://dev-marzahn.github.io/conventions/maven
 
 plugins:
   - //plugins/app-version
   - //plugins/copy-paste
   - //plugins/detekt
   - //plugins/feature-flags
+  - //plugins/test-tiers

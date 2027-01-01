@@ -4,8 +4,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.gradle.testkit.runner.BuildResult
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
+@Category(SampleBuilds::class)
 class DetektTestFoldersTest {
     @get:Rule
     val dir = TemporaryFolder()

@@ -1,7 +1,8 @@
 package dev.marzahn.conventions.gradle.selection
 
-import dev.marzahn.conventions.gradle.ChangedFiles
-import dev.marzahn.conventions.gradle.impact.TestImpact
+import dev.marzahn.conventions.testing.impact.TestImpact
+import dev.marzahn.conventions.testing.selection.ChangedFiles
+import dev.marzahn.conventions.testing.selection.testsCoveredBy
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty

@@ -1,0 +1,11 @@
+product: jvm/lib
+
+settings:
+  jvm:
+    release: 17
+
+plugins:
+  detekt:
+    enabled: true
+    ruleSets:
+      - $conventions.compose.rules.detekt

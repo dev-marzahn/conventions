@@ -1,15 +1,9 @@
 tasks:
   generateAppVersion:
     action: !dev.marzahn.conventions.toolchain.version.generateAppVersion
-      generateCode: ${pluginSettings.generateCode}
       sourceDirectory: ${taskOutputDir}
-
-  writePackageVersion:
-    action: !dev.marzahn.conventions.toolchain.version.writePackageVersion
-      versionFile: ${taskOutputDir}/version.properties
 
 generated:
   sources:
     - language: kotlin
       directory: ${tasks.generateAppVersion.action.sourceDirectory}
-  appVersion: ${tasks.writePackageVersion.action.versionFile}

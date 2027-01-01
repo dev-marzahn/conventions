@@ -1,6 +1,7 @@
 package dev.marzahn.conventions.gradle.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.TestClassTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
@@ -57,6 +58,21 @@ class TestTimeRecorderTest {
                 TestClassTime(ModuleTestClass(":data", "RowTest"), 1.seconds),
             ),
             run?.slowestClasses,
+        )
+    }
+
+    @Test
+    fun `a static nested class counts with its outer one, without the time of the classes that ran between them`() {
+        finish("StoreTest", seconds = 0..1)
+        finish("SlowTest", seconds = 1..21)
+        finish("StoreTest${'$'}Empty", seconds = 30..31)
+
+        assertEquals(
+            listOf(
+                TestClassTime(ModuleTestClass(":data", "SlowTest"), 20.seconds),
+                TestClassTime(ModuleTestClass(":data", "StoreTest"), 2.seconds),
+            ),
+            testTimes.testRun()?.slowestClasses,
         )
     }
 }

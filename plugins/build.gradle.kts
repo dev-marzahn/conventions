@@ -17,17 +17,16 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":testing"))
     implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:${conventions.versions.kotlin.get()}")
     implementation("com.android.tools.build:gradle:${conventions.versions.agp.get()}")
     implementation("dev.detekt:detekt-gradle-plugin:${libs.versions.detekt.get()}")
     implementation(libs.pmd.kotlin) {
         exclude(group = "nl.stokpop.typemapper")
     }
-    implementation("org.ow2.asm:asm-commons:9.11")
     implementation("org.tomlj:tomlj:2.2.0")
     testImplementation(kotlin("test-junit"))
-    testImplementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:${conventions.versions.kotlin.get()}")
-    testImplementation("org.junit.jupiter:junit-jupiter-api:${conventions.versions.junit.get()}")
+    testImplementation("org.junit.jupiter:junit-jupiter-api:${conventions.versions.junit.asProvider().get()}")
     testImplementation(libs.bcpg)
     testImplementation(libs.snakeyaml.engine)
 }
@@ -65,7 +64,7 @@ abstract class WritePublishedCoordinates : DefaultTask() {
 val writePublishedCoordinates = tasks.register<WritePublishedCoordinates>("writePublishedCoordinates") {
     artifactGroup.set(project.group.toString())
     artifactVersion.set(project.version.toString())
-    junitVersion.set(conventions.versions.junit)
+    junitVersion.set(conventions.versions.junit.asProvider())
     outputDirectory.set(layout.buildDirectory.dir("generated/publishedCoordinates"))
 }
 
@@ -84,9 +83,19 @@ val checkoutRepository = file(publishing.repositories.named<MavenArtifactReposit
 
 val testClassesPerSampleBuildDaemon = 5L
 val sampleBuildDaemonMetaspace = "2560m"
+val sampleBuildsCategory = "dev.marzahn.conventions.gradle.SampleBuilds"
 
 tasks.test {
+    description = "Runs the tests that build no sample consumer."
+    useJUnit { excludeCategories(sampleBuildsCategory) }
+}
+
+tasks.register<Test>("sampleBuildTest") {
     description = "Builds sample consumers that apply each plugin as published to the repository of this checkout."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnit { includeCategories(sampleBuildsCategory) }
     forkEvery = testClassesPerSampleBuildDaemon
     systemProperty("conventions.sampleBuildDaemonMetaspace", sampleBuildDaemonMetaspace)
     dependsOn(

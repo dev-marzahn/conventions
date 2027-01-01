@@ -10,6 +10,7 @@ tasks:
   checkDuplicates:
     action: !dev.marzahn.conventions.toolchain.copypaste.checkDuplicates
       moduleName: ${module.name}
+      moduleFolder: ${module.rootDir}
       mainSources:
         from: ${module.self}
         compilations: [ main ]

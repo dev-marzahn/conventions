@@ -19,6 +19,7 @@ install_android_sdk() {
 remember_run() {
   toolchain=$(key_of toolchain) downloads=$(key_of downloads) results=$(key_of results)
   main_dated=$(date_of main.kt) linked_dated=$(date_of linked.kt) link_dated=$(date_of points-to-linked.kt)
+  folder_link_dated=$(date_of points-to-shared)
   platform_dated=$(date_of android.jar) tools_dated=$(date_of d8.jar)
 }
 same() { [ -n "$2" ] && [ "$2" = "$3" ] || complain "$1 went from '$2' to '$3'"; }
@@ -26,19 +27,26 @@ differs() { [ -n "$2" ] && [ -n "$3" ] && [ "$2" != "$3" ] || complain "$1 staye
 
 git init -q -b main "$work/remote"
 cd "$work/remote"
-event=$(jq -n --arg clone_url "file://$work/remote" '{repository: {$clone_url}}')
-export GITHUB_SHA ANDROID_HOME="$work/android-sdk" ImageVersion=1
+event=$(jq -n --arg clone_url "file://$work/remote" '{repository: {$clone_url, default_branch: "main"}}')
+ln -s "$here/../flaky-tests/fake-gh.sh" "$work/bin/gh"
+export GITHUB_SHA ANDROID_HOME="$work/android-sdk" ImageVersion=1 FAKE_GITHUB="$work/github.json" FAKE_GH_REFUSE='' \
+  GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=7 GITHUB_RUN_ATTEMPT=1 GITHUB_REF_TYPE=branch
+without_issues='{"labels": [], "issues": []}'
+echo "$without_issues" >"$FAKE_GITHUB"
 install_android_sdk 1
-mkdir src
+mkdir src shared
 cp "$here/tests/fake-kotlin.sh" kotlin
+echo 'fun shared() {}' >shared/shared.kt
 echo 'product: jvm/app' >module.yaml
 echo 'fun main() = one()' >src/main.kt
 echo 'fun one() {}' >src/linked.kt
 ln -s linked.kt src/points-to-linked.kt
+ln -s ../shared src/points-to-shared
 commit_as_head first
 
 check passes 'a project at the root, without inputs'
-[ "$(grep '^ran ' "$work/out")" = $'ran build in /\nran test in /' ] || complain "$(<"$work/out")"
+[ "$(grep '^ran ' "$work/out")" = 'ran do fast-check in /' ] || complain "$(<"$work/out")"
+log_has 'No test failed.'
 remember_run
 
 commit_as_head 'nothing changed'
@@ -50,7 +58,8 @@ same 'the key of the toolchain' "$toolchain" "$(key_of toolchain)"
 same 'the key of the downloads' "$downloads" "$(key_of downloads)"
 same 'the key of the results' "$results" "$(key_of results)"
 same 'the time of a file' "$main_dated" "$(date_of main.kt)"
-differs 'the time of a link, whose target can change' "$link_dated" "$(date_of points-to-linked.kt)"
+same 'the time of a link' "$link_dated" "$(date_of points-to-linked.kt)"
+differs 'the time of a link to a folder, whose files can change' "$folder_link_dated" "$(date_of points-to-shared)"
 
 ImageVersion=2 check passes 'the same files on a machine with another image'
 differs 'the key of the results, which are saved only under a new key' "$results" "$(key_of results)"
@@ -62,6 +71,7 @@ check passes 'a changed source that a link points to'
 same 'the key of the downloads' "$downloads" "$(key_of downloads)"
 differs 'the key of the results' "$results" "$(key_of results)"
 differs 'the time of the changed file' "$linked_dated" "$(date_of linked.kt)"
+differs 'the time of the link to it' "$link_dated" "$(date_of points-to-linked.kt)"
 same 'the time of the other file' "$main_dated" "$(date_of main.kt)"
 
 install_android_sdk 2
@@ -85,19 +95,53 @@ log_lacks "$old_version"
 echo 'build fails' >src/main.kt
 commit_as_head 'a compile error'
 check fails 'a compile error'
-log_lacks 'ran test'
+log_lacks 'No test failed.'
 
-echo 'test fails' >src/main.kt
+echo 'test in reach fails' >src/main.kt
 commit_as_head 'a failed test'
 check fails 'a failed test'
-log_has 'ran test'
 
 mkdir -p apps/player
 git mv kotlin module.yaml src apps/player
+ln -sfn ../../../shared apps/player/src/points-to-shared
 echo 'fun main() = one()' >apps/player/src/main.kt
 commit_as_head 'the project moved into a folder'
-check passes 'a project in a folder' working-directory=apps/player
-[ "$(grep '^ran ' "$work/out")" = $'ran build in /apps/player/\nran test in /apps/player/' ] || complain "$(<"$work/out")"
+check_player() { check "$1" "$2" working-directory=apps/player; }
+check_player passes 'a project in a folder'
+[ "$(grep '^ran ' "$work/out")" = 'ran do fast-check in /apps/player/' ] || complain "$(<"$work/out")"
 log_has 'apps/player/build/*'
+remember_run
+shared_dated=$(date_of shared.kt)
+
+echo 'fun other() {}' >shared/shared.kt
+commit_as_head 'a module beside the project changed, but not its size'
+check_player passes 'a changed module beside the project'
+differs 'the key of the results' "$results" "$(key_of results)"
+differs 'the time of the changed file' "$shared_dated" "$(date_of shared.kt)"
+same 'the time of the other file' "$main_dated" "$(date_of main.kt)"
+
+github_has() { jq -e "$1" "$FAKE_GITHUB" >/dev/null || complain "GitHub does not have $1: $(<"$FAKE_GITHUB")"; }
+summary_has() { grep -qF -- "$1" "$GITHUB_STEP_SUMMARY" || complain "no '$1' in the summary"; }
+
+default_branch=$GITHUB_SHA
+git checkout -q -b topic
+echo 'test out of reach fails' >apps/player/src/main.kt
+out_of_reach=$(commit 'a failed test out of reach')
+echo 'test in reach fails' >apps/player/src/main.kt
+in_reach=$(commit 'a failed test in reach')
+
+GITHUB_SHA=$out_of_reach FAKE_GH_REFUSE=POST check_player fails 'a failed test out of reach, without issues: write'
+github_has '.issues == []'
+GITHUB_SHA=$out_of_reach check_player passes 'a failed test out of reach'
+log_has "compared with $default_branch"
+summary_has '## Flaky tests reported'
+github_has '.issues | length == 1 and .[0].title == "Flaky test: app.PlayerTest"'
+GITHUB_SHA=$in_reach check_player passes 'a failed test in reach with an open issue'
+summary_has '## Quarantined tests that failed'
+github_has '.issues | length == 1 and (.[0].comments | length == 1)'
+echo "$without_issues" >"$FAKE_GITHUB"
+GITHUB_SHA=$in_reach check_player fails 'a failed test in reach without an issue'
+summary_has '## Failed tests that fail this check'
+github_has '.issues == []'
 
 exit "$failed"

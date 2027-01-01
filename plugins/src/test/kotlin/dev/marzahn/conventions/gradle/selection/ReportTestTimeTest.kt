@@ -1,8 +1,13 @@
 package dev.marzahn.conventions.gradle.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
 import dev.marzahn.conventions.gradle.SampleBuild
+import dev.marzahn.conventions.gradle.SampleBuilds
 import dev.marzahn.conventions.gradle.SampleRepository
+import dev.marzahn.conventions.testing.selection.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.TestClassTime
+import dev.marzahn.conventions.testing.selection.TestRun
+import dev.marzahn.conventions.testing.selection.TestRunHistory
+import dev.marzahn.conventions.testing.selection.TimeSpan
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -10,11 +15,13 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
 private const val STORE = "data/src/main/kotlin/Store.kt"
 private const val FIRST_START = 1_798_000_000_000
 
+@Category(SampleBuilds::class)
 class ReportTestTimeTest {
     @get:Rule
     val dir = TemporaryFolder()

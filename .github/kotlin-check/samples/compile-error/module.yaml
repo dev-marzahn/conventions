@@ -1,1 +1,4 @@
 product: jvm/app
+
+plugins:
+  test-tiers: enabled
