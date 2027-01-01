@@ -35,6 +35,52 @@ jobs:
       channel: canary
       commit: ${{ github.event.pull_request.head.sha }}
       working-directory: .github/kotlin-desktop-installers/samples
+  canary-dmgs:
+    name: Check the canary's dmgs
+    needs: unchanged
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: installers
+      - run: |
+          .github/kotlin-desktop-installers/tests/check-dmgs.sh installers 1.2.3+45.abcdef0 true \
+            sample-canary-macos-arm64.dmg sample-canary-macos-x64.dmg
+  release:
+    needs: canary-dmgs
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-desktop-installers.yml
+    with:
+      app-name: sample
+      module: sample
+      version: 1.2.3
+      channel: release
+      commit: ${{ github.event.pull_request.head.sha }}
+      working-directory: .github/kotlin-desktop-installers/samples
+  release-dmgs:
+    name: Check the release's dmgs
+    needs: release
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: installers
+      - run: |
+          .github/kotlin-desktop-installers/tests/check-dmgs.sh installers 1.2.3 false \
+            sample-1.2.3-macos-arm64.dmg sample-1.2.3-macos-x64.dmg
   throwing:
     if: github.event.label.name == 'kotlin-desktop-installers-self-test'
     permissions:
@@ -49,7 +95,7 @@ jobs:
       working-directory: .github/kotlin-desktop-installers/samples
   expected:
     name: Only the broken app failed, for its own cause
-    needs: [sample, unchanged, throwing]
+    needs: [canary-dmgs, release-dmgs, throwing]
     if: ${{ !cancelled() && github.event.label.name == 'kotlin-desktop-installers-self-test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -57,10 +103,9 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
+      CANARY: ${{ needs.canary-dmgs.result }}
+      RELEASE: ${{ needs.release-dmgs.result }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          path: installers
       - run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
           failed=0
@@ -76,9 +121,8 @@ jobs:
           says() { grep -F -- "$1" job.log || complain "The log of $caller does not say: $1"; }
           lacks() { ! grep -F -- "$1" job.log || complain "The log of $caller says: $1"; }
 
-          uploaded=$(cd installers && find . -type f | sort)
-          [ "$uploaded" = './desktop-installers-macos-arm64/sample-canary-macos-arm64.dmg
-          ./desktop-installers-macos-x64/sample-canary-macos-x64.dmg' ] || complain "The artifacts hold: $uploaded"
+          [ "$CANARY" = success ] || complain "The check of the canary's dmgs ended in $CANARY"
+          [ "$RELEASE" = success ] || complain "The check of the release's dmgs ended in $RELEASE"
           for platform in macos-arm64 macos-x64; do
             first_screen="sample-canary-$platform.dmg: the app drew its first screen after"
             read_log_of sample success

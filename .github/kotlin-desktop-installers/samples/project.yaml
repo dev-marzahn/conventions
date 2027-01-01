@@ -1,3 +1,9 @@
 modules:
+  - plugins/*
   - sample
+  - testing
   - throwing
+
+plugins:
+  - //plugins/app-version
+  - //plugins/feature-flags
