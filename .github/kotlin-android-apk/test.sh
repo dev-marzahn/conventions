@@ -66,6 +66,11 @@ log_has 'ran build -m app -v release in /apps/player/ for canary with made-up-bu
 artifact_is sample-canary.apk
 apk_is sample-canary.apk "$prerelease"
 log_hides_passwords
+start_case 'the caches of the APK beside those of the other jobs on the same commit'
+grep '^set up actions/cache ' "$work/out" | grep -qE '"key": "kotlin-[0-9a-f]+-results-signed-apk-[0-9a-f]+"' ||
+  complain 'the key of the build results is not its own'
+grep '^set up actions/cache ' "$work/out" | grep -qE '"key": "kotlin-[0-9a-f]+-downloads-[0-9a-f]+-signed-apk"' ||
+  complain 'the key of the downloads is not its own'
 
 build_apk passes 'a nightly with its mapping file' channel=nightly attach-mapping=true
 log_has 'for nightly with'
