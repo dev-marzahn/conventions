@@ -19,6 +19,7 @@ until the next row starts:
 | From release of this repo | Version of the fork |
 | --- | --- |
 | `111.0.0` | `100.2.0` |
+| `111.2.0` | `100.3.0` |
 
 Releases before `111.0.0` don't have the plugins. With another version of the fork, the build fails:
 
@@ -28,10 +29,10 @@ Releases before `111.0.0` don't have the plugins. With another version of the fo
 | `100.2.0` or newer, but not the one that built the plugin | `was built with version`, with both versions |
 
 `./kotlin --version` prints the version of the fork that the app uses. To change it, name the version from the first
-table. For release `111.0.0`, that is:
+table. For release `111.2.0`, that is:
 
 ```sh
-./kotlin update --target-version 100.2.0
+./kotlin update --target-version 100.3.0
 ```
 
 If the app's scripts are JetBrains' own,
