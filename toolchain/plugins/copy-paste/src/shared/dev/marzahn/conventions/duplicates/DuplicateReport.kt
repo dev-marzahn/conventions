@@ -5,6 +5,8 @@ import java.io.File
 class Duplicate(val key: String, val description: String)
 
 class DuplicateReport(private val duplicates: List<Duplicate>) {
+    val size: Int get() = duplicates.size
+
     fun newSince(baseline: List<String>): DuplicateReport {
         val known = baseline.groupingBy { it }.eachCount().toMutableMap()
         return DuplicateReport(

@@ -7,8 +7,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
+@Category(SampleBuilds::class)
 class DetektBaselineTest {
     @get:Rule
     val dir = TemporaryFolder()

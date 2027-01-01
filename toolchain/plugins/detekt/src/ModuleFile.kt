@@ -16,6 +16,8 @@ internal class ModuleFile(private val file: Path) {
     val holdsOnlyTests: Boolean
         get() = ANDROID_TEST_PRODUCT in setOf(entries["product"], entries["product"].yamlEntries()["type"])
 
+    val drivesAnApp: Boolean get() = "testedApp" in entries
+
     fun minSdksDetektMisses(projectFolder: Path): List<MissedMinSdk> =
         withTemplates(projectFolder).flatMap { it.platformBlocksWithMinSdk() }
 

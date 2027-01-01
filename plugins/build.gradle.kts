@@ -84,9 +84,19 @@ val checkoutRepository = file(publishing.repositories.named<MavenArtifactReposit
 
 val testClassesPerSampleBuildDaemon = 5L
 val sampleBuildDaemonMetaspace = "2560m"
+val sampleBuildsCategory = "dev.marzahn.conventions.gradle.SampleBuilds"
 
 tasks.test {
+    description = "Runs the tests that build no sample consumer."
+    useJUnit { excludeCategories(sampleBuildsCategory) }
+}
+
+tasks.register<Test>("sampleBuildTest") {
     description = "Builds sample consumers that apply each plugin as published to the repository of this checkout."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnit { includeCategories(sampleBuildsCategory) }
     forkEvery = testClassesPerSampleBuildDaemon
     systemProperty("conventions.sampleBuildDaemonMetaspace", sampleBuildDaemonMetaspace)
     dependsOn(

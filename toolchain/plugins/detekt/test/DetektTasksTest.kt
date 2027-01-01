@@ -12,6 +12,8 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import org.jetbrains.amper.plugins.CompilationType.Main
+import org.jetbrains.amper.plugins.Platform.Android
 
 class DetektTasksTest {
     private val project = createTempDirectory().toRealPath()
@@ -164,6 +166,22 @@ class DetektTasksTest {
             "potential-bugs:\n  UnsafeCallOnNullableType:\n    excludes: []\n",
         )
         assertContains(library.findings(), "testJvm: test@jvm/app/FirstTest.kt UnsafeCallOnNullableType")
+    }
+
+    @Test
+    fun `tests that drive an app may force a value, also if the project excludes only its test folders`() {
+        val walk = module(listOf(SourceSet(Android, Main, "src")))
+        walk.writeForProject(
+            "config/detekt/detekt.yml",
+            "potential-bugs:\n  UnsafeCallOnNullableType:\n    excludes: ['**/test/**']\n",
+        )
+        walk.write("src/app/Walk.kt", "package app\n\nfun first(text: String?): Char = text!![0]\n")
+
+        walk.write("module.yaml", "product: android/test\n")
+        assertEquals(listOf("main: src/app/Walk.kt UnsafeCallOnNullableType"), walk.findings())
+
+        walk.write("module.yaml", "product: android/test\ntestedApp: ../app\n")
+        assertEquals(emptyList(), walk.findings())
     }
 
     @Test

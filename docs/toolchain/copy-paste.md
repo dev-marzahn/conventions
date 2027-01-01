@@ -22,6 +22,8 @@ plugins:
   copy-paste: enabled
 ```
 
+Leave it out of modules with the product `android/test`: their tests are in `src`, so the check would read them.
+
 `./kotlin check` runs it with the other checks, and `./kotlin check copyPaste` runs it alone. It fails on each match
 outside the baseline and lists all copies by file and starting line:
 
@@ -44,8 +46,8 @@ It replaces `config/cpd/baseline.txt` in every module that enables the plugin. F
 Commit the files.
 
 A baseline that Gradle's `cpdBaseline` wrote works unchanged when each Gradle source set moves to its own folder of the
-Kotlin Toolchain, such as `src/commonMain/kotlin` to `src` and `src/jvmMain/kotlin` to `src@jvm`. The check reads the
-files in Gradle's order and compares the paths without the source folder they start with:
+Kotlin Toolchain, such as `src/commonMain/kotlin` to `src` and `src/jvmMain/kotlin` to `src@jvm`. Gradle may write
+it before or after the move. The check compares the paths without the source folder they start with:
 
 | Left out of the path | Examples |
 | --- | --- |

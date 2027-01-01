@@ -25,7 +25,7 @@ printf '1\nx\n' >src/main/Old.kt
 mkdir src/core
 git mv src/main/Moved.kt src/core/Moved.kt
 lines src/main/App.kt 5
-lines README.md 3
+lines web/docs.ts 3
 printf '%s\n' 'gen/Marked.kt linguist-generated' 'gen/True.kt linguist-generated=true' \
   'gen/Kept.kt linguist-generated=false' >.gitattributes
 lines gen/Kept.kt 2
@@ -34,7 +34,8 @@ printf '\0\1\2\n\0' >assets/logo.png
 for left_out in src/test/kotlin/T.kt tests/t.py app/src/commonTest/kotlin/C.kt web/__tests__/z.js web/a.test.ts \
   web/b.spec.ts go/x_test.go lib/generated/G.kt gen/Marked.kt gen/True.kt yarn.lock web/package-lock.json \
   web/pnpm-lock.yaml bun.lockb go.sum gradle.lockfile Cargo.lock ui/golden/a.txt ui/goldens/b.txt c.golden \
-  web/__snapshots__/d.txt ui/snapshots/e.txt f.snap db/schema.sql docs/guide.md; do
+  web/__snapshots__/d.txt ui/snapshots/e.txt f.snap README.md web/README.md docs/logo.svg \
+  web/docs/guide/example.ts db/schema.sql config/app.yaml; do
   lines "$left_out" 7
 done
 commit head
@@ -45,7 +46,7 @@ failed=0
 fail() { echo "FAIL: $*" >&2; failed=1; }
 run() {
   status=0
-  output=$(printf '*.sql\ndocs/**' | "$count" "$base" "$head" "$1" "$2") || status=$?
+  output=$(printf '*.sql\nconfig/**' | "$count" "$base" "$head" "$1" "$2") || status=$?
 }
 
 expected_table='| Lines | File |
@@ -53,7 +54,7 @@ expected_table='| Lines | File |
 | 5 | `src/main/App.kt` |
 | 4 | `src/main/Old.kt` |
 | 3 | `.gitattributes` |
-| 3 | `README.md` |
+| 3 | `web/docs.ts` |
 | 2 | `gen/Kept.kt` |'
 
 run 17 false
@@ -77,7 +78,7 @@ grep -qF '**17** changed lines of code, over the limit of 16; passes because the
 status=0
 output=$("$count" "$base" "$head" 17 false </dev/null) || status=$?
 [ "$status" -eq 1 ] || fail "31 lines without the caller's globs exit $status"
-{ grep -qF '| 7 | `db/schema.sql` |' <<<"$output" && grep -qF '| 7 | `docs/guide.md` |' <<<"$output"; } ||
+{ grep -qF '| 7 | `db/schema.sql` |' <<<"$output" && grep -qF '| 7 | `config/app.yaml` |' <<<"$output"; } ||
   fail "without the caller's globs, the files they match are not counted"
 
 for bad_limit in 1500.5 abc '' -1; do

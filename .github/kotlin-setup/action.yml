@@ -27,10 +27,8 @@ runs:
           !~/.cache/JetBrains/Kotlin/cli
           !~/.cache/JetBrains/Kotlin/fus
           !~/.cache/JetBrains/Kotlin/telemetry
-        key: kotlin-${{ steps.digests.outputs.version }}-downloads-${{ steps.digests.outputs.dependencies }}-${{ github.job }}
-        restore-keys: |
-          kotlin-${{ steps.digests.outputs.version }}-downloads-${{ steps.digests.outputs.dependencies }}-
-          kotlin-${{ steps.digests.outputs.version }}-downloads-
+        key: kotlin-${{ steps.digests.outputs.version }}-downloads-${{ steps.digests.outputs.dependencies }}
+        restore-keys: kotlin-${{ steps.digests.outputs.version }}-downloads-
     - name: Restore the build results
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
@@ -38,8 +36,8 @@ runs:
           ${{ inputs.working-directory }}/build/*
           !${{ inputs.working-directory }}/build/logs
           !${{ inputs.working-directory }}/build/temp
-        key: kotlin-${{ steps.digests.outputs.version }}-results-${{ github.job }}-${{ steps.digests.outputs.inputs }}
-        restore-keys: kotlin-${{ steps.digests.outputs.version }}-results-${{ github.job }}-
+        key: kotlin-${{ steps.digests.outputs.version }}-results-${{ steps.digests.outputs.inputs }}
+        restore-keys: kotlin-${{ steps.digests.outputs.version }}-results-
     - name: Give each source file a time that follows from its content
       shell: bash
       working-directory: ${{ inputs.working-directory }}

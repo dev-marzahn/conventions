@@ -2,6 +2,7 @@
 
 package dev.marzahn.conventions.rules
 
+import com.intellij.psi.PsiField
 import dev.detekt.api.Config
 import dev.detekt.api.Entity
 import dev.detekt.api.Finding
@@ -23,7 +24,10 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaClassLikeSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassifierSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaEnumEntrySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaJavaFieldSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSyntheticJavaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.markers.KaNamedSymbol
 import org.jetbrains.kotlin.analysis.api.types.KaIntersectionType
@@ -105,15 +109,13 @@ class NewApi(config: Config) :
         member: KaCallableSymbol,
         receiver: KaType?,
     ): Requirement? {
-        val declaredOwner = member.ownerClassId?.jvmOwner
-            ?.takeIf { it in database && it != "android/os/Build\$VERSION_CODES" }
-            ?: return null
+        val declaredOwner = member.ownerClassId?.jvmOwner?.takeIf { it in database } ?: return null
         val signature = session.signature(member)
-        val owners = receiver
-            ?.takeUnless { member is KaConstructorSymbol }
-            ?.let { with(session) { platformOwners(it) } }
-            ?.takeIf { it.isNotEmpty() }
-            ?: listOf(declaredOwner)
+        val owners = when {
+            member.isCopiedIntoCaller || member.mayBeBackported(declaredOwner, signature) -> emptyList()
+            receiver == null || member.needsNoInstance -> listOf(declaredOwner)
+            else -> with(session) { platformOwners(receiver) }.ifEmpty { listOf(declaredOwner) }
+        }
         return owners
             .mapNotNull { owner -> database.since(owner, signature)?.let { Requirement("$owner.$signature", it) } }
             .minByOrNull { it.api }
@@ -145,6 +147,12 @@ class NewApi(config: Config) :
         }
 }
 
+private val BACKPORTED_BUILD_MEMBERS = setOf(
+    "android/os/Build.getMajorSdkVersion(I)I",
+    "android/os/Build.getMinorSdkVersion(I)I",
+    "android/os/Build\$VERSION.SDK_INT_FULL",
+)
+
 private data class ReferencedMember(val symbol: KaCallableSymbol, val receiver: KaType? = null)
 
 private data class Requirement(val member: String, val api: Double) {
@@ -171,6 +179,21 @@ private val ClassId.jvmOwner: String
     get() = (JavaToKotlinClassMap.mapKotlinToJava(asSingleFqName().toUnsafe()) ?: this)
         .asString()
         .replace('.', '$')
+
+private val KaCallableSymbol.isCopiedIntoCaller: Boolean
+    get() = this is KaJavaFieldSymbol && isStatic && (psi as? PsiField)?.computeConstantValue() != null
+
+private fun KaCallableSymbol.mayBeBackported(owner: String, signature: String): Boolean =
+    "$owner.$signature" in BACKPORTED_BUILD_MEMBERS ||
+        this is KaNamedFunctionSymbol && isStatic && owner.startsWith("java/")
+
+private val KaCallableSymbol.needsNoInstance: Boolean
+    get() = when (this) {
+        is KaJavaFieldSymbol -> isStatic
+        is KaNamedFunctionSymbol -> isStatic
+        is KaEnumEntrySymbol, is KaConstructorSymbol -> true
+        else -> false
+    }
 
 private val KaSimpleCall<*, *>.referenced: ReferencedMember
     get() = ReferencedMember(symbol, dispatchReceiver?.type)
