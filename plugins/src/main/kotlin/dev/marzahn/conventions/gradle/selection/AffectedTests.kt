@@ -8,6 +8,7 @@ import dev.marzahn.conventions.gradle.WriteTextFile
 import dev.marzahn.conventions.gradle.impact.ModuleClasses
 import dev.marzahn.conventions.gradle.impact.TestImpactTask
 import dev.marzahn.conventions.testing.SELECTED_TESTS_PROPERTY
+import dev.marzahn.conventions.testing.selection.TestRunHistory
 import java.io.File
 import java.util.concurrent.Callable
 import org.gradle.api.Project
@@ -83,7 +84,7 @@ internal fun Project.registerTestTimeReport() {
         historyDirectory.set(
             layout.dir(
                 gitDirectoryAndPathInRepository.map { (gitDirectory, pathInRepository) ->
-                    rootDirectory.resolve(gitDirectory).resolve("affected-check/test-runs").resolve(pathInRepository)
+                    TestRunHistory.directoryIn(rootDirectory.resolve(gitDirectory), pathInRepository)
                 },
             ),
         )

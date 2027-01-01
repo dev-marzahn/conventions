@@ -3,8 +3,10 @@ kotlin = "2.5.0"
 detekt = "2.0.0-alpha.8"
 
 [libraries]
+asm-commons = { module = "org.ow2.asm:asm-commons", version = "9.11" }
 assertj = { module = "org.assertj:assertj-core", version = "3.27.7" }
 bcpg = { module = "org.bouncycastle:bcpg-jdk18on", version = "1.87" }
+junit-bom = { module = "org.junit:junit-bom", version = "5.14.5" }
 junit-console = { module = "org.junit.platform:junit-platform-console-standalone", version = "6.1.3" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.11.0" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version = "3.6.3" }

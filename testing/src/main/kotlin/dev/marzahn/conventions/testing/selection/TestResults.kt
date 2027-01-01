@@ -13,7 +13,7 @@ data class FailedTestClass(val testClass: ModuleTestClass, val reached: ChangeRe
 
 data class TestResults(
     val moduleOfEachProcess: List<String>,
-    val spanByClass: Map<ModuleTestClass, TimeSpan>,
+    val spans: List<TestClassSpan>,
     val failures: List<FailedTestClass>,
 ) {
     companion object {
@@ -22,7 +22,7 @@ data class TestResults(
             val results = records.sorted().map(::readOneProcess)
             return TestResults(
                 moduleOfEachProcess = results.flatMap { it.moduleOfEachProcess },
-                spanByClass = results.flatMap { it.spanByClass.entries }.associate { it.toPair() },
+                spans = results.flatMap { it.spans },
                 failures = results.flatMap { it.failures },
             )
         }
@@ -34,9 +34,9 @@ data class TestResults(
             val module = lines.first()
             return TestResults(
                 moduleOfEachProcess = listOf(module),
-                spanByClass = lines.drop(1).associate { line ->
+                spans = lines.drop(1).map { line ->
                     val (startMillis, endMillis, name) = line.split('\t')
-                    ModuleTestClass(module, name) to TimeSpan(startMillis.toLong(), endMillis.toLong())
+                    TestClassSpan(ModuleTestClass(module, name), TimeSpan(startMillis.toLong(), endMillis.toLong()))
                 },
                 failures = directory.listFiles { file -> file.name.startsWith(FAILURE_FILE_PREFIX) }.orEmpty().sorted()
                     .map { parseFailure(module, it.readText()) },
@@ -58,11 +58,11 @@ class TestProcessResults(resultsOfAllProcesses: File, private val module: String
     private val directory = resultsOfAllProcesses.resolve("$module-${UUID.randomUUID()}")
         .also { Files.createDirectories(it.toPath()) }
 
-    fun write(spanByClass: Map<ModuleTestClass, TimeSpan>, failures: List<FailedTestClass>) {
+    fun write(spans: List<TestClassSpan>, failures: List<FailedTestClass>) {
         failures.forEachIndexed { index, (testClass, reached, message) ->
             directory.resolve("$FAILURE_FILE_PREFIX$index.txt").writeText("$reached\t${testClass.name}\n$message")
         }
-        val times = spanByClass.entries.joinToString("") { (testClass, span) ->
+        val times = spans.joinToString("") { (testClass, span) ->
             listOf(span.startMillis, span.endMillis, testClass.name).joinToString("\t", postfix = "\n")
         }
         directory.resolve(TIMES_WRITTEN_LAST).writeText("$module\n$times")

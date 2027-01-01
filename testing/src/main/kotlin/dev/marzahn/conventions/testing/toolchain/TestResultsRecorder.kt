@@ -3,6 +3,7 @@ package dev.marzahn.conventions.testing.toolchain
 import dev.marzahn.conventions.testing.selection.ChangeReachesTest
 import dev.marzahn.conventions.testing.selection.FailedTestClass
 import dev.marzahn.conventions.testing.selection.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.TestClassSpan
 import dev.marzahn.conventions.testing.selection.TestFailure
 import dev.marzahn.conventions.testing.selection.TestProcessResults
 import dev.marzahn.conventions.testing.selection.TimeSpan
@@ -23,7 +24,7 @@ internal class TestResultsRecorder(
     private val module = File("").absoluteFile.name
     private val results = TestProcessResults(resultsDirectory, module)
     private val startMillisByTest = ConcurrentHashMap<TestIdentifier, Long>()
-    private val spanByClass = ConcurrentHashMap<ModuleTestClass, TimeSpan>()
+    private val spans = ConcurrentLinkedQueue<TestClassSpan>()
     private val classesWithATestRun = ConcurrentHashMap.newKeySet<ModuleTestClass>()
     private val failures = ConcurrentLinkedQueue<TestFailure>()
     private lateinit var testPlan: TestPlan
@@ -41,7 +42,7 @@ internal class TestResultsRecorder(
         if (testClass != null) {
             if (test.isTest) classesWithATestRun += testClass
             val span = TimeSpan(startMillisByTest.getValue(test), System.currentTimeMillis())
-            spanByClass.merge(testClass, span, TimeSpan::plus)
+            spans += TestClassSpan(testClass, span)
         }
         if (result.status == TestExecutionResult.Status.FAILED) {
             val failure = result.throwable.orElse(null)
@@ -55,7 +56,7 @@ internal class TestResultsRecorder(
 
     override fun testPlanExecutionFinished(testPlan: TestPlan) {
         results.write(
-            spanByClass = spanByClass.filterKeys(classesWithATestRun::contains),
+            spans = spans.filter { it.testClass in classesWithATestRun },
             failures = if (failures.isEmpty()) emptyList() else judge(failures.groupBy { it.testClass }),
         )
     }

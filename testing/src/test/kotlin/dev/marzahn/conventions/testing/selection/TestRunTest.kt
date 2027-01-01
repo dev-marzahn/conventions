@@ -21,10 +21,10 @@ class TestRunTest {
     @Test
     fun `a run takes from the first test's start to the last one's end over all modules, gaps included`() {
         val run = TestRun.of(
-            mapOf(
-                ModuleTestClass(":data", "StoreTest") to TimeSpan(startMillis = 5_000, endMillis = 7_000),
-                ModuleTestClass(":app", "ScreenTest") to TimeSpan(startMillis = 6_000, endMillis = 6_500),
-                ModuleTestClass(":app", "PagerTest") to TimeSpan(startMillis = 9_000, endMillis = 12_000),
+            listOf(
+                TestClassSpan(ModuleTestClass(":data", "StoreTest"), TimeSpan(startMillis = 5_000, endMillis = 7_000)),
+                TestClassSpan(ModuleTestClass(":app", "ScreenTest"), TimeSpan(startMillis = 6_000, endMillis = 6_500)),
+                TestClassSpan(ModuleTestClass(":app", "PagerTest"), TimeSpan(startMillis = 9_000, endMillis = 12_000)),
             ),
         )
 
@@ -37,7 +37,7 @@ class TestRunTest {
 
     @Test
     fun `a build in which no test ran is no run`() {
-        assertNull(TestRun.of(emptyMap()))
+        assertNull(TestRun.of(emptyList()))
     }
 
     @Test

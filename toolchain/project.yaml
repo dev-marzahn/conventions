@@ -1,6 +1,8 @@
 modules:
   - plugins/*
   - samples/*
+  - testing
 
 plugins:
+  - //plugins/test-tiers
   - //plugins/wildcard-imports

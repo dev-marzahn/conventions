@@ -89,7 +89,15 @@ the consumer at `mavenLocal()` with version `dev`.
 
 `toolchain/` is a project of its own, built without Gradle by a
 [fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain).
-The Gradle build doesn't read it. Run it from its folder:
+The two builds share these files:
+
+| What | Where it is | Who else reads it |
+| --- | --- | --- |
+| The versions | `gradle/libs.versions.toml` | `toolchain/gradle/libs.versions.toml` links to it |
+| The code of the `testing` artifact | `testing/src/main` | `toolchain/testing/src/main` links to it |
+
+A change to one of them can break both builds, so check both. Run the project
+in `toolchain/` from its folder:
 
 ```sh
 cd toolchain
@@ -115,13 +123,17 @@ license.
 | --- | --- |
 | A plugin | `plugins/<name>/`, and its line under `plugins` in `project.yaml` |
 | The modules every plugin is tried on: a JVM library, an Android app and a multiplatform library | `samples/jvm-library/`, `samples/android-app/`, `samples/kmp-library/` |
-| A module only one plugin needs | `samples/<plugin name>/` |
+| A module only one plugin needs | `samples/<plugin name>-sample/`, since two modules can't have the same folder name |
 | The docs of a plugin | `docs/toolchain/<plugin name>.md`, from the repo's root |
 
 `project.yaml` finds the modules in `plugins/` and `samples/` by itself. A
 plugin runs only on the modules that enable it, under `plugins` in their
 `module.yaml`. `plugins/wildcard-imports` is a small example: its check fails
 on a Kotlin file that imports a whole package.
+
+Each module with tests needs `testing`
+[in its test dependencies](docs/toolchain/test-tiers.md#adding-it), or as a
+dependency. Otherwise `./kotlin do fast-check` fails and names the module.
 
 To run the project on a fork built from source, clone the fork with its whole
 history and call its `kotlin-from-sources` in place of `./kotlin`. It builds

@@ -13,30 +13,23 @@ import org.junit.platform.engine.TestDescriptor
 import org.junit.platform.launcher.TagFilter
 import org.junit.platform.launcher.TestExecutionListener
 
-private const val TESTS = "CONVENTIONS_TESTS"
-private const val CHANGED_FILES = "CONVENTIONS_CHANGED_FILES"
-private const val TEST_RESULTS = "CONVENTIONS_TEST_RESULTS"
-
-private enum class RequestedTests(val value: String?) {
-    FAST(null),
-    AFFECTED("affected"),
-    HEAVY("heavy"),
-}
-
 internal class RequestedTestProcess(environment: Map<String, String>) : TestProcess {
     private val testsInReach: Result<TestsInReach> by lazy {
         runCatching {
-            val changedFiles = environment[CHANGED_FILES]
-                ?: error("$CHANGED_FILES names no file, so nothing tells what changed.")
+            val changedFiles = environment[CHANGED_FILES_VARIABLE]
+                ?: error("$CHANGED_FILES_VARIABLE names no file, so nothing tells what changed.")
             TestsInReach.of(File(changedFiles))
         }
     }
 
     override val recorder: TestExecutionListener? =
-        environment[TEST_RESULTS]?.let { TestResultsRecorder(File(it)) { testsInReach } }
+        environment[TEST_RESULTS_VARIABLE]?.let { TestResultsRecorder(File(it)) { testsInReach } }
 
-    private val tests = RequestedTests.entries.singleOrNull { it.value == environment[TESTS] }
-        ?: error("$TESTS is ${environment[TESTS]}. Set it to affected or heavy, or unset it for the fast tests.")
+    private val tests = RequestedTests.entries.singleOrNull { it.value == environment[TESTS_VARIABLE] }
+        ?: error(
+            "$TESTS_VARIABLE is ${environment[TESTS_VARIABLE]}. " +
+                "Set it to affected or heavy, or unset it for the fast tests.",
+        )
 
     override val selection: Filter<TestDescriptor> = when (tests) {
         RequestedTests.FAST -> fastTests()

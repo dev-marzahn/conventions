@@ -37,6 +37,11 @@ class TestRunHistory(private val directory: File) {
 
     private fun filesEndingIn(extension: String): List<File> =
         directory.listFiles { file -> file.extension == extension }.orEmpty().toList()
+
+    companion object {
+        fun directoryIn(gitDirectory: File, pathInRepository: String): File =
+            gitDirectory.resolve("affected-check/test-runs").resolve(pathInRepository)
+    }
 }
 
 private fun format(run: TestRun): String {

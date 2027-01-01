@@ -26,12 +26,12 @@ val junitConsole = configurations.dependencyScope("junitConsole")
 val junitConsoleClasspath = configurations.resolvable("junitConsoleClasspath") { extendsFrom(junitConsole.get()) }
 
 dependencies {
-    compileOnly(platform(conventions.junit.bom))
+    compileOnly(platform(libs.junit.bom))
     compileOnly(conventions.junit.platform.launcher)
     compileOnly("org.junit.jupiter:junit-jupiter-api")
-    implementation("org.ow2.asm:asm-commons:9.11")
+    implementation(libs.asm.commons)
     implementation(libs.snakeyaml.engine)
-    testImplementation(platform(conventions.junit.bom))
+    testImplementation(platform(libs.junit.bom))
     testImplementation(conventions.junit.platform.launcher)
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.junit.vintage:junit-vintage-engine")

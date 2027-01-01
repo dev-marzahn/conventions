@@ -110,11 +110,11 @@ class AffectedTestsWithoutGradleTest {
                 ModuleTestClass("app", "WindowTest"),
                 ModuleTestClass("app", "ClockTest"),
             ),
-            results.spanByClass.keys,
+            results.spans.mapTo(mutableSetOf()) { it.testClass },
         )
-        val clockSpan = results.spanByClass.getValue(ModuleTestClass("app", "ClockTest"))
+        val clockSpans = results.spans.filter { it.testClass.name == "ClockTest" }.map { it.span }
         val ranAtMillis = appRun.output.substringAfter("ClockTest ran at ").substringBefore('.').toLong()
-        assertContains(clockSpan.startMillis..clockSpan.endMillis, ranAtMillis)
+        clockSpans.forEach { assertContains(it.startMillis..it.endMillis, ranAtMillis) }
         assertEquals(
             setOf(
                 failureOf("ScreenTest", ChangeReachesTest.YES, "failsOnTheStore: lost rows"),
@@ -129,7 +129,7 @@ class AffectedTestsWithoutGradleTest {
     fun `a run that selects no test leaves a record too`() {
         sample.runTests("app", recorded + sample.affectedBy("data/src/Unused.kt"))
 
-        assertEquals(TestResults(listOf("app"), emptyMap(), emptyList()), TestResults.readAll(resultsDirectory))
+        assertEquals(TestResults(listOf("app"), emptyList(), emptyList()), TestResults.readAll(resultsDirectory))
     }
 
     @Test
@@ -191,7 +191,7 @@ class AffectedTestsWithoutGradleTest {
 
         val nestingTest = ModuleTestClass("console", "NestingTest")
         assertEquals(listOf("console"), results.moduleOfEachProcess)
-        assertEquals(setOf(nestingTest), results.spanByClass.keys)
+        assertEquals(setOf(nestingTest), results.spans.mapTo(mutableSetOf()) { it.testClass })
         assertEquals(
             listOf(
                 FailedTestClass(

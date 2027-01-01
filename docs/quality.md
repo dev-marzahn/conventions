@@ -493,6 +493,9 @@ their class path picks the tier. The environment variable `CONVENTIONS_TESTS` of
 To run a heavy test there, set `CONVENTIONS_TESTS=heavy` in the run configuration. A value
 that isn't in the table fails the run.
 
+In a project built with the fork of the Kotlin Toolchain, [the plugin `test-tiers`](toolchain/test-tiers.md) has
+commands that set these variables.
+
 Two more variables each hold an absolute path:
 
 - `CONVENTIONS_CHANGED_FILES`: the file that lists the changed files. `affected` fails without it, and the results can't

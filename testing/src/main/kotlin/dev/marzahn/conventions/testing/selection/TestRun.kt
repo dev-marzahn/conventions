@@ -14,23 +14,35 @@ private val TENTH_OF_A_SECOND = 100.milliseconds
 
 data class TimeSpan(val startMillis: Long, val endMillis: Long) {
     val duration: Duration get() = (endMillis - startMillis).milliseconds
-
-    operator fun plus(other: TimeSpan) =
-        TimeSpan(minOf(startMillis, other.startMillis), maxOf(endMillis, other.endMillis))
 }
+
+data class TestClassSpan(val testClass: ModuleTestClass, val span: TimeSpan)
 
 data class TestClassTime(val testClass: ModuleTestClass, val time: Duration)
 
 data class TestRun(val span: TimeSpan, val slowestClasses: List<TestClassTime>) {
     companion object {
-        fun of(spanByClass: Map<ModuleTestClass, TimeSpan>): TestRun? {
-            val span = spanByClass.values.reduceOrNull(TimeSpan::plus) ?: return null
-            val slowestClasses = spanByClass.map { (testClass, span) -> TestClassTime(testClass, span.duration) }
+        fun of(spans: Collection<TestClassSpan>): TestRun? {
+            if (spans.isEmpty()) return null
+            val slowestClasses = spans.groupBy({ it.testClass }, { it.span })
+                .map { (testClass, spansOfClass) -> TestClassTime(testClass, spansOfClass.timeWithoutGaps()) }
                 .sortedByDescending { it.time }
                 .take(CLASSES_WORTH_NAMING)
-            return TestRun(span, slowestClasses)
+            return TestRun(
+                TimeSpan(spans.minOf { it.span.startMillis }, spans.maxOf { it.span.endMillis }),
+                slowestClasses,
+            )
         }
     }
+}
+
+private fun List<TimeSpan>.timeWithoutGaps(): Duration {
+    var countedUntil = Long.MIN_VALUE
+    return sortedBy { it.startMillis }.sumOf { (startMillis, endMillis) ->
+        val notYetCounted = maxOf(endMillis - maxOf(startMillis, countedUntil), 0L)
+        countedUntil = maxOf(countedUntil, endMillis)
+        notYetCounted
+    }.milliseconds
 }
 
 fun describeP90Of(runs: List<TestRun>): String {

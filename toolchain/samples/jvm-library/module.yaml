@@ -1,5 +1,8 @@
 product: jvm/lib
 
+test-dependencies:
+  - //testing
+
 settings:
   jvm:
     release: 17
