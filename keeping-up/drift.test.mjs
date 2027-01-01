@@ -255,6 +255,105 @@ test("a consumer pinning a stale inline flow-mapping action alongside a current 
   assert.match(multiKey.message, /\.github\/workflows\/release\.yml pins 100\.9\.0/);
 });
 
+const projectAt = (version) => ({
+  "project.yaml": [
+    "modules:",
+    "  - app",
+    "catalogs:",
+    "  conventions:",
+    `    from: com.github.dev-marzahn.conventions:catalog:${version} # one release for every pin`,
+    "    repository: https://dev-marzahn.github.io/conventions/maven",
+    "",
+  ].join("\n"),
+});
+
+test("an app on the Kotlin Toolchain is judged by the catalog it imports in project.yaml", () => {
+  assert.deepEqual(drift(consumer(projectAt("101.0.0"))), {
+    ok: true,
+    message: "project.yaml pins 101.0.0, the newest release.",
+  });
+  assert.deepEqual(drift(consumer(projectAt("100.9.0"))), {
+    ok: false,
+    message: "project.yaml pins 100.9.0, superseded for 8 of 7 allowed days; the newest release is 101.0.0.",
+  });
+  assert.deepEqual(drift(consumer(projectAt("102.0.0"))), {
+    ok: false,
+    message: "project.yaml pins 102.0.0, which is no release.",
+  });
+});
+
+test("with Gradle files beside those of the Kotlin Toolchain the oldest pin decides, whichever file holds it", () => {
+  const nested = (files) => Object.fromEntries(Object.entries(files).map(([path, text]) => [`apps/desktop/${path}`, text]));
+  const staleProject = drift(consumer({ ...catalogAt("101.0.0"), ...nested(projectAt("100.9.0")) }));
+  assert.equal(staleProject.ok, false);
+  assert.match(staleProject.message, /^apps\/desktop\/project\.yaml pins 100\.9\.0/);
+
+  const staleGradle = drift(consumer({ ...catalogAt("100.9.0"), ...nested(projectAt("101.0.0")) }));
+  assert.equal(staleGradle.ok, false);
+  assert.match(staleGradle.message, /^settings\.gradle\.kts pins 100\.9\.0/);
+});
+
+test("a stale artifact counts in every form a Kotlin Toolchain file can name it", () => {
+  const stale = "com.github.dev-marzahn.conventions:testing:100.9.0";
+  const forms = {
+    "list item": `test-dependencies:\n  - ${stale}\n`,
+    "item with a scope": `dependencies:\n  - ${stale}: exported\n`,
+    "item with attributes": `dependencies:\n  - ${stale}:\n      scope: compile-only\n`,
+    "item with an explicit key": `dependencies:\n  - ? ${stale}\n    : exported\n`,
+    "quoted item": `dependencies:\n  - "${stale}"\n`,
+    "value of a key": `dependencies:\n  - bom: ${stale}\n`,
+    "value on its own line": `dependencies:\n  - bom:\n      ${stale}\n`,
+    "folded item": `dependencies:\n  - >-\n    ${stale}\n`,
+    "folded value": `dependencies:\n  - bom: >-\n      ${stale}\n`,
+    "folded item above a comment": `dependencies:\n  - >-\n      ${stale}\n    # note\n`,
+    "folded value above a comment": `dependencies:\n  - bom: >-\n        ${stale}\n      # note\n`,
+    "flow list": `dependencies: [ com.example:library:1.0.0, ${stale} ]\n`,
+    "flow list item with a scope": `dependencies: [ ${stale}: exported ]\n`,
+    "flow list item with attributes": `dependencies: [ ${stale}: { scope: compile-only } ]\n`,
+    "flow list over several lines": `dependencies: [\n  com.example:library:1.0.0: exported,\n  ${stale}: exported,\n]\n`,
+    "flow list value of a key": `dependencies: [ bom: ${stale} ]\n`,
+    "flow list item with an explicit key": `dependencies: [ ? ${stale} : exported ]\n`,
+    "quoted flow list item with a scope": `dependencies: [ "${stale}": exported ]\n`,
+    "flow map key": `dependencies:\n  - { ${stale}: exported }\n`,
+    "flow map value": `dependencies: [{ bom: '${stale}' }]\n`,
+  };
+  for (const [form, text] of Object.entries(forms)) {
+    const result = drift(consumer({ ...projectAt("101.0.0"), "app/module.yaml": text }));
+    assert.match(result.message, /^app\/module\.yaml pins 100\.9\.0/, form);
+  }
+  const template = drift(consumer({ ...projectAt("101.0.0"), "common.module-template.yaml": forms["list item"] }));
+  assert.match(template.message, /^common\.module-template\.yaml pins 100\.9\.0/);
+
+  const currentInAFlowList = forms["flow list item with attributes"].replace("100.9.0", "101.0.0");
+  assert.deepEqual(drift(consumer({ "module.yaml": currentInAFlowList })), {
+    ok: true,
+    message: "module.yaml pins 101.0.0, the newest release.",
+  });
+});
+
+test("comments, longer text and other files of a Kotlin Toolchain project do not count as pins", () => {
+  const stale = "com.github.dev-marzahn.conventions:catalog:100.0.0";
+  const dir = consumer({
+    ...projectAt("101.0.0"),
+    "app/module.yaml": [
+      `# from: ${stale}`,
+      "product: jvm/app",
+      `description: pinned to ${stale} before`,
+      "dependencies:",
+      `  - com.example:library:1.0.0 # not ${stale}`,
+      `  # - ${stale}`,
+      `  - com.example.${stale}`,
+      "notes: |",
+      "  The pin before this one:",
+      `  ${stale}`,
+      "",
+    ].join("\n"),
+    "app/resources/other.yaml": `from: ${stale}\n`,
+    "app/resources/my-module.yaml": `from: ${stale}\n`,
+  });
+  assert.deepEqual(drift(dir), { ok: true, message: "project.yaml pins 101.0.0, the newest release." });
+});
+
 test("another owner's .github/ path and local ./.github/ actions are ignored", () => {
   const dir = consumer({
     ...workflowAt("101.0.0"),
@@ -283,6 +382,11 @@ test("yamlUses extracts uses values across block, flow, quoted and scalar YAML s
     [
       "folded block scalar hides fake uses while sibling counts",
       `steps:\n  - run: >-\n      uses: ${pin}\n    uses: ${pin}\n`,
+      [pin],
+    ],
+    [
+      "block scalar with an indentation indicator hides fake uses below its deeper first line",
+      `steps:\n  - run: |2\n          echo a\n      # text\n      uses: fake/action@1.0.0\n    uses: ${pin}\n`,
       [pin],
     ],
     [

@@ -1,4 +1,4 @@
-import dev.marzahn.conventions.buildlogic.androidSdk
+import dev.marzahn.conventions.buildlogic.passAndroidSdk
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -90,9 +90,5 @@ tasks.test {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     val repositoryPath = checkoutRepository.path
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dconventions.checkoutRepository=$repositoryPath") })
-    val sdk = androidSdk()
-    doFirst {
-        val sdkDir = sdk.orNull ?: error("Set ANDROID_HOME, or sdk.dir in local.properties, to build the Android samples.")
-        environment("ANDROID_HOME", sdkDir)
-    }
+    passAndroidSdk()
 }
