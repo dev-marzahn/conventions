@@ -1,3 +1,3 @@
 package dev.marzahn.conventions.gradle
 
-fun coldCacheMeasurement(): Int = 1
+fun coldCacheMeasurement(measurement: String): Int = measurement.length
