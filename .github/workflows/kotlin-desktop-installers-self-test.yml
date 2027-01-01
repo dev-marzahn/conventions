@@ -1,0 +1,137 @@
+name: Kotlin desktop installers self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: kotlin-desktop-installers-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  sample:
+    if: github.event.label.name == 'kotlin-desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-desktop-installers.yml
+    with:
+      app-name: sample
+      module: sample
+      version: 1.2.3+45.abcdef0
+      channel: canary
+      commit: ${{ github.event.pull_request.head.sha }}
+      working-directory: .github/kotlin-desktop-installers/samples
+  unchanged:
+    needs: sample
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-desktop-installers.yml
+    with:
+      app-name: sample
+      module: sample
+      version: 1.2.3+45.abcdef0
+      channel: canary
+      commit: ${{ github.event.pull_request.head.sha }}
+      working-directory: .github/kotlin-desktop-installers/samples
+  canary-dmgs:
+    name: Check the canary's dmgs
+    needs: unchanged
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: installers
+      - run: |
+          .github/kotlin-desktop-installers/tests/check-dmgs.sh installers 1.2.3+45.abcdef0 true \
+            sample-canary-macos-arm64.dmg sample-canary-macos-x64.dmg
+  release:
+    needs: canary-dmgs
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-desktop-installers.yml
+    with:
+      app-name: sample
+      module: sample
+      version: 1.2.3
+      channel: release
+      commit: ${{ github.event.pull_request.head.sha }}
+      working-directory: .github/kotlin-desktop-installers/samples
+  release-dmgs:
+    name: Check the release's dmgs
+    needs: release
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: installers
+      - run: |
+          .github/kotlin-desktop-installers/tests/check-dmgs.sh installers 1.2.3 false \
+            sample-1.2.3-macos-arm64.dmg sample-1.2.3-macos-x64.dmg
+  throwing:
+    if: github.event.label.name == 'kotlin-desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-desktop-installers.yml
+    with:
+      app-name: throwing
+      module: throwing
+      version: 1.2.3
+      channel: release
+      commit: ${{ github.event.pull_request.head.sha }}
+      working-directory: .github/kotlin-desktop-installers/samples
+  expected:
+    name: Only the broken app failed, for its own cause
+    needs: [canary-dmgs, release-dmgs, throwing]
+    if: ${{ !cancelled() && github.event.label.name == 'kotlin-desktop-installers-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANARY: ${{ needs.canary-dmgs.result }}
+      RELEASE: ${{ needs.release-dmgs.result }}
+    steps:
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          failed=0
+          complain() { echo "::error::$*"; failed=1; }
+          read_log_of() {
+            local conclusion=$2 job
+            caller="$1 on $platform"
+            job=$(jq -r --arg name "$1 / Build the $platform installers" --arg conclusion "$conclusion" \
+              '.jobs[] | select(.name == $name and .conclusion == $conclusion) | .id' jobs.json)
+            [ -n "$job" ] || { complain "$caller did not end in $conclusion"; : >job.log; return; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+          }
+          says() { grep -F -- "$1" job.log || complain "The log of $caller does not say: $1"; }
+          lacks() { ! grep -F -- "$1" job.log || complain "The log of $caller says: $1"; }
+
+          [ "$CANARY" = success ] || complain "The check of the canary's dmgs ended in $CANARY"
+          [ "$RELEASE" = success ] || complain "The check of the release's dmgs ended in $RELEASE"
+          for platform in macos-arm64 macos-x64; do
+            first_screen="sample-canary-$platform.dmg: the app drew its first screen after"
+            read_log_of sample success
+            says "$first_screen"
+            read_log_of unchanged success
+            says "$first_screen"
+            lacks 'Compilation successful'
+            lacks 'Downloading '
+            read_log_of throwing failure
+            says "##[error]throwing-1.2.3-$platform.dmg: the app failed: java.lang.VerifyError: planted on the first frame"
+          done
+          exit "$failed"

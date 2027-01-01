@@ -31,6 +31,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `kotlin-smoke.yml` | Does the same for [an app on the Kotlin Toolchain](#a-smoke-job-with-the-kotlin-toolchain) | `contents: read` |
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux, checks the classes of the app in each and starts it | `contents: read` |
+| `kotlin-desktop-installers.yml` | Builds the two dmgs of [a desktop app on the Kotlin Toolchain](#dmgs-with-the-kotlin-toolchain), checks the classes of the app in each and starts it | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary, nightly or promotion whose job never got a runner | `actions: write`, `checks: read` |
 | `docker-images.yml` | Builds the [Docker images](#docker-images) of a canary or nightly, checks them and pushes them without a tag | `contents: read`, `packages: write` |
 | `promote-docker-images.yml` | Puts the release's version on [the nightly's images](#promoting-an-image) | `actions: read`, `contents: read`, `packages: write` |
@@ -153,11 +154,14 @@ The required status check keeps its name.
 #### What is kept between runs
 
 A job that builds in `kotlin-check.yml`, [`kotlin-nightly.yml`](#a-nightly-with-the-kotlin-toolchain),
-[`kotlin-android-apk.yml`](#an-apk-with-the-kotlin-toolchain) or
-[`kotlin-smoke.yml`](#a-smoke-job-with-the-kotlin-toolchain) saves three caches when it succeeds. Each belongs to the
-exact `kotlin` script of the project, so a new version of the toolchain starts with none of them. The jobs share the
-toolchain and the downloads. The nightly's fast check also shares the build results of `kotlin-check.yml`, its device
-tests share theirs across the API levels, and every other job keeps build results of its own.
+[`kotlin-android-apk.yml`](#an-apk-with-the-kotlin-toolchain),
+[`kotlin-smoke.yml`](#a-smoke-job-with-the-kotlin-toolchain) or
+[`kotlin-desktop-installers.yml`](#dmgs-with-the-kotlin-toolchain) saves three caches when it succeeds. Each belongs to
+the exact `kotlin` script of the project, so a new version of the toolchain starts with none of them. Each also belongs
+to the machine's system and processor: Linux, a Mac with Apple silicon and an Intel Mac share none. On the same kind of
+machine, the jobs share the toolchain and the downloads. The nightly's fast check also shares the build results of
+`kotlin-check.yml`, its device tests share theirs across the API levels, and every other job keeps build results of its
+own.
 
 | Cache | A run starts from |
 | --- | --- |
@@ -1206,6 +1210,8 @@ In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, where a rele
 | [Heavy tests](toolchain/test-tiers.md) | no | no | yes | only as part of the nightly | `./kotlin do heavy-tests` |
 | [Device tests](#device-tests-with-the-kotlin-toolchain) | compiled, not run | no | yes, those of the module you name | only as part of the nightly | `./kotlin test -m <module>` |
 | [The walk](#a-smoke-job-with-the-kotlin-toolchain) on the shrunk app | compiled, not run | yes | yes, then random events | only as part of the nightly | `./kotlin test -m <walk-module> -v smoke` |
+| [The checks you name for the dmgs](#checks-before-the-dmg) | no | yes | yes | yes | `./kotlin check <name>` |
+| [The dmgs](#dmgs-with-the-kotlin-toolchain) build, and [the classes, the first screen and the signature of the app in each are checked](#what-is-checked-in-each-installer) | no | yes | yes | yes | `./kotlin package -m <module> --format=dmg`, which only builds one |
 
 `fastCheck`, `fast-check` and the check command also run on pushes to `main`, but no channel waits for that run.
 
@@ -3622,7 +3628,8 @@ For failures during the Gradle build, see [the plugin's signing cases](plugins.m
 `desktop-installers.yml` builds the installers of a Compose Desktop app from the app's own Gradle tasks. It is built for
 Gloriana and Tessera, its first callers. It publishes nothing: it uploads the installers, and any
 [extra files](#extra-files-with-the-installers) you name, as artifacts of the run, and the job that publishes the channel
-or the release attaches them.
+or the release attaches them. An app that builds with the Kotlin Toolchain calls
+[`kotlin-desktop-installers.yml`](#dmgs-with-the-kotlin-toolchain) instead.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -3986,6 +3993,124 @@ A build job fails and uploads nothing, its installers included, with one of thes
 | `extra-files takes paths of regular files that the build leaves, from the repository root. These are not: <paths>` | Correct the paths, or make the tasks you pass write the files on every system of the call |
 | `extra-files must each have a file name of their own. An installer or another extra file has the name of: <paths>` | Give each file a name that no other file in the job has. On macOS and Windows, names that differ only in upper and lower case clash too. |
 
+### DMGs with the Kotlin Toolchain
+
+`kotlin-desktop-installers.yml` builds the two dmgs of a desktop app that builds with
+[this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). It runs one job on GitHub's
+`macos-15` for Apple silicon and one on `macos-15-intel` for Intel Macs, each with a limit of 60 minutes. Each job runs
+`./kotlin package -m <module> --format=dmg`, then [checks the dmg](#what-is-checked-in-each-installer) and uploads it
+under the [same file and artifact names](#installer-names) as `desktop-installers.yml`. It builds no msi, deb or AppImage.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `app-name`, `version`, `channel`, `commit` | | The same as [for `desktop-installers.yml`](#desktop-installers) |
+| `module` | required | The name of the desktop module, as `./kotlin show modules` prints it |
+| `checks` | empty | The names of [checks to run before the dmg is built](#checks-before-the-dmg), one per line |
+| `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
+
+The desktop module's `module.yaml` needs the product `jvm/app` and these settings:
+
+```yaml
+product: jvm/app
+
+settings:
+  jvm:
+    desktopApp:
+      name: Example
+      jdkModules: [ java.instrument ]
+      macos:
+        bundleId: com.example.app
+```
+
+- `macos.bundleId` is required for a dmg.
+- `java.instrument` lets the job load the app's classes and see its first screen. If it is missing, the error names
+  `modules(...) in nativeDistributions`, its place in a Gradle build. Here it belongs in `jdkModules`.
+- `name` is the app's name on the Mac, by default the name of the module. The dmg's file name doesn't depend on it.
+
+The [toolchain's reference](https://github.com/dev-marzahn/kotlin-toolchain/blob/no-gradle/docs/src/reference/module.md#settingsjvmdesktopapp)
+lists the other settings.
+
+The build gets the version, without a leading `v`, in the environment variable `CONVENTIONS_VERSION` and the channel in
+`CONVENTIONS_CHANNEL`. The toolchain reads neither of them itself. Two plugins do:
+
+- `app-version` gives the dmg and the app's code [the version](toolchain/app-version.md#setting-the-version). Without it,
+  the app has the version in `settings.jvm.desktopApp.version`, by default `1.0.0`, in every channel.
+- `feature-flags` turns on [the channel's feature flags](toolchain/feature-flags.md#using-it).
+
+Both are [named in `project.yaml`](toolchain/plugins.md#naming-them-in-projectyaml) with the release you pin. In an app
+that is a single module, its `module.yaml` then enables them:
+
+```yaml
+plugins:
+  app-version: enabled
+  feature-flags: enabled
+```
+
+With more modules, the plugins' pages say which module enables which.
+
+In a canary or nightly, this job takes the place of `installers` in [the example](#installers-in-a-canary-or-nightly),
+and the job `publish` stays as it is there. For a nightly, set `channel: nightly`.
+
+```yaml
+  installers:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-desktop-installers.yml@X.Y.Z
+    with:
+      app-name: example
+      module: desktop-app
+      version: ${{ needs.version.outputs.version }}
+      channel: canary
+```
+
+In a [release](#installers-in-a-release), it is this job, and the jobs `check` and `release` stay as they are there:
+
+```yaml
+  installers:
+    needs: check
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-desktop-installers.yml@X.Y.Z
+    with:
+      app-name: example
+      module: desktop-app
+      version: ${{ needs.check.outputs.version }}
+      channel: release
+      commit: ${{ needs.check.outputs.commit }}
+```
+
+If a build leaves no dmg, or more than one, the job fails with
+`./kotlin package must leave one DMG of the module <module> in build/tasks, but left <n>`. A dmg of an earlier run
+doesn't count. For the errors of the checks, see [when an installer fails a check](#when-an-installer-fails-a-check).
+Where a remedy there names a task, an input or a setting of a Gradle build, do this instead:
+
+- **A module missing from `modules(...)`:** add it to `jdkModules`.
+- **`UnsupportedClassVersionError`:** the packaged runtime is made from the module's JDK. Set a newer one in
+  `settings.jvm.jdk.version` of its `module.yaml`, or use a version of the library for the older Java.
+- **`hdiutil could not open <file>`, again after a rerun:** run `./kotlin package -m <module> --format=dmg` on a Mac and
+  open the dmg it leaves in `build/tasks`. If that fails too, the cause is in the app or in how the toolchain makes the
+  dmg. If it opens, the cause is in the job's runner: compare the output with the log of the step `Build the dmg`.
+
+Each Mac keeps [caches of its own](#what-is-kept-between-runs).
+
+#### Checks before the dmg
+
+`./kotlin package` runs none of the project's checks. Name those that a dmg must not be built without in `checks`, in the
+canary, the nightly and the release:
+
+```yaml
+    with:
+      checks: |
+        detekt
+        copyPaste
+```
+
+Each job runs `./kotlin check` for one name after the other, on both Macs and with the version and channel of the dmg.
+At the first check that fails, the job fails and builds no dmg. It does the same at a name that the project doesn't
+have, with `Unknown check '<name>'` in the log of the step `Run the project's checks`. `./kotlin show checks` prints the
+names.
+
 ## Moving from release-workflows
 
 A caller of `dev-marzahn/release-workflows` changes only its `uses:` lines, to
@@ -4073,6 +4198,10 @@ leaves the others running, that a heavy run without a test fails, and that a com
 `.github/kotlin-android-apk/test.sh` does so for `kotlin-android-apk.yml`, with a throwaway key. It checks the files'
 names, version and signer, the missing secrets on each channel, and the builds that must upload nothing. It also needs
 a JDK, `openssl` and the Android SDK in `ANDROID_HOME`.
+`.github/kotlin-desktop-installers/test.sh` does so for `kotlin-desktop-installers.yml`, with `hdiutil`, `codesign` and
+the check of the first screen simulated too. It checks the version and channel that the build gets, the names of the
+installers, and that a build without exactly one dmg, with a broken signature or with a failed or unknown check uploads
+nothing.
 
 `Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
 and starts it with arguments. It runs only on x64 Linux.
@@ -4190,6 +4319,15 @@ checks that every artifact holds it with the right content. These callers have t
 The run always ends red: it is right when its last job, `Only the broken callers failed, each for its own cause`, passes.
 That job looks for each cause in the logs.
 
+Add the `kotlin-desktop-installers-self-test` label to a pull request to run `kotlin-desktop-installers.yml` on the apps
+in `.github/kotlin-desktop-installers/samples`, then remove it. `sample` and `unchanged` build a canary of the same app
+one after the other, each on both Macs. Both must pass, and `unchanged` must compile and download nothing. `release` then
+builds the app's release from the same caches. After the canary and after the release, a job of its own checks the names
+of both dmgs, the version of the package, and the version and the canary-only flag `PREVIEW` in the app's code.
+The app links to the plugins `app-version` and `feature-flags` in `toolchain/`, and to `testing`, which their tests need.
+`throwing` must fail on both Macs, because its app throws a `VerifyError` on its first frame. The run always ends red: it
+is right when its last job, `Only the broken app failed, for its own cause`, passes.
+
 When you change `prerelease-version.yml`, `publish-prerelease.yml`, `smoke.yml`, a script they run, a smoke plugin or
 how `conventions.feature-flags` reads the channel, push the commit and publish real canaries with it in the
 sandbox repository [`dev-marzahn/conventions-sandbox`](https://github.com/dev-marzahn/conventions-sandbox). CI does
@@ -4204,10 +4342,13 @@ not run this test:
 able to push there with the protocol `gh` uses. Set git's `user.name` and `user.email` in your global config: the
 script commits in a fresh clone, which does not see an identity set only in this checkout.
 
-The script waits for unfinished sandbox runs, deletes every release in the sandbox and its `canary` tag, then pushes
-to the sandbox's `main`. Each push starts a canary through the workflows at `<commit>`. Its build job runs the
-app in `.github/prerelease/flags-fixture` with the conventions built from `<commit>` and the channel `canary`, and
-fails unless the app's canary-only flag is on. Its smoke job walks the app in `.github/smoke/fixture`.
+The script waits for unfinished sandbox runs and resets the sandbox. It deletes every release, drafts and versions such
+as `v1.0.0` included, and the tags `canary` and `nightly`. It keeps every other tag: the promotion and APK tests find
+the next free version from the version tags.
+
+The script then pushes to the sandbox's `main`. Each push starts a canary through the workflows at `<commit>`. Its build
+job runs the app in `.github/prerelease/flags-fixture` with the conventions built from `<commit>` and the channel
+`canary`, and fails unless the app's canary-only flag is on. Its smoke job walks the app in `.github/smoke/fixture`.
 Run one test at a time: they share the sandbox's `canary` channel. A test builds four canaries, in about 20 minutes.
 
 A pass exits 0 and prints a link to each run, then `Passed: the crash was stopped, its fix and the newest of the burst

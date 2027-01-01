@@ -3,8 +3,9 @@ set -euo pipefail
 
 echo "ran $* in ${PWD#"$GITHUB_WORKSPACE"}/"
 echo "compared with $(git merge-base HEAD refs/remotes/origin/HEAD)"
-for file in src/* "$GITHUB_WORKSPACE"/shared/* "$ANDROID_HOME"/platforms/*/android.jar \
-  "$ANDROID_HOME"/build-tools/*/lib/d8.jar; do
+shopt -s nullglob
+for file in src/* "$GITHUB_WORKSPACE"/shared/* \
+  ${ANDROID_HOME:+"$ANDROID_HOME"/platforms/*/android.jar "$ANDROID_HOME"/build-tools/*/lib/d8.jar}; do
   echo "${file##*/} dated $(python3 -I -c 'import os, sys; print(os.lstat(sys.argv[1]).st_mtime_ns)' "$file")"
 done
 
