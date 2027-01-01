@@ -1,0 +1,17 @@
+product: jvm/app
+
+dependencies:
+  - //samples/app-version-sample
+
+settings:
+  jvm:
+    release: 17
+    desktopApp:
+      name: Version Sample
+      macos:
+        bundleId: dev.marzahn.conventions.samples.version.desktop
+
+plugins:
+  app-version:
+    enabled: true
+    generateCode: false

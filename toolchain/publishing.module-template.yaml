@@ -1,0 +1,13 @@
+apply:
+  - //publishing-target.module-template.yaml
+
+settings:
+  publishing:
+    enabled: true
+    group: com.github.dev-marzahn.conventions
+    signArtifacts: true
+    checksums: [ md5, sha1, sha256, sha512 ]
+    pom:
+      licenses:
+        - name: GPL-3.0-only
+          url: https://spdx.org/licenses/GPL-3.0-only.html

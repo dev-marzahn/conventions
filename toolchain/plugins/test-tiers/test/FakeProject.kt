@@ -52,6 +52,22 @@ internal class FakeProject(private val directory: File) {
     fun write(path: String, text: String): File =
         directory.resolve(path).apply { parentFile.mkdirs() }.apply { writeText(text) }
 
+    fun printWarningsAbove(path: String) {
+        val output = directory.resolve(path)
+        output.writeText(
+            """
+            |WARN  http:// repositories are not secure and should not be used: http://127.0.0.1:8080
+            |    ╭─ WEAK WARNING: The root module is included by default
+            |    │ → project.yaml:2:5
+            |    │
+            |  2 │   - ./
+            |    │     ⌃⌃
+            |    ╰─
+            |
+            """.trimMargin() + output.readText(),
+        )
+    }
+
     fun fail(vararg cliCommands: String) {
         write("failing.txt", cliCommands.joinToString("\n"))
     }

@@ -9,7 +9,7 @@ import dev.marzahn.conventions.testing.toolchain.TESTS_VARIABLE
 import dev.marzahn.conventions.testing.toolchain.TEST_RESULTS_VARIABLE
 import java.io.File
 
-private val CHECKS_LEFT_TO_OTHER_COMMANDS = setOf("tests", "lint")
+private val CHECK_OF_A_PLUGIN = Regex("""[^\s:]+:[^\s:]+""")
 
 internal class TieredProject(val directory: File, private val outputDirectory: File) {
     private val cli = KotlinCli(directory)
@@ -56,8 +56,8 @@ internal class TieredProject(val directory: File, private val outputDirectory: F
     }
 
     fun runChecksOfPlugins(): Boolean {
-        val checks = cli.outputOf("show", "checks", "--format", "plain").lines().filter { it.isNotBlank() }
-        val checksOfPlugins = checks - CHECKS_LEFT_TO_OTHER_COMMANDS
+        val checksAndWarnings = cli.outputOf("show", "checks", "--format", "plain").lines()
+        val checksOfPlugins = checksAndWarnings.filter(CHECK_OF_A_PLUGIN::matches)
         return checksOfPlugins.isEmpty() || cli.succeeds(listOf("check") + checksOfPlugins)
     }
 

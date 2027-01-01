@@ -10,10 +10,11 @@ private const val CODES_PER_MINOR = 100 * CODES_PER_PATCH
 private const val CODES_PER_MAJOR = 100 * CODES_PER_MINOR
 private const val MAX_MINOR_AND_PATCH = 99
 private const val MAX_MAJOR = (ANDROID_VERSION_CODE_LIMIT - CODE_OF_0_0_0) / CODES_PER_MAJOR - 1
+private const val LOWEST_MAJOR_OF_A_DMG = 1
 
 private val VERSION = Regex("""v?((\d+)\.(\d+)\.(\d+)(?:\+\d+\.[0-9a-f]{7,40})?)""")
 
-internal data class AppVersion(val name: String, val code: Int) {
+internal data class AppVersion(val name: String, val code: Int, val desktop: String?) {
     companion object {
         fun ofBuild(): AppVersion = parse(System.getenv(VERSION_VARIABLE) ?: VERSION_WITHOUT_VARIABLE)
 
@@ -21,7 +22,7 @@ internal data class AppVersion(val name: String, val code: Int) {
             val match = requireNotNull(VERSION.matchEntire(text)) {
                 "$VERSION_VARIABLE is '$text', but must be X.Y.Z or X.Y.Z+N.<sha>."
             }
-            val (name, major, minor, patch) = match.destructured
+            val (name, majorDigits, minorDigits, patchDigits) = match.destructured
 
             fun part(label: String, digits: String, max: Int): Int =
                 requireNotNull(digits.toIntOrNull()?.takeIf { it <= max }) {
@@ -29,12 +30,14 @@ internal data class AppVersion(val name: String, val code: Int) {
                         "X.Y.Z+N.<sha>, to fit Android's versionCode limit of $ANDROID_VERSION_CODE_LIMIT."
                 }
 
+            val major = part("first", majorDigits, MAX_MAJOR)
+            val minor = part("second", minorDigits, MAX_MINOR_AND_PATCH)
+            val patch = part("third", patchDigits, MAX_MINOR_AND_PATCH)
+
             return AppVersion(
                 name = name,
-                code = CODE_OF_0_0_0 +
-                    part("first", major, MAX_MAJOR) * CODES_PER_MAJOR +
-                    part("second", minor, MAX_MINOR_AND_PATCH) * CODES_PER_MINOR +
-                    part("third", patch, MAX_MINOR_AND_PATCH) * CODES_PER_PATCH,
+                code = CODE_OF_0_0_0 + major * CODES_PER_MAJOR + minor * CODES_PER_MINOR + patch * CODES_PER_PATCH,
+                desktop = "$major.$minor.$patch".takeIf { major >= LOWEST_MAJOR_OF_A_DMG },
             )
         }
     }

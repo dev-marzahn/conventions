@@ -1,5 +1,8 @@
 product: jvm/amper-plugin
 
+apply:
+  - //publishing.module-template.yaml
+
 dependencies:
   - $libs.pmd.kotlin
   - $libs.slf4j.nop: runtime-only
