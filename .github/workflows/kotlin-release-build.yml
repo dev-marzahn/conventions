@@ -1,0 +1,59 @@
+name: Kotlin release build
+
+on:
+  workflow_call:
+    inputs:
+      module:
+        description: The name of the app module, as ./kotlin show modules prints it; its product is android/app
+        type: string
+        required: true
+      working-directory:
+        description: The folder that holds the project's kotlin script, relative to the repository root
+        type: string
+        default: .
+
+permissions: {}
+
+env:
+  MODULE: ${{ inputs.module }}
+
+jobs:
+  release-build:
+    name: Build the release variant
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kotlin-release-build
+          sparse-checkout: .github/kotlin-setup
+          persist-credentials: false
+      - name: Move the conventions out of the repo's checkout
+        run: mv .kotlin-release-build ../.kotlin-release-build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./../.kotlin-release-build/.github/kotlin-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Delete the release APK of an earlier run
+        working-directory: ${{ inputs.working-directory }}
+        run: rm -f build/tasks/*/"$MODULE-release.apk"
+      - name: Build the release APK
+        working-directory: ${{ inputs.working-directory }}
+        run: ./kotlin build -m "$MODULE" -v release
+      - name: Check that the build left a release APK
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          apk=$(find build/tasks -name "$MODULE-release.apk")
+          [ -n "$apk" ] || { echo "::error::The build left no release APK of the module $MODULE"; exit 1; }
+          echo "Built $apk"
+      - name: Run Android Lint on the release variant
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        working-directory: ${{ inputs.working-directory }}
+        run: ./kotlin check lint -m "$MODULE" -v release

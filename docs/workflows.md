@@ -22,6 +22,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `kotlin-check.yml` | Compiles and tests [a project on the Kotlin Toolchain](#a-check-with-the-kotlin-toolchain) | `contents: read` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `release-build.yml` | Builds an Android app's release variant on a pull request, signed with a throwaway key | `contents: read` |
+| `kotlin-release-build.yml` | Builds the unsigned release APK of [an app on the Kotlin Toolchain](#a-release-build-with-the-kotlin-toolchain) on a pull request and runs Android Lint | `contents: read` |
 | `android-apk.yml` | Builds an Android app's [signed release APK](#signed-apk) for a canary, a nightly or a release | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
@@ -126,8 +127,9 @@ from fast ones, so it runs both, and it sets no [flaky tests](#flaky-tests) asid
 
 #### What is kept between runs
 
-A job that succeeds saves three caches. Each belongs to the exact `kotlin` script of the project, so a new version of
-the toolchain starts with none of them.
+A job of `kotlin-check.yml` or [`kotlin-release-build.yml`](#a-release-build-with-the-kotlin-toolchain) that succeeds
+saves three caches. Each belongs to the exact `kotlin` script of the project, so a new version of the toolchain starts
+with none of them. The two workflows share the toolchain and the downloads, and each keeps build results of its own.
 
 | Cache | A run starts from |
 | --- | --- |
@@ -136,8 +138,8 @@ the toolchain starts with none of them.
 | The build results in `build/` | Those of the same files on the same version of GitHub's machine image, or else the latest ones |
 
 The toolchain compiles a module again when a file that it read has another time than in the last run. A checkout gives
-every file the current time, and GitHub's machines differ in the times of the same Android SDK. The workflow therefore
-sets the time of each source file from its content, and that of the SDK's platforms and build tools from their revision.
+every file the current time, and GitHub's machines differ in the times of the same Android SDK. Both workflows therefore
+set the time of each source file from its content, and that of the SDK's platforms and build tools from their revision.
 Only changed files then count as changed, with two exceptions that are compiled in every run:
 
 - A module that contains a symbolic link: the link keeps the time of the checkout.
@@ -147,7 +149,7 @@ Only changed files then count as changed, with two exceptions that are compiled 
 GitHub keeps the caches of pull requests apart. A pull request starts from its own or those of its base branch and
 `main`, and what it saves reaches neither `main` nor another pull request
 ([GitHub's rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)).
-Keep `push` on `main` in the triggers: without it, no run fills the caches that a new pull request starts from.
+Keep `push` on `main` in the check's triggers: without it, no run fills the caches that a new pull request starts from.
 
 ### A check without Gradle
 
@@ -510,6 +512,9 @@ in the pull request's description saying why. Anything else is split into pull r
 
 ## Release build
 
+An app that builds with the Kotlin Toolchain calls
+[`kotlin-release-build.yml`](#a-release-build-with-the-kotlin-toolchain) instead of the workflow described here.
+
 `release-build.yml` builds an Android app's release variant, so a change that breaks only that build fails on its pull
 request instead of its canary. The job signs with a throwaway key, reads no secret and uploads nothing. It fails on:
 
@@ -608,6 +613,54 @@ These steps start from an app that applies `conventions.android-app` and has a c
 9. After the merge, add `release / Build the release variant` to the required status checks of your `main` ruleset, so
    that a failure blocks the merge. A pull request opened earlier reports the check after its next push.
 
+### A release build with the Kotlin Toolchain
+
+`kotlin-release-build.yml` builds the release variant of an Android app that builds with
+[this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). In one job on GitHub's
+`ubuntu-latest`, with a limit of 60 minutes, it runs the project's own script twice:
+
+1. `./kotlin build -m <module> -v release` builds the APK and shrinks it with R8. An R8 error, such as a missing class,
+   fails the job. So does a build that leaves no release APK, for example of a module that isn't an app. The log names
+   the APK.
+2. `./kotlin check lint -m <module> -v release` runs Android Lint on the app and on every Android module that it uses in
+   the release variant. An error fails the job. Lint runs even if the build failed, so one run shows both.
+
+```yaml
+name: Release build
+on:
+  pull_request:
+  merge_group:
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  release:
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-release-build.yml@X.Y.Z
+    with:
+      module: android-app
+```
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `module` | none, required | The name of the app module, as `./kotlin show modules` prints it |
+| `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
+
+Require the status check `release / Build the release variant` in your `main` ruleset, the same name as for a Gradle
+build. GitHub builds it from the calling job, so call that job `release` and give it no `name:`.
+
+It differs from the Gradle release build in three ways:
+
+- **The APK isn't signed**, so a signing mistake doesn't show. A module that enables signing needs no key here: without
+  its `keystore.properties`, the toolchain warns and leaves the APK unsigned.
+- **Detekt doesn't run.**
+- **A Lint warning passes**, unless the module that has it sets `warningsAsErrors` under `settings.android.lint` in its
+  `module.yaml`.
+
+The job uses [the same caches as the check](#what-is-kept-between-runs). With the triggers above, a new pull request
+starts with the toolchain and the downloads that the check saved on `main`, and without build results.
+
 ## Merge queue
 
 GitHub tests a queued pull request on a commit the queue makes, and starts only workflows with the `merge_group`
@@ -631,9 +684,9 @@ the pull request. Add the trigger before you turn the queue on; without a queue 
      merge_group:
    ```
 
-`gradle-check.yml`, `command-check.yml`, `kotlin-check.yml` and `release-build.yml` run on the queue's commit.
-`pr-size.yml` skips its count there, since each pull request was counted before it was queued, and GitHub counts a
-skipped job as passed.
+`gradle-check.yml`, `command-check.yml`, `kotlin-check.yml`, `release-build.yml` and `kotlin-release-build.yml` run on
+the queue's commit. `pr-size.yml` skips its count there, since each pull request was counted before it was queued, and
+GitHub counts a skipped job as passed.
 
 ## Canary and nightly
 
@@ -3635,9 +3688,9 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/release-gating/device-tests/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/kotlin-setup/`, `.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`,
-`.github/desktop-installers/launch/`, `.github/npm/`, `.github/docker-images/` and `.github/doc-examples/`, and
-`.github/desktop-installers/launch/test-classes.sh`.
+`.github/kotlin-setup/`, `.github/kotlin-release-build/`, `.github/smoke/`, `.github/android-signing/`,
+`.github/desktop-installers/`, `.github/desktop-installers/launch/`, `.github/npm/`, `.github/docker-images/` and
+`.github/doc-examples/`, and `.github/desktop-installers/launch/test-classes.sh`.
 `.github/smoke/test.sh` judges recorded device logs.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
 APK or publishes to npm.
@@ -3669,6 +3722,8 @@ log. It needs `timeout` and `uuidgen`.
 `bun` and the GitHub API are simulated. Both need `jq` and Python with PyYAML, and the first also needs Node.js.
 `.github/kotlin-setup/test.sh` runs the steps of `kotlin-check.yml` the same way, with a stand-in for the project's
 `kotlin` script. It checks the cache keys and the files' times, and needs `jq` and Python with PyYAML too.
+`.github/kotlin-release-build/test.sh` does so for `kotlin-release-build.yml`. It checks that a build without an APK
+fails, also with the APK of an earlier run in the restored build results, and that Lint runs after a failed build.
 
 `Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
 and starts it with arguments. It runs only on x64 Linux.
@@ -3722,6 +3777,13 @@ for the JVM and Android with an app for each. Both must pass, and `unchanged` mu
 fail, one for a compile error in a module without tests and one for a failed test. The run always ends red: it is right
 when its last job, `Only the broken samples failed, each for its own cause`, passes. The samples share the `kotlin` script
 in `.github/kotlin-setup/`.
+
+Add the `kotlin-release-build-self-test` label to a pull request to run `kotlin-release-build.yml` on the project in
+`.github/kotlin-release-build/samples`, then remove it. `release` and `unchanged` run one after the other on its app
+`healthy`. Both must pass, and `unchanged` must compile nothing. The `broken` jobs must fail: `r8-error` for a missing
+class, `lint-error` for a Lint error in the library it uses, `r8-and-lint-error` for both, and `library` because it
+leaves no APK. The run always ends red: it is right when its last job,
+`Only the broken samples failed, each for its own cause`, passes.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.

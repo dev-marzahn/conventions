@@ -1,0 +1,8 @@
+product: android/app
+
+dependencies:
+  - ../library
+
+settings:
+  android:
+    applicationId: dev.marzahn.conventions.healthy

@@ -1,0 +1,92 @@
+name: Kotlin release build self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: kotlin-release-build-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.event.label.name == 'kotlin-release-build-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-release-build.yml
+    with:
+      module: healthy
+      working-directory: .github/kotlin-release-build/samples
+  unchanged:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-release-build.yml
+    with:
+      module: healthy
+      working-directory: .github/kotlin-release-build/samples
+  broken:
+    if: github.event.label.name == 'kotlin-release-build-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [r8-error, lint-error, r8-and-lint-error, library]
+    uses: ./.github/workflows/kotlin-release-build.yml
+    with:
+      module: ${{ matrix.module }}
+      working-directory: .github/kotlin-release-build/samples
+  expected:
+    name: Only the broken samples failed, each for its own cause
+    needs: [release, unchanged, broken]
+    if: ${{ !cancelled() && github.event.label.name == 'kotlin-release-build-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          compiled='Compilation successful'
+          r8_error='Missing class java.awt.event.ActionListener'
+          lint_error="Android Lint found 1 error in the module 'library-with-lint-error'"
+          lint_passed='Check successful'
+          no_apk='##[error]The build left no release APK of the module library'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          failed=0
+          complain() { echo "::error::$caller: $*"; failed=1; }
+          read_log_of() {
+            local conclusion=$2 job
+            caller=$1
+            job=$(jq -r --arg name "$caller / Build the release variant" --arg conclusion "$conclusion" \
+              '.jobs[] | select(.name == $name and .conclusion == $conclusion) | .id' jobs.json)
+            [ -n "$job" ] || { complain "did not end in $conclusion"; : >job.log; return; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+          }
+          says() { grep -F -- "$1" job.log || complain "The log does not say: $1"; }
+          lacks() { ! grep -F -- "$1" job.log || complain "The log says: $1"; }
+          read_log_of release success
+          says 'healthy-release.apk'
+          says "$lint_passed"
+          read_log_of unchanged success
+          says 'healthy-release.apk'
+          says "$lint_passed"
+          lacks "$compiled"
+          read_log_of 'broken (r8-error)' failure
+          says "$compiled"
+          says "$r8_error"
+          says "$lint_passed"
+          read_log_of 'broken (lint-error)' failure
+          says 'lint-error-release.apk'
+          says "$lint_error"
+          read_log_of 'broken (r8-and-lint-error)' failure
+          says "$r8_error"
+          says "$lint_error"
+          read_log_of 'broken (library)' failure
+          says "$no_apk"
+          says "$lint_passed"
+          exit "$failed"
