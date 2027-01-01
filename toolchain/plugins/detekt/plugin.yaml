@@ -32,6 +32,14 @@ tasks:
       baselines: ${tasks.lookAtModule.action.baselines}
       reports: ${taskOutputDir}/reports
 
+  runDetektOnListedFiles:
+    action: !dev.marzahn.conventions.toolchain.detekt.runDetekt
+      code: ${tasks.lookAtModule.action.code}
+      configs: ${tasks.runDetekt.action.configs}
+      baselines: ${tasks.lookAtModule.action.baselines}
+      listOfFiles: ${project.rootDir}/build/detekt/listed-files.txt
+      reports: ${taskOutputDir}/reports
+
   writeBaselines:
     action: !dev.marzahn.conventions.toolchain.detekt.writeBaselines
       code: ${tasks.lookAtModule.action.code}
@@ -42,5 +50,7 @@ checks:
     performedBy: runDetekt
 
 commands:
+  - name: detektListedFiles
+    performedBy: runDetektOnListedFiles
   - name: writeDetektBaselines
     performedBy: writeBaselines

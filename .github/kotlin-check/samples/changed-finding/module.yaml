@@ -1,0 +1,7 @@
+product: jvm/lib
+
+plugins:
+  detekt: enabled
+  test-tiers:
+    enabled: true
+    baseBranch: HEAD-0-g3a388e76c57b765291839bdbe4f69e10bb2ad7b0

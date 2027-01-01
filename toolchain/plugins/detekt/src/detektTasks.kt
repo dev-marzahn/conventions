@@ -23,7 +23,7 @@ import org.jetbrains.amper.plugins.TaskAction
 
 @TaskAction(executionAvoidance = ExecutionAvoidance.Disabled)
 fun lookAtModule(@Input code: ModuleCode, @Output baselines: Path) {
-    if (code.analyses().isEmpty()) {
+    if (code.analyses(Scope.WholeModule).isEmpty()) {
         println("${code.moduleName}: detekt found no Kotlin code for the JVM or Android to read.")
     }
     val projectFolder = Path(code.projectFolder)
@@ -42,7 +42,7 @@ fun runDetekt(
     @Input code: ModuleCode,
     @Input(inferTaskDependency = false) configs: List<Path>,
     @Input baselines: Path,
-    @Input listOfFiles: Path?,
+    @Input(inferTaskDependency = false) listOfFiles: Path?,
     @Output reports: Path,
 ) = detektLoadedOncePerProcess().check(code, configs, baselines, listOfFiles, reports)
 
@@ -58,22 +58,22 @@ internal fun ToolProvider.check(
     reports: Path,
 ) {
     reports.createDirectories()
-    val listed = listOfFiles?.readLines()?.map { Path(code.projectFolder).resolve(it) }?.toSet()
-    val withProblems = code.analyses().filter { analysis ->
-        val files = analysis.files.filter { listed == null || it in listed }
+    val scope = if (listOfFiles == null) {
+        Scope.WholeModule
+    } else {
+        Scope.ListedFiles(listOfFiles.readLines().map { Path(code.projectFolder).resolve(it) }.toSet())
+    }
+    val withProblems = code.analyses(scope).filter { analysis ->
         val baseline = (analysis.names.map { "detekt-baseline-$it.xml" } + "detekt-baseline.xml")
             .map { baselines / it }
             .firstOrNull { it.exists() }
-        files.isNotEmpty() && inWorkFolder { workFolder ->
-            val ownClasses = analysis.ownClasses.preparedIn(workFolder)
-            val allConfigs =
-                code.configsFor(analysis, configs, ownClasses, workFolder, readsOnlyListedFiles = listed != null)
-            findsProblems(
-                listOf("--report", "checkstyle:${reports / "${analysis.name}.xml"}") +
-                    baseline?.let { listOf("--baseline", it.pathString) }.orEmpty() +
-                    code.arguments(analysis, files, ownClasses, allConfigs),
-            )
-        }
+        findsProblems(
+            code,
+            analysis,
+            configs,
+            listOf("--report", "checkstyle:${reports / "${analysis.name}.xml"}") +
+                baseline?.let { listOf("--baseline", it.pathString) }.orEmpty(),
+        )
     }
     check(withProblems.isEmpty()) {
         "${code.moduleName}: detekt found problems in ${withProblems.joinToString { it.name }}"
@@ -81,28 +81,27 @@ internal fun ToolProvider.check(
 }
 
 internal fun ToolProvider.writeBaselines(code: ModuleCode, configs: List<Path>) {
-    code.analyses().forEach { analysis ->
+    code.analyses(Scope.WholeModule).forEach { analysis ->
         val baseline = Path(code.moduleFolder) / "detekt-baseline-${analysis.name}.xml"
-        inWorkFolder { workFolder ->
-            val ownClasses = analysis.ownClasses.preparedIn(workFolder)
-            val allConfigs = code.configsFor(analysis, configs, ownClasses, workFolder)
-            findsProblems(
-                listOf("--create-baseline", "--baseline", baseline.pathString) +
-                    code.arguments(analysis, analysis.files, ownClasses, allConfigs),
-            )
-        }
+        findsProblems(code, analysis, configs, listOf("--create-baseline", "--baseline", baseline.pathString))
     }
 }
 
-private fun ModuleCode.arguments(
+private fun ToolProvider.findsProblems(
+    code: ModuleCode,
     analysis: Analysis,
-    files: List<Path>,
-    ownClasses: List<Path>,
     configs: List<Path>,
-): List<String> {
+    outputArguments: List<String>,
+): Boolean = inWorkFolder { workFolder ->
+    val classes = analysis.classesToRead(workFolder)
+    val allConfigs = code.configsFor(analysis, classes, configs, workFolder)
+    findsProblems(outputArguments + code.arguments(analysis, classes.all, allConfigs))
+}
+
+private fun ModuleCode.arguments(analysis: Analysis, ownClasses: List<Path>, configs: List<Path>): List<String> {
     fun List<Path>.asPath() = joinToString(File.pathSeparator)
     return listOf(
-        "--input", files.asPath(),
+        "--input", analysis.files.asPath(),
         "--base-path", projectFolder,
         "--config", configs.asPath(),
         "--build-upon-default-config",

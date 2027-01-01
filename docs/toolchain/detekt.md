@@ -26,6 +26,19 @@ ERROR: java.lang.IllegalStateException: app: detekt found problems in debug, rel
 
 A module whose code, settings, configs and baselines are unchanged since it last passed isn't analysed again.
 
+## On the changed files
+
+[`./kotlin do affected-check`](test-tiers.md#the-affected-check) and `./kotlin do pull-request-check`, which a
+[pull request's check can run](../workflows.md#detekt-on-the-changed-files-only), analyse only the `.kt` and `.kts` files
+you changed, in main and test code, with the same configs and baselines. A module without such a file isn't analysed.
+[`UnresolvedCode`](../rules.md#conventions--unresolvedcode) is off there, even if your config turns it on, and the run
+[can miss the same findings as with Gradle](../quality.md#detekt-on-the-changed-files). `./kotlin check` analyses every
+file.
+
+Both start the command `detektListedFiles`, which reads its files from `build/detekt/listed-files.txt`. Don't run it
+yourself: it fails without that file or without the compiled tests of a listed test, and otherwise analyses the files of
+the last run of either.
+
 ## What it analyses
 
 | Module | Analyses |

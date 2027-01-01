@@ -36,9 +36,21 @@ jobs:
     uses: ./.github/workflows/kotlin-check.yml
     with:
       working-directory: .github/kotlin-check/samples/${{ matrix.sample }}
+  on-changed-files:
+    if: github.event.label.name == 'kotlin-check-self-test'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [detekt-finding, changed-finding]
+    uses: ./.github/workflows/kotlin-check.yml
+    with:
+      working-directory: .github/kotlin-check/samples/${{ matrix.sample }}
+      detekt-on-changed-files: true
   expected:
     name: Only the broken samples failed, each for its own cause
-    needs: [check, unchanged, broken]
+    needs: [check, unchanged, broken, on-changed-files]
     if: ${{ !cancelled() && github.event.label.name == 'kotlin-check-self-test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -77,4 +89,8 @@ jobs:
           says 'PlantedFailureTest:plantedFailure()'
           says 'Compilation successful'
           says 'Failed tests count against this change.'
+          read_log_of 'on-changed-files (detekt-finding)' success
+          ! grep -F '/detekt-finding/src/Sizes.kt' job.log || complain 'Detekt read a file that did not change'
+          read_log_of 'on-changed-files (changed-finding)' failure
+          says '/changed-finding/src/Sizes.kt:1:41 This expression contains a magic number.'
           exit "$failed"
