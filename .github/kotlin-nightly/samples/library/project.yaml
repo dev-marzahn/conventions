@@ -1,0 +1,16 @@
+modules:
+  - device-tests
+  - device-tests-that-fail
+  - device-tests-that-hang
+  - device-tests-without-tests
+  - greeting
+  - plugins/*
+  - testing
+
+catalogs:
+  conventions:
+    from: com.github.dev-marzahn.conventions:catalog:110.0.0
+    repository: https://dev-marzahn.github.io/conventions/maven
+
+plugins:
+  - //plugins/test-tiers

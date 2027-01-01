@@ -3,6 +3,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
 from xml.etree import ElementTree
 from xml.etree.ElementTree import Element
@@ -20,12 +21,20 @@ TEST_OF_ENDED_PROCESS = re.compile(
 
 NO_REPORT = "No test report of this run was found, so nothing shows that the tests ran."
 REPORT_WITHOUT_TESTS = "A test report holds no test, so nothing shows that the tests ran."
+NO_TEST_RAN = "No test ran: the test reports hold none, or only skipped ones."
 UNREADABLE_REPORT = "A test report could not be read, so nothing shows that its tests ran."
 FAILED_TEST_IN_PASSED_RUN = "The test command passed, but its reports hold a failed test."
 
 
+class TestsRequired(Enum):
+    NOWHERE = "none"
+    IN_ANY_REPORT = "any-report"
+    IN_EVERY_REPORT = "every-report"
+
+
 @dataclass
 class Outcomes:
+    passed: int = 0
     failed: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     unreadable: list[str] = field(default_factory=list)
@@ -36,6 +45,10 @@ class Outcomes:
     @property
     def no_report_found(self) -> bool:
         return not self.read and not self.unreadable
+
+    @property
+    def no_test_ran(self) -> bool:
+        return not self.passed and not self.failed
 
 
 def as_code(text: str) -> str:
@@ -127,6 +140,8 @@ def read_reports(reports: list[Path], run_start: float) -> Outcomes:
                 outcomes.failed.append(ended or describe_failure(test, failure))
             elif test.find("skipped") is not None:
                 outcomes.skipped.append(test_name(test))
+            else:
+                outcomes.passed += 1
     return outcomes
 
 
@@ -166,11 +181,15 @@ def list_within_limit(sections: dict[str, list[str]]) -> Iterator[str]:
         yield ""
 
 
-def gaps_in_proof(command_outcome: str, outcomes: Outcomes) -> Iterator[str]:
+def gaps_in_proof(tests_required: TestsRequired, command_outcome: str, outcomes: Outcomes) -> Iterator[str]:
+    if tests_required is TestsRequired.NOWHERE:
+        return
     if outcomes.no_report_found:
         yield NO_REPORT
-    if outcomes.without_tests:
+    if tests_required is TestsRequired.IN_EVERY_REPORT and outcomes.without_tests:
         yield REPORT_WITHOUT_TESTS
+    if tests_required is TestsRequired.IN_ANY_REPORT and outcomes.read and outcomes.no_test_ran:
+        yield NO_TEST_RAN
     if outcomes.unreadable:
         yield UNREADABLE_REPORT
     if outcomes.failed and command_outcome == "success":
@@ -204,14 +223,14 @@ def summarize(
 
 def main() -> None:
     title, command_outcome, globs, run_start, require_tests, errors = sys.argv[1:]
-    tests_required = require_tests == "true"
+    tests_required = TestsRequired(require_tests)
     reports, unusable_globs = find_reports([line.strip() for line in globs.splitlines() if line.strip()])
     outcomes = read_reports(reports, float(run_start))
-    gaps = list(gaps_in_proof(command_outcome, outcomes)) if tests_required else []
+    gaps = list(gaps_in_proof(tests_required, command_outcome, outcomes))
     sections = {
         "Report globs that could not be used": unusable_globs,
         "Reports that could not be read": outcomes.unreadable,
-        "Reports without a test": outcomes.without_tests if tests_required else [],
+        "Reports without a test": outcomes.without_tests if tests_required is TestsRequired.IN_EVERY_REPORT else [],
         "Failed tests": outcomes.failed,
         "Skipped tests": outcomes.skipped,
     }

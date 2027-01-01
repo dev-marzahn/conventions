@@ -1,0 +1,10 @@
+product: android/test
+
+dependencies:
+  - ../greeting
+  - $conventions.androidx.test.runner
+
+settings:
+  android:
+    namespace: dev.marzahn.conventions.kotlinnightly.devicetests
+    minSdk: 26

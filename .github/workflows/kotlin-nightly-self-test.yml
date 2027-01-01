@@ -1,0 +1,161 @@
+name: Kotlin nightly self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: kotlin-nightly-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  pull-request-check:
+    if: github.event.label.name == 'kotlin-nightly-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-check.yml
+    with:
+      working-directory: .github/kotlin-nightly/samples/library
+  healthy:
+    needs: pull-request-check
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/kotlin-nightly.yml
+    with:
+      working-directory: .github/kotlin-nightly/samples/library
+      device-test-module: device-tests
+      device-api-levels: '[26, "37.0"]'
+  unchanged:
+    needs: healthy
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/kotlin-nightly.yml
+    with:
+      working-directory: .github/kotlin-nightly/samples/library
+  failed-fast-test:
+    if: github.event.label.name == 'kotlin-nightly-self-test'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/kotlin-nightly.yml
+    with:
+      working-directory: .github/kotlin-check/samples/failed-test
+      lint: false
+  failed-heavy-test:
+    if: github.event.label.name == 'kotlin-nightly-self-test'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/kotlin-nightly.yml
+    with:
+      working-directory: .github/kotlin-check/samples/healthy
+  lint-error:
+    if: github.event.label.name == 'kotlin-nightly-self-test'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/kotlin-nightly.yml
+    with:
+      working-directory: .github/kotlin-nightly/samples/lint-error
+      heavy-tests: false
+  broken-device-tests:
+    name: ${{ matrix.module }}
+    if: github.event.label.name == 'kotlin-nightly-self-test'
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [device-tests-that-fail, device-tests-that-hang, device-tests-without-tests]
+    uses: ./.github/workflows/kotlin-nightly.yml
+    with:
+      working-directory: .github/kotlin-nightly/samples/library
+      heavy-tests: false
+      lint: false
+      device-test-module: ${{ matrix.module }}
+      device-api-levels: '[26]'
+  expected:
+    name: Only the planted breaks failed, each for its own cause
+    needs: [pull-request-check, healthy, unchanged, failed-fast-test, failed-heavy-test, lint-error, broken-device-tests]
+    if: ${{ !cancelled() && github.event.label.name == 'kotlin-nightly-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          failed=0
+          planted=()
+          complain() { echo "::error::$*"; failed=1; }
+          job_ended_in() {
+            local conclusion=$1 id
+            name=$2
+            [ "$conclusion" = success ] || planted+=("$name")
+            id=$(jq -r --arg name "$name" --arg conclusion "$conclusion" \
+              '.jobs[] | select(.name == $name and .conclusion == $conclusion) | .id' jobs.json)
+            [ -n "$id" ] || { complain "$name did not end in $conclusion"; : >job.log; return; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" >job.log
+          }
+          says() { grep -F -- "$1" job.log || complain "The log of $name does not say: $1"; }
+          never_says() { ! grep -F -- "$1" job.log || complain "The log of $name says: $1"; }
+
+          job_ended_in success 'healthy / Run the fast check'
+          says 'Passed fastTestsRunOnNoChannel()'
+          never_says 'heavyTestsRunOnTheNightlyChannel'
+          never_says 'Compilation successful'
+          never_says gradlew
+          job_ended_in success 'healthy / Run the heavy tests'
+          says 'Passed heavyTestsRunOnTheNightlyChannel()'
+          never_says gradlew
+          job_ended_in success 'healthy / Run Android Lint'
+          says 'Check successful'
+          never_says gradlew
+          for api_level in 26 37.0; do
+            job_ended_in success "healthy / Run the device tests on API $api_level"
+            says 'The reports name no failed or skipped test. Reports read: 1.'
+            never_says gradlew
+          done
+          for job in 'Run the fast check' 'Run the heavy tests' 'Run Android Lint'; do
+            job_ended_in success "unchanged / $job"
+            says 'successful'
+            never_says 'Compilation successful'
+          done
+
+          job_ended_in failure 'failed-fast-test / Run the fast check'
+          says 'PlantedFailureTest#plantedFailure()'
+          says '##[error]A fast test failed, and in a nightly every failed test counts.'
+          job_ended_in failure 'failed-fast-test / Run the heavy tests'
+          says '##[error]No test ran: the test reports hold none, or only skipped ones.'
+
+          job_ended_in success 'failed-heavy-test / Run the fast check'
+          job_ended_in success 'failed-heavy-test / Run Android Lint'
+          job_ended_in failure 'failed-heavy-test / Run the heavy tests'
+          says 'PlantedHeavyTest#plantedHeavyFailure()'
+
+          job_ended_in success 'lint-error / Run the fast check'
+          job_ended_in failure 'lint-error / Run Android Lint'
+          says 'library/src/LibraryClock.kt:5:38'
+          says 'app/src/AppClock.kt:5:34'
+
+          job_ended_in success 'device-tests-that-fail / Run the fast check'
+          job_ended_in failure 'device-tests-that-fail / Run the device tests on API 26'
+          says 'FailingOnDeviceTest#plantedDeviceFailure'
+          job_ended_in failure 'device-tests-that-hang / Run the device tests on API 26'
+          says '##[error]The device tests were ended at their time limit.'
+          says 'TestRunner: started: neverEnds('
+          job_ended_in failure 'device-tests-without-tests / Run the device tests on API 26'
+          says 'No test ran: every selected test was skipped'
+
+          unplanned=$(jq -r '[.jobs[]
+            | select(.conclusion | IN("success", "skipped", null) | not)
+            | .name | select(IN($ARGS.positional[]) | not)] | join(", ")' jobs.json --args "${planted[@]}")
+          [ -z "$unplanned" ] || complain "Failed without a planted break: $unplanned"
+          exit "$failed"

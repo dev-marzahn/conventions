@@ -18,6 +18,7 @@ NO_REPORT = "No test report of this run was found."
 NO_FAILED_TEST = "The reports name no failed or skipped test. Reports read: 1."
 NO_REPORT_PROVES_TESTS = "No test report of this run was found, so nothing shows that the tests ran."
 REPORT_WITHOUT_TESTS = "A test report holds no test, so nothing shows that the tests ran."
+NO_TEST_RAN = "No test ran: the test reports hold none, or only skipped ones."
 UNREADABLE_REPORT = "A test report could not be read, so nothing shows that its tests ran."
 FAILED_TEST_IN_PASSED_RUN = "The test command passed, but its reports hold a failed test."
 STOPPED_COMMANDS = r"::stop-commands::(?P<token>[\w-]{36})\n(?P<printed>.*)::(?P=token)::\n"
@@ -67,20 +68,22 @@ class TestReport(unittest.TestCase):
             return Report(result.returncode, summary.read_text(encoding="utf-8"), stopped["commands"].splitlines())
 
     def summary(self, reports: str = "**/*.xml", run_start: float = RUN_START, outcome: str = "success") -> str:
-        report = self.report(reports, str(run_start), outcome, require_tests="false")
+        report = self.report(reports, str(run_start), outcome, require_tests="none")
         self.assertEqual((report.exit_status, report.commands), (0, []))
         return report.summary
 
-    def assert_required_tests_fail(self, *reasons: str, run_start: float = RUN_START, outcome: str = "success") -> str:
-        report = self.report("**/*.xml", str(run_start), outcome, require_tests="true")
+    def assert_required_tests_fail(
+        self, *reasons: str, run_start: float = RUN_START, outcome: str = "success", require_tests: str = "every-report"
+    ) -> str:
+        report = self.report("**/*.xml", str(run_start), outcome, require_tests)
         self.assertEqual((report.exit_status, report.commands), (1, [f"::error::{reason}" for reason in reasons]))
         for reason in reasons:
             self.assertIn(f"\n{reason}\n", report.summary)
         self.assertNotIn("The reports name no failed or skipped test.", report.summary)
         return report.summary
 
-    def assert_required_tests_pass(self, outcome: str = "success") -> str:
-        report = self.report("**/*.xml", str(RUN_START), outcome, require_tests="true")
+    def assert_required_tests_pass(self, outcome: str = "success", require_tests: str = "every-report") -> str:
+        report = self.report("**/*.xml", str(RUN_START), outcome, require_tests)
         self.assertEqual((report.exit_status, report.commands), (0, []))
         return report.summary
 
@@ -237,8 +240,22 @@ class TestReport(unittest.TestCase):
         self.write("junit.xml", '<testsuite><testcase name="a"><skipped/></testcase></testsuite>')
         self.assert_required_tests_pass()
 
+    def test_a_test_required_in_any_report_may_be_missing_in_another(self):
+        self.write("a.xml", "<testsuite/>")
+        self.write("b.xml", '<testsuite><testcase name="works"/></testsuite>')
+        self.assertNotIn("Reports without a test", self.assert_required_tests_pass(require_tests="any-report"))
+
+    def test_a_test_required_in_any_report_fails_when_none_ran(self):
+        self.write("a.xml", "<testsuite/>")
+        self.assert_required_tests_fail(NO_TEST_RAN, require_tests="any-report")
+        self.write("b.xml", '<testsuite><testcase name="a"><skipped/></testcase></testsuite>')
+        self.assert_required_tests_fail(NO_TEST_RAN, require_tests="any-report")
+
+    def test_a_test_required_in_any_report_fails_without_a_report(self):
+        self.assert_required_tests_fail(NO_REPORT_PROVES_TESTS, require_tests="any-report")
+
     def test_required_tests_fail_when_the_report_script_breaks(self):
-        report = self.report("**/*.xml", "", "success", require_tests="true")
+        report = self.report("**/*.xml", "", "success", require_tests="every-report")
         self.assertEqual((report.exit_status, report.commands), (1, []))
 
     def test_a_test_whose_process_ended_before_it_started_is_named_by_its_own_name(self):

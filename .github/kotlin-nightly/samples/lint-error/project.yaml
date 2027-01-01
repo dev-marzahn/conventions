@@ -1,0 +1,8 @@
+modules:
+  - app
+  - library
+  - plugins/*
+  - testing
+
+plugins:
+  - //plugins/test-tiers
