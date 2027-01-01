@@ -15,10 +15,9 @@ private const val RULE_WE_KEEP_OUT_OF_TESTS = "ForbiddenMethodCall"
 
 internal fun ModuleCode.configsFor(
     analysis: Analysis,
+    classes: ClassesToRead,
     ownConfigs: List<Path>,
-    ownClasses: List<Path>,
     workFolder: Path,
-    readsOnlyListedFiles: Boolean = false,
 ): List<Path> {
     fun write(name: String, text: String) = (workFolder / name).apply { writeText(text) }
     return buildList {
@@ -29,15 +28,17 @@ internal fun ModuleCode.configsFor(
         addAll(ownConfigs.filter { it.exists() })
         if (ModuleFile(moduleFile).drivesAnApp) add(write("walk.yml", resource("walk-detekt.yml")))
         add(write("module.yml", mapOf("conventions" to inputsOfOurRules(analysis)).toYaml()))
-        if (readsOnlyListedFiles) {
+        if (classes is ClassesToRead.BesideListedFiles) {
             add(write("listed-files.yml", resource("changed-only-detekt.yml")))
-            add(write("unlisted-files.yml", unchangedClasses(ownClasses).toYaml()))
+            add(write("unlisted-files.yml", unchangedClasses(classes.ofUnlistedFiles).toYaml()))
         }
     }
 }
 
-private fun unchangedClasses(ownClasses: List<Path>): Map<String, Any> =
-    mapOf("conventions" to mapOf("NewApi" to mapOf("unchangedClasses" to ownClasses.map { it.pathString })))
+private fun unchangedClasses(classes: List<Path>): Map<String, Any> {
+    val setting = mapOf("unchangedClasses" to classes.map { it.pathString })
+    return mapOf("conventions" to mapOf("NewApi" to setting, "RestatedDesignValue" to setting))
+}
 
 private fun rulesSilentInTests(): Map<String, Map<String, Any>> =
     parseYaml(resource("default-detekt-config.yml"))

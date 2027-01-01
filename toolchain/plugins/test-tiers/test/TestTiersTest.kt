@@ -49,6 +49,11 @@ class TestTiersTest {
         fake.fail("test")
     }
 
+    private fun checkLocally() = fake.project.checkFast("HEAD", DetektScope.WHOLE_MODULES, isCi = false)
+
+    private fun checkOnCi(baseBranch: String) =
+        fake.project.checkFast(baseBranch, DetektScope.WHOLE_MODULES, isCi = true)
+
     private fun assertFailsSaying(text: String, block: () -> Unit) =
         assertContains(assertFailsWith<IllegalStateException> { block() }.message.orEmpty(), text)
 
@@ -57,7 +62,7 @@ class TestTiersTest {
         fake.record("shared", listOf("SharedTest"))
         fake.record("shared", listOf("SharedTest"))
 
-        fake.project.checkLocally()
+        checkLocally()
 
         assertEquals(
             listOf("build", "test --platform jvm --platform android", "check detekt:detekt"),
@@ -81,7 +86,7 @@ class TestTiersTest {
         directory.resolve("build/artifacts").deleteRecursively()
         fake.write("checks.txt", "tests")
 
-        fake.project.checkLocally()
+        checkLocally()
 
         assertEquals(listOf("build"), fake.commands)
     }
@@ -92,7 +97,7 @@ class TestTiersTest {
         fake.printWarningsAbove("checks.txt")
         fake.printWarningsAbove("modules.txt")
 
-        fake.project.checkLocally()
+        checkLocally()
 
         assertEquals(
             listOf("build", "test --platform jvm --platform android", "check detekt:detekt"),
@@ -124,9 +129,79 @@ class TestTiersTest {
     fun `failed tests fail the check and are named, after the other checks ran`() {
         recordFailures()
 
-        assertFailsSaying("shared: OutOfReachTest\n    loads: too slow") { fake.project.checkLocally() }
+        assertFailsSaying("shared: OutOfReachTest\n    loads: too slow") { checkLocally() }
 
         assertContains(fake.commands, "check detekt:detekt")
+    }
+
+    @Test
+    fun `the affected check runs detekt on the changed Kotlin files, also after a failed test, and fails with it`() {
+        fake.commitAsDefaultBranch()
+        fake.write("shared/src/Store.kt", "")
+        fake.write("shared/module.yaml", "")
+        recordFailures()
+
+        assertFailsSaying("shared: OutOfReachTest\n    loads: too slow") { fake.project.checkAffected("HEAD") }
+
+        assertEquals("shared/src/Store.kt", directory.resolve("build/detekt/listed-files.txt").readText())
+        fake.fail("do")
+        assertFailsSaying("shared: OutOfReachTest\n    loads: too slow") { fake.project.checkAffected("HEAD") }
+        directory.resolve("records").deleteRecursively()
+        repeat(2) { fake.record("shared", listOf("SharedTest")) }
+        assertFailsSaying("Detekt failed on the changed files") { fake.project.checkAffected("HEAD") }
+    }
+
+    @Test
+    fun `the affected check runs no detekt without a changed Kotlin file or without the detekt plugin`() {
+        fake.commitAsDefaultBranch()
+        repeat(2) { fake.record("shared", listOf("SharedTest")) }
+        fake.project.checkAffected("HEAD")
+
+        fake = FakeProject(directory)
+        fake.write("shared/src/Store.kt", "")
+        fake.write("checks.txt", "lint\ntests")
+        fake.project.checkAffected("HEAD")
+
+        assertFalse(fake.commands.any { it.startsWith("do") })
+    }
+
+    @Test
+    fun `a pull request's check runs every fast test, and detekt only on the changed Kotlin files`() {
+        fake.commitAsDefaultBranch()
+        fake.write("checks.txt", "copy-paste:copy-paste\ndetekt:detekt\nlint\ntests")
+        fake.write("shared/src/Store.kt", "")
+        recordFailures()
+        fun check() = fake.project.checkFast("HEAD", DetektScope.CHANGED_FILES, isCi = true)
+
+        check()
+
+        assertEquals(
+            listOf(
+                "build",
+                "test --platform jvm --platform android",
+                "check copy-paste:copy-paste",
+                "do detekt:detektListedFiles",
+            ),
+            fake.commands,
+        )
+        listOf("check", "do").forEach { failing ->
+            fake.fail("test", failing)
+            assertFailsSaying("A check failed") { check() }
+        }
+        assertEquals(3, fake.commands.count { it.startsWith("do") }, "a failed check kept detekt from running")
+    }
+
+    @Test
+    fun `a pull request's check that can't tell what changed fails before it builds`() {
+        fake.commitAsDefaultBranch()
+
+        listOf(true, false).forEach { isCi ->
+            assertFailsSaying("origin/gone have no merge base here") {
+                fake.project.checkFast("gone", DetektScope.CHANGED_FILES, isCi)
+            }
+        }
+
+        assertFalse(directory.resolve("commands.txt").exists(), "the toolchain ran")
     }
 
     @Test
@@ -134,7 +209,7 @@ class TestTiersTest {
         fake.commitAsDefaultBranch()
         recordFailures()
 
-        fake.project.checkOnCi("HEAD")
+        checkOnCi("HEAD")
 
         assertEquals(
             """{"failures":[""" +
@@ -148,17 +223,17 @@ class TestTiersTest {
     @Test
     fun `on CI a failed check, build or git still fails`() {
         recordFailures()
-        assertFailsSaying("`git") { fake.project.checkOnCi("HEAD") }
+        assertFailsSaying("`git") { checkOnCi("HEAD") }
 
         fake.commitAsDefaultBranch()
-        assertFailsSaying("origin/gone have no merge base here") { fake.project.checkOnCi("gone") }
-        assertFailsSaying("shared: OutOfReachTest\n    loads: too slow") { fake.project.checkOnCi("gone") }
+        assertFailsSaying("origin/gone have no merge base here") { checkOnCi("gone") }
+        assertFailsSaying("shared: OutOfReachTest\n    loads: too slow") { checkOnCi("gone") }
 
         fake.fail("test", "check")
-        assertFailsSaying("A check failed") { fake.project.checkOnCi("HEAD") }
+        assertFailsSaying("A check failed") { checkOnCi("HEAD") }
 
         fake.fail("build")
-        assertFailsSaying("`./kotlin build` failed") { fake.project.checkOnCi("HEAD") }
+        assertFailsSaying("`./kotlin build` failed") { checkOnCi("HEAD") }
         assertFalse(verdict.exists(), "the verdict of the last run is still there")
     }
 }

@@ -6,8 +6,9 @@ The plugin `test-tiers` gives a project built with the
 
 | Command | With Gradle | What it does |
 | --- | --- | --- |
-| `./kotlin do affected-check` | `affectedCheck` | Compiles every module, tests and device tests included, and runs the fast tests your change can reach |
+| `./kotlin do affected-check` | `affectedCheck` | Compiles every module, tests and device tests included, and runs the fast tests your change can reach and detekt on the Kotlin files you changed |
 | `./kotlin do fast-check` | `fastCheck` | Compiles the same, and runs every fast test and the checks of the project's plugins. It leaves out Android Lint |
+| `./kotlin do pull-request-check` | none | The same as `fast-check`, but runs [detekt on the changed files](detekt.md#on-the-changed-files) only |
 | `./kotlin do heavy-tests` | `heavyTest` | Runs the tests [marked heavy](../quality.md#marking-a-test-heavy) |
 
 Each command covers the whole project and fails when a test fails, after it named the test. `./kotlin test` and
@@ -49,7 +50,7 @@ Each command covers the whole project and fails when a test fails, after it name
      - com.github.dev-marzahn.conventions:testing:X.Y.Z
    ```
 
-   The three commands fail and name the module if it is missing. `./kotlin test` doesn't notice, and runs the module's
+   The plugin's commands fail and name the module if it is missing. `./kotlin test` doesn't notice, and runs the module's
    heavy tests too.
 4. A change is compared with the default branch of the remote `origin`. To compare with another one, here
    `origin/develop`, name it where you enabled the plugin:
@@ -73,7 +74,8 @@ fast test are `project.yaml`, `module.yaml`, `plugin.yaml`, `*.module-template.y
 It prints the [p90 of the test time](../quality.md#the-p90-of-the-test-time), with the same limit and warning. It counts
 its runs in the same folder of the git directory, so a repo that Gradle built at the same path keeps the count.
 
-It runs no detekt. To check the code's style too, run `./kotlin do fast-check`.
+In the modules that enable the plugin `detekt`, it also runs [detekt on the changed files](detekt.md#on-the-changed-files),
+even when a test failed, and fails with its findings. The project's other checks run in `./kotlin do fast-check`.
 
 ## Running one heavy test
 
@@ -88,11 +90,14 @@ Without the variable, [the heavy test is left out](../quality.md#tests-started-w
 ## On CI
 
 The shared workflow [`kotlin-check.yml`](../workflows.md#a-check-with-the-kotlin-toolchain) runs `fast-check` on pull
-requests and does all that this section asks for.
+requests, or `pull-request-check`
+[if you choose it](../workflows.md#detekt-on-the-changed-files-only), and does all that this section asks for.
 [`kotlin-nightly.yml`](../workflows.md#a-nightly-with-the-kotlin-toolchain) runs `fast-check` and `heavy-tests` before a
 nightly is published. The rest is for a job of your own.
 
 `heavy-tests` fails on every failed test wherever it runs, but passes in a project that has no heavy test.
+
+All that follows about `fast-check` holds for `pull-request-check` too.
 
 Where `CI` is `true`, `fast-check` passes when only tests failed. It writes the failed tests to
 `build/flaky-tests/verdict.json`, each with whether the change can reach it. **Without a step that reads this file, a
@@ -122,7 +127,8 @@ sets neither by itself. Substitute your default branch for `main`:
 ```
 
 If you set `baseBranch`, leave out the `git remote set-head` step. If the history or the branch is missing and a test
-fails, `fast-check` fails and writes no verdict.
+fails, `fast-check` fails and writes no verdict. `pull-request-check` fails without them
+before it compiles anything.
 
 ## What differs from Gradle
 

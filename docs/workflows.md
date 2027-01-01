@@ -19,7 +19,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | --- | --- | --- |
 | `gradle-check.yml` | `./gradlew fastCheck`, then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `command-check.yml` | The check command of [a repo without Gradle](#a-check-without-gradle), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
-| `kotlin-check.yml` | `./kotlin do fast-check` in [a project on the Kotlin Toolchain](#a-check-with-the-kotlin-toolchain), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
+| `kotlin-check.yml` | `./kotlin do fast-check`, or [`pull-request-check`](#detekt-on-the-changed-files-only), in [a project on the Kotlin Toolchain](#a-check-with-the-kotlin-toolchain), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
 | `android-apk.yml` | Builds an Android app's [signed release APK](#signed-apk) for a canary, a nightly or a release | `contents: read` |
 | `kotlin-android-apk.yml` | Builds the signed release APK of [an app on the Kotlin Toolchain](#an-apk-with-the-kotlin-toolchain) for a canary, a nightly or a release | `contents: read` |
@@ -92,16 +92,17 @@ on its repository's default, which can include write access to the code, to a jo
 
 `kotlin-check.yml` checks a project that builds with
 [this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). In one job on GitHub's
-`ubuntu-latest`, with a limit of 45 minutes, it runs `./kotlin do fast-check` and then decides which failed tests count:
+`ubuntu-latest`, with a limit of 45 minutes, it runs `./kotlin do fast-check`, unless you
+[choose another command](#detekt-on-the-changed-files-only), and then decides which failed tests count:
 
 1. It compiles every module and its tests, and builds the debug APK of an Android app. It stops at the first module that
    fails and names the file and line of each error. Code for Apple platforms is left out.
 2. It runs every fast test on the JVM and for Android, without a device, and names each test that failed. Tests
    [marked heavy](quality.md#marking-a-test-heavy) are left out.
 3. It runs the checks of the project's plugins, also after a failed test:
-   [detekt](toolchain/detekt.md) on whole modules, which names the file and line of each finding, and the
-   [copy-paste check](toolchain/copy-paste.md), which names the places of each copied block. Each checks only the modules
-   that enable it.
+   [detekt](toolchain/detekt.md) on whole modules or [on the changed files only](#detekt-on-the-changed-files-only), which
+   names the file and line of each finding, and the [copy-paste check](toolchain/copy-paste.md), which names the places of
+   each copied block. Each checks only the modules that enable it.
 4. If nothing but tests failed, it sets [flaky tests](#flaky-tests) aside and fails if another failed test is left.
 
 **The project needs the plugin [`test-tiers`](toolchain/test-tiers.md#adding-it)**, which has the command `fast-check`,
@@ -128,11 +129,37 @@ jobs:
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
+| `detekt-on-changed-files` | `false` | Whether detekt reads [only the changed files](#detekt-on-the-changed-files-only), not whole modules |
 
 Require the status check `check / Run fastCheck` in your `main` ruleset, the same name as for a Gradle build. GitHub
 builds it from the calling job, so call that job `check` and give it no `name:`.
 
 [What each channel checks](#what-each-channel-checks) lists what the check leaves out.
+
+#### Detekt on the changed files only
+
+If detekt on whole modules makes the check too slow, let it read only the Kotlin files that the pull request changes:
+
+```yaml
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-check.yml@X.Y.Z
+    with:
+      detekt-on-changed-files: true
+```
+
+The workflow then runs `./kotlin do pull-request-check` in place of `fast-check`. The fast tests, the copy-paste check and
+[flaky tests](#flaky-tests) work the same. The plugins `test-tiers` and `detekt` must be at the release that the workflow
+is pinned to.
+
+Such a pull request can pass with a finding that detekt on whole modules reports:
+
+- **A finding in a file it doesn't change**, even if the pull request causes it.
+- **Code that detekt can't resolve**, since [`UnresolvedCode`](rules.md#conventions--unresolvedcode) is off.
+- **Everything after a change to only the detekt config or a baseline**, as no Kotlin file changed.
+- [A few findings in the changed files](quality.md#detekt-on-the-changed-files) that depend on an unchanged file.
+
+On a push to the default branch no file counts as changed, so detekt doesn't run there.
+[The nightly](#a-nightly-with-the-kotlin-toolchain) runs detekt on whole modules and fails on these findings. To look for
+them before you merge, run `./kotlin check detekt` on your machine.
 
 #### Moving from the check of 110.0.0
 
@@ -365,7 +392,7 @@ change can reach it if it can on either.
 If the plugin knows what changed but can't tell whether that reaches a failed test, the test counts as one the change can
 reach.
 
-Anything else that fails `fast-check` fails the check: a compile error, a detekt finding, a copied block, or a test
+Anything else that fails the command fails the check: a compile error, a detekt finding, a copied block, or a test
 process that stopped early.
 
 ### In a Vitest repo
@@ -761,7 +788,7 @@ GitHub's `ubuntu-latest`, without Gradle. A failed job doesn't stop the others, 
 
 | Job | Command | Channel | Limit |
 | --- | --- | --- | --- |
-| `Run the fast check` | `./kotlin do fast-check`, [as in the pull request's check](#a-check-with-the-kotlin-toolchain) | none | 45 minutes |
+| `Run the fast check` | `./kotlin do fast-check`, [as in the pull request's check](#a-check-with-the-kotlin-toolchain), with detekt always on whole modules | none | 45 minutes |
 | `Run the heavy tests` | `./kotlin do heavy-tests`, under a virtual display | `nightly` | 6 hours |
 | `Run Android Lint` | `./kotlin check lint` | `nightly` | 45 minutes |
 | `Run the device tests on API <level>`, one for each level | `./kotlin test -m <module> -v <variant>` on an emulator | `nightly` | 30 minutes |
@@ -1203,7 +1230,7 @@ In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, where a rele
 | Check | Pull request | Canary | Nightly | Release | On your machine |
 | --- | --- | --- | --- | --- | --- |
 | [Compiling every module, and every fast test](#a-check-with-the-kotlin-toolchain) | yes, with [flaky tests](#flaky-tests) set aside | no | yes, and every failed test counts | only as part of the nightly | `./kotlin do fast-check` |
-| [Detekt](toolchain/detekt.md#what-it-analyses) on every variant, `release` included, and the [copy-paste check](toolchain/copy-paste.md) | yes, in the modules that enable them | no | yes, in the modules that enable them | only as part of the nightly | `./kotlin do fast-check` |
+| [Detekt](toolchain/detekt.md#what-it-analyses) on every variant, `release` included, and the [copy-paste check](toolchain/copy-paste.md) | yes, in the modules that enable them; detekt only on the changed files [if you choose so](#detekt-on-the-changed-files-only) | no | yes, in the modules that enable them | only as part of the nightly | `./kotlin do fast-check` |
 | [Changed lines](#pull-request-size) | yes | no | no | no | no command |
 | The release variant of an Android app builds: R8, signing | no | [yes](#an-apk-with-the-kotlin-toolchain) | [yes](#an-apk-with-the-kotlin-toolchain) | [yes](#an-apk-with-the-kotlin-toolchain) | `./kotlin build -v release` |
 | [Android Lint](#a-nightly-with-the-kotlin-toolchain) on the `debug` variant of every module | no | no | yes | only as part of the nightly | `./kotlin check lint` |
@@ -1213,7 +1240,9 @@ In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, where a rele
 | [The checks you name for the dmgs](#checks-before-the-dmg) | no | yes | yes | yes | `./kotlin check <name>` |
 | [The dmgs](#dmgs-with-the-kotlin-toolchain) build, and [the classes, the first screen and the signature of the app in each are checked](#what-is-checked-in-each-installer) | no | yes | yes | yes | `./kotlin package -m <module> --format=dmg`, which only builds one |
 
-`fastCheck`, `fast-check` and the check command also run on pushes to `main`, but no channel waits for that run.
+`fastCheck`, `fast-check` and the check command also run on pushes to `main`, but no channel waits for that run. If you
+chose [detekt on the changed files only](#detekt-on-the-changed-files-only), `pull-request-check` runs there in place of
+`fast-check`, without detekt.
 
 A [promotion](#promoting-a-nightly) runs none of the tests again, nor `fastCheck` or the check command. It relies on the
 nightly that passed on its commit. For an image it builds no release variant either.
@@ -4191,8 +4220,8 @@ log. It needs `timeout` and `uuidgen`.
 `.github/command-nightly/test.sh` those of `command-nightly.yml`. Checkouts, the setup of Bun and Node.js, `apt-get`,
 `bun` and the GitHub API are simulated. Both need `jq` and Python with PyYAML, and the first also needs Node.js.
 `.github/kotlin-setup/test.sh` runs the steps of `kotlin-check.yml` the same way, with a stand-in for the project's
-`kotlin` script. It checks the cache keys, the files' times and what becomes of a failed test, and needs `jq` and Python
-with PyYAML too.
+`kotlin` script. It checks the command that runs, the cache keys, the files' times and what becomes of a failed test, and
+needs `jq` and Python with PyYAML too.
 `.github/kotlin-nightly/test.sh` does so for `kotlin-nightly.yml`. It checks the channel of each job, that a failed job
 leaves the others running, that a heavy run without a test fails, and that a commit with a green nightly is skipped.
 `.github/kotlin-android-apk/test.sh` does so for `kotlin-android-apk.yml`, with a throwaway key. It checks the files'
@@ -4253,7 +4282,11 @@ Add the `kotlin-check-self-test` label to a pull request to run `kotlin-check.ym
 `.github/kotlin-check/samples`, then remove it. `check` and `unchanged` run one after the other on `healthy`, a library
 for the JVM and Android with an app for each and a heavy test that would fail. Both must pass, and `unchanged` must
 compile nothing. The `broken` jobs must fail, one each for a compile error in a module without tests, a detekt finding, a
-copied block and a failed test. The run always ends red: it is right when its last job,
+copied block and a failed test. The `on-changed-files` jobs run detekt on the changed files only. The one on
+`detekt-finding` must pass, as long as the pull request leaves the sample's `src/Sizes.kt` alone. The one on
+`changed-finding` must fail: its `baseBranch` names a commit older than the sample, so its finding always counts as
+changed. It is written `HEAD-0-g<commit>`, which git reads as that commit, because the plugin puts `origin/` in front.
+The run always ends red: it is right when its last job,
 `Only the broken samples failed, each for its own cause`, passes. The samples share the `kotlin` script in
 `.github/kotlin-setup/`, and link to the plugins and to `testing` in `toolchain/`, so each sample that compiles also
 runs the tests of the plugins it lists. The callers don't grant `issues: write`, so no run opens an issue.

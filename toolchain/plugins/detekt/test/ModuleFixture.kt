@@ -19,6 +19,7 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
+import kotlin.test.Asserter
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.amper.plugins.Classpath
 import org.jetbrains.amper.plugins.CompilationClasspath
@@ -73,7 +74,8 @@ internal class ModuleFixture(
 ) : ModuleCode {
     private val module = (project / "library").createDirectories()
     private val androidPlatform = project / "sdk/platforms/android-36"
-    private val compiledForAndroid = (project / "build/libraryandroiddebug/kotlin-abi").createDirectories()
+    private val artifacts = project / "build/artifacts/CompiledJvmArtifact"
+    private val compiledForAndroid = (artifacts / "libraryandroiddebug/kotlin-abi").createDirectories()
     private val baselines = project / "build/baselines"
     private val reports = project / "build/reports"
 
@@ -103,6 +105,7 @@ internal class ModuleFixture(
                 override val resolvedFiles = buildList {
                     add(locationOf(Unit::class.java))
                     add(locationOf(CoroutineScope::class.java))
+                    if (sourceSet.compilation == Test) add(locationOf(Asserter::class.java))
                     if (sourceSet.platform == Android) add(androidPlatform / "android.jar")
                     if (sourceSet.platform == Android && sourceSet.compilation == Test) add(compiledForAndroid)
                 }
@@ -128,9 +131,16 @@ internal class ModuleFixture(
         (project / path).createParentDirectories().writeText(text)
     }
 
-    fun addCompiledForAndroid(type: Class<*>) {
+    fun addCompiledForAndroid(type: Class<*>) = addCompiled(type, compiledForAndroid)
+
+    fun addCompiledTests(artifact: String, vararg types: Class<*>) {
+        val classes = (artifacts / artifact / "kotlin-output").createDirectories()
+        types.forEach { addCompiled(it, classes) }
+    }
+
+    private fun addCompiled(type: Class<*>, classes: Path) {
         val path = "${type.name.replace('.', '/')}.class"
-        (locationOf(type) / path).copyTo((compiledForAndroid / path).createParentDirectories())
+        (locationOf(type) / path).copyTo((classes / path).createParentDirectories())
     }
 
     fun read(path: String): String = (module / path).readText()

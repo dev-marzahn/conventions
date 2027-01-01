@@ -17,19 +17,17 @@ interface TestTiersSettings {
 
 @TaskAction
 fun affectedCheck(projectFolder: String, outputFolder: String, baseBranch: String) {
-    val project = TieredProject(File(projectFolder), File(outputFolder))
-    val changedFiles = project.listChangedFiles(baseBranch)
-    project.compileEverything()
-    val results = project.runTests(RequestedTests.AFFECTED, changedFiles)
-    reportTestTime(GitCheckout(project.directory), results)
-    failIfAny(results.failures)
+    TieredProject(File(projectFolder), File(outputFolder)).checkAffected(baseBranch)
 }
 
 @TaskAction
 fun fastCheck(projectFolder: String, outputFolder: String, baseBranch: String) {
-    val project = TieredProject(File(projectFolder), File(outputFolder))
-    val isCi = System.getenv("CI").toBoolean()
-    if (isCi) project.checkOnCi(baseBranch) else project.checkLocally()
+    TieredProject(File(projectFolder), File(outputFolder)).checkFast(baseBranch, DetektScope.WHOLE_MODULES, isCi())
+}
+
+@TaskAction
+fun pullRequestCheck(projectFolder: String, outputFolder: String, baseBranch: String) {
+    TieredProject(File(projectFolder), File(outputFolder)).checkFast(baseBranch, DetektScope.CHANGED_FILES, isCi())
 }
 
 @TaskAction
@@ -39,25 +37,46 @@ fun heavyTests(projectFolder: String, outputFolder: String) {
     failIfAny(project.runTests(RequestedTests.HEAVY).failures)
 }
 
-internal fun TieredProject.checkLocally() {
+private fun isCi(): Boolean = System.getenv("CI").toBoolean()
+
+internal enum class DetektScope { WHOLE_MODULES, CHANGED_FILES }
+
+internal fun TieredProject.checkFast(baseBranch: String, detektScope: DetektScope, isCi: Boolean) {
+    if (isCi) FailureVerdict(directory).forgetLastRun()
+    val changedFiles by lazy { runCatching { listChangedFiles(baseBranch) } }
+    val checks = when (detektScope) {
+        DetektScope.WHOLE_MODULES -> ChecksOfPlugins.OnWholeModules
+        DetektScope.CHANGED_FILES -> ChecksOfPlugins.WithDetektOn(changedFiles.getOrThrow())
+    }
+    if (isCi) checkOnCi(changedFiles, checks) else checkLocally(checks)
+}
+
+internal fun TieredProject.checkAffected(baseBranch: String) {
+    val changedFiles = listChangedFiles(baseBranch)
+    compileEverything()
+    val results = runTests(RequestedTests.AFFECTED, changedFiles)
+    reportTestTime(GitCheckout(directory), results)
+    val detektPassed = runDetektOn(changedFiles)
+    failIfAny(results.failures)
+    check(detektPassed) { "Detekt failed on the changed files. Its findings are above." }
+}
+
+private fun TieredProject.checkLocally(checks: ChecksOfPlugins) {
     compileEverything()
     val results = runTests(RequestedTests.FAST)
-    val checksPassed = runChecksOfPlugins()
+    val checksPassed = runChecks(checks)
     failIfAny(results.failures)
     check(checksPassed) { CHECKS_FAILED }
 }
 
-internal fun TieredProject.checkOnCi(baseBranch: String) {
-    val verdict = FailureVerdict(directory)
-    verdict.forgetLastRun()
-    val changedFiles = runCatching { listChangedFiles(baseBranch) }
+private fun TieredProject.checkOnCi(changedFiles: Result<File>, checks: ChecksOfPlugins) {
     compileEverything()
     val failures = runTests(RequestedTests.FAST, changedFiles.getOrNull()).failures
     changedFiles.onFailure { whyUnknown ->
         check(failures.isEmpty()) { "${describe(failures)}\n${whyUnknown.message}" }
     }
-    verdict.write(failures)
-    check(runChecksOfPlugins()) { CHECKS_FAILED }
+    FailureVerdict(directory).write(failures)
+    check(runChecks(checks)) { CHECKS_FAILED }
 }
 
 private const val CHECKS_FAILED = "A check failed. Its findings are above."

@@ -7,6 +7,10 @@ on:
         description: The folder that holds the project's kotlin script, relative to the repository root
         type: string
         default: .
+      detekt-on-changed-files:
+        description: Run detekt only on the Kotlin files that differ from the default branch, not on whole modules
+        type: boolean
+        default: false
 
 jobs:
   check:
@@ -40,7 +44,9 @@ jobs:
           working-directory: ${{ inputs.working-directory }}
       - name: Compile every module, run the fast tests and the checks of the plugins
         working-directory: ${{ inputs.working-directory }}
-        run: ./kotlin do fast-check
+        env:
+          CHECK: ${{ inputs.detekt-on-changed-files && 'pull-request-check' || 'fast-check' }}
+        run: ./kotlin do "$CHECK"
       - name: Judge the failed tests
         working-directory: ${{ inputs.working-directory }}
         env:

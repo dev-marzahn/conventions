@@ -13,6 +13,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import org.jetbrains.amper.plugins.CompilationType.Main
 import org.jetbrains.amper.plugins.Platform.Android
@@ -324,11 +325,13 @@ class DetektTasksTest {
     }
 
     @Test
-    fun `code that detekt can't resolve fails the check`() {
+    fun `code that detekt can't resolve fails the check, but not on listed files`() {
         val library = module(jvmLibrary)
+        library.write("detekt.yml", "conventions:\n  UnresolvedCode:\n    active: true\n")
         library.write("src/app/Size.kt", "package app\n\nval size: Int = missing()\n")
 
         assertEquals(listOf("main: src/app/Size.kt UnresolvedCode"), library.findings())
+        assertEquals(emptyList(), library.findings(listOfFiles("library/src/app/Size.kt")))
     }
 
     @Test
@@ -401,6 +404,70 @@ class DetektTasksTest {
         app.write("src@release/app/Guarded.kt", calls("guarded", "if (${support.name}.startsDevices) "))
 
         assertEquals(emptyList(), app.findings(listOfFiles("library/src@release/app/Guarded.kt")))
+    }
+
+    @Test
+    fun `a listed test knows whether a design value it uses comes from unlisted app code or an unlisted test`() {
+        val support = DeviceSupport::class.qualifiedName
+        fun findingsIn(folder: String, addCompiled: ModuleFixture.() -> Unit): List<String> {
+            val library = ModuleFixture(project / folder, jvmAndAndroidLibrary)
+            library.addCompiled()
+            library.write(
+                "test@android/app/WidthTest.kt",
+                "package app\n\nimport $support\nimport kotlin.test.assertEquals\n\n" +
+                    "fun test(width: Int) = assertEquals(DeviceSupport.screenWidthPx, width)\n",
+            )
+            return library.findings(listOfFiles("library/test@android/app/WidthTest.kt"))
+        }
+
+        val supportClass = DeviceSupport::class.java
+        assertEquals(emptyList(), findingsIn("fromTest") { addCompiledTests("libraryandroidTestdebug", supportClass) })
+        assertEquals(
+            listOf("hostTestAndroid: test@android/app/WidthTest.kt RestatedDesignValue"),
+            findingsIn("fromAppCode") {
+                addCompiledForAndroid(supportClass)
+                addCompiledTests("libraryandroidTestdebug")
+            },
+        )
+    }
+
+    private val startTest = "package app\n\nfun starts(): Boolean? =\n" +
+        "    runCatching { ${DeviceSupport::class.qualifiedName}.startsDevices }.getOrNull()\n"
+
+    @Test
+    fun `a listed test is checked with the types of an unlisted test`() {
+        val library = module(jvmAndAndroidLibrary)
+        library.addCompiledTests("libraryandroidTestdebug", DeviceSupport::class.java)
+        library.write("test@android/app/StartTest.kt", startTest)
+
+        assertEquals(
+            listOf("hostTestAndroid: test@android/app/StartTest.kt FallbackWithoutCause"),
+            library.findings(listOfFiles("library/test@android/app/StartTest.kt")),
+        )
+    }
+
+    @Test
+    fun `a listed test is checked with the types of an unlisted test in a module that has only tests`() {
+        val library = module(jvmLibrary)
+        library.addCompiledTests("libraryjvmTest", DeviceSupport::class.java)
+        library.write("test/app/StartTest.kt", startTest)
+
+        assertEquals(
+            listOf("test: test/app/StartTest.kt FallbackWithoutCause"),
+            library.findings(listOfFiles("library/test/app/StartTest.kt")),
+        )
+    }
+
+    @Test
+    fun `a listed test fails the run if its module's tests aren't compiled`() {
+        val library = module(jvmLibrary)
+        library.write("test/app/StartTest.kt", startTest)
+
+        val failure = assertFailsWith<IllegalStateException> {
+            library.check(listOfFiles("library/test/app/StartTest.kt"))
+        }
+
+        assertContains(failure.message.orEmpty(), "library: the tests are not compiled")
     }
 
     private fun listOfFiles(vararg files: String) =

@@ -49,6 +49,9 @@ check passes 'a project at the root, without inputs'
 log_has 'No test failed.'
 remember_run
 
+check passes 'detekt on the changed files' detekt-on-changed-files=true
+[ "$(grep '^ran ' "$work/out")" = 'ran do pull-request-check in /' ] || complain "$(<"$work/out")"
+
 commit_as_head 'nothing changed'
 install_android_sdk 1
 check passes 'another checkout of the same files, on another machine'
