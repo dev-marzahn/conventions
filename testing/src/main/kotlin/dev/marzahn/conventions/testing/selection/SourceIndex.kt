@@ -1,11 +1,11 @@
-package dev.marzahn.conventions.gradle.selection
+package dev.marzahn.conventions.testing.selection
 
-import dev.marzahn.conventions.gradle.impact.SourceFile
+import dev.marzahn.conventions.testing.impact.SourceFile
 import java.io.File
 
 private const val COLUMNS = 5
 
-internal data class IndexedSource(
+data class IndexedSource(
     val path: String,
     val name: String,
     val declaresExpect: Boolean,
@@ -15,7 +15,7 @@ internal data class IndexedSource(
     val packagePath: String = name.substringBeforeLast('/', missingDelimiterValue = "")
 }
 
-internal class SourceIndex(val sources: List<IndexedSource>) {
+class SourceIndex(val sources: List<IndexedSource>) {
     private val sourceByPath = sources.associateBy { it.path }
 
     operator fun get(path: String): IndexedSource? = sourceByPath[path]

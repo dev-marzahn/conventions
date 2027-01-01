@@ -1,8 +1,8 @@
-package dev.marzahn.conventions.gradle.impact
+package dev.marzahn.conventions.testing.impact
 
-internal class ClassInModule(val module: String, val classFile: ClassFile)
+class ClassInModule(val module: String, val classFile: ClassFile)
 
-internal sealed interface Reached {
+sealed interface Reached {
     val owner: ClassInModule
 
     data class Code(override val owner: ClassInModule) : Reached
@@ -10,7 +10,7 @@ internal sealed interface Reached {
     data class Constants(override val owner: ClassInModule) : Reached
 }
 
-internal class ClassGraph(
+class ClassGraph(
     classPath: List<ModuleClassFiles>,
     private val constantUses: ConstantUses,
 ) {
@@ -22,8 +22,9 @@ internal class ClassGraph(
     private val ownersByConstant: Map<String, List<ClassInModule>> =
         classes.values.flatMap { owner -> owner.classFile.sharedConstants.map { it to owner } }
             .groupBy({ (constant, _) -> constant }, { (_, owner) -> owner })
-    private val next: Map<Reached, Set<Reached>> =
+    private val next: Map<Reached, Set<Reached>> by lazy {
         classes.values.flatMap { listOf(Reached.Code(it), Reached.Constants(it)) }.associateWith(::reachedDirectlyFrom)
+    }
 
     val sourceFiles: Set<ModuleSource> =
         classes.values.mapNotNullTo(sortedSetOf(compareBy({ it.module }, { it.name }))) { owner ->

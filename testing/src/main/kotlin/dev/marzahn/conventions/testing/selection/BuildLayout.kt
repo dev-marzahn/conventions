@@ -1,10 +1,24 @@
-package dev.marzahn.conventions.gradle.selection
+package dev.marzahn.conventions.testing.selection
 
-private val BUILD_FILE_SUFFIXES = listOf(".gradle.kts", ".gradle", ".versions.toml")
-private val BUILD_FILE_NAMES = setOf("gradle.properties", "gradlew", "gradlew.bat")
-private val BUILD_DIRECTORIES = setOf("gradle", "buildSrc")
+enum class BuildTool(
+    val buildFileSuffixes: Set<String>,
+    val buildFileNames: Set<String>,
+    val buildDirectories: Set<String>,
+) {
+    GRADLE(
+        buildFileSuffixes = setOf(".gradle.kts", ".gradle", ".versions.toml"),
+        buildFileNames = setOf("gradle.properties", "gradlew", "gradlew.bat"),
+        buildDirectories = setOf("gradle", "buildSrc"),
+    ),
+    KOTLIN_TOOLCHAIN(
+        buildFileSuffixes = setOf(".module-template.yaml", ".versions.toml"),
+        buildFileNames = setOf("project.yaml", "module.yaml", "plugin.yaml", "kotlin", "kotlin.bat"),
+        buildDirectories = emptySet(),
+    ),
+}
 
-internal class BuildLayout(
+class BuildLayout(
+    private val buildTool: BuildTool,
     private val directoryByModule: Map<String, String>,
     private val includedBuildDirectories: Set<String>,
     private val deviceTestDirectories: Set<String>,
@@ -14,9 +28,9 @@ internal class BuildLayout(
     fun configuresTheBuild(path: String): Boolean =
         !isCopyPasteBaseline(path) &&
             (
-                BUILD_FILE_SUFFIXES.any(path::endsWith) ||
-                    path.substringAfterLast('/') in BUILD_FILE_NAMES ||
-                    path.isInAny(BUILD_DIRECTORIES + includedBuildDirectories)
+                buildTool.buildFileSuffixes.any(path::endsWith) ||
+                    path.substringAfterLast('/') in buildTool.buildFileNames ||
+                    path.isInAny(buildTool.buildDirectories + includedBuildDirectories)
             )
 
     fun isCopyPasteBaseline(path: String): Boolean = path in copyPasteBaselines

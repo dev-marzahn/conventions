@@ -1,6 +1,7 @@
 package dev.marzahn.conventions.gradle.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.TestClassTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds

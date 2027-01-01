@@ -1,4 +1,4 @@
-package dev.marzahn.conventions.gradle.impact
+package dev.marzahn.conventions.testing.impact
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

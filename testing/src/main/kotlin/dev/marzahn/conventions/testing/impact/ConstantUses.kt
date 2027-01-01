@@ -1,8 +1,8 @@
-package dev.marzahn.conventions.gradle.impact
+package dev.marzahn.conventions.testing.impact
 
 import java.io.File
 
-internal class ConstantUses private constructor(private val constantsBySourceFile: Map<String, Set<String>>) {
+class ConstantUses private constructor(private val constantsBySourceFile: Map<String, Set<String>>) {
     fun namedIn(sourceFile: String): Set<String> = constantsBySourceFile[sourceFile].orEmpty()
 
     fun writeTo(file: File) {

@@ -1,6 +1,5 @@
-package dev.marzahn.conventions.gradle.selection
+package dev.marzahn.conventions.testing.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -12,7 +11,7 @@ private const val KEPT_RUNS = 50
 private const val RUN_FILE_EXTENSION = "txt"
 private const val UNFINISHED_FILE_EXTENSION = "tmp"
 
-internal class TestRunHistory(private val directory: File) {
+class TestRunHistory(private val directory: File) {
     fun add(run: TestRun) {
         directory.mkdirs()
         val unfinished = File.createTempFile("run", ".$UNFINISHED_FILE_EXTENSION", directory)

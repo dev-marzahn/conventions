@@ -1,4 +1,4 @@
-package dev.marzahn.conventions.gradle.impact
+package dev.marzahn.conventions.testing.impact
 
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.Opcodes
@@ -9,7 +9,7 @@ import org.objectweb.asm.tree.ClassNode
 private val DESCRIPTOR_IN_TEXT = Regex("""L([^;<>()\[\s]+);""")
 private val SMAP_CLASS = Regex("""^\+ \d+ .+\n(.+)$""", RegexOption.MULTILINE)
 
-internal class ClassFile(
+class ClassFile(
     val name: String,
     val sourceFile: String?,
     val usedClasses: Set<String>,

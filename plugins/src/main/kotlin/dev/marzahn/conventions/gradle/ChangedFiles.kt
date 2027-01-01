@@ -1,5 +1,8 @@
 package dev.marzahn.conventions.gradle
 
+import dev.marzahn.conventions.testing.selection.ChangeStatus
+import dev.marzahn.conventions.testing.selection.ChangedFile
+import dev.marzahn.conventions.testing.selection.ChangedFiles
 import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.inject.Inject
@@ -14,37 +17,6 @@ internal const val CHANGED_FILES_TASK = "changedFiles"
 internal const val REMOTE_DEFAULT_BRANCH = "HEAD"
 
 private const val NUL = '\u0000'
-
-internal enum class ChangeStatus(val letter: String) {
-    ADDED("A"),
-    MODIFIED("M"),
-    DELETED("D"),
-}
-
-internal data class ChangedFile(val status: ChangeStatus, val path: String)
-
-internal object ChangedFiles {
-    fun read(file: File): List<ChangedFile> = parse(file.readText())
-
-    fun parse(text: String): List<ChangedFile> =
-        text.split('\n').filter { it.isNotEmpty() }.map { line ->
-            val (letter, path) = line.split('\t', limit = 2)
-            ChangedFile(ChangeStatus.entries.single { it.letter == letter }, path)
-        }
-
-    fun format(files: List<ChangedFile>): String =
-        files.sortedBy { it.path }.joinToString("") { "${it.status.letter}\t${it.pathOnOneLine()}\n" }
-
-    private fun ChangedFile.pathOnOneLine(): String {
-        if ('\n' in path) {
-            throw GradleException(
-                "affectedCheck lists one file per line, so no file name can hold a line break. " +
-                    "Rename this file or let git ignore it: $path",
-            )
-        }
-        return path
-    }
-}
 
 internal abstract class ChangedFilesSource : ValueSource<String, ChangedFilesSource.Parameters> {
     interface Parameters : ValueSourceParameters {

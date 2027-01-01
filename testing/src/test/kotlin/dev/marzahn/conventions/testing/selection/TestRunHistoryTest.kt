@@ -1,6 +1,5 @@
-package dev.marzahn.conventions.gradle.selection
+package dev.marzahn.conventions.testing.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.test.Test

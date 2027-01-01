@@ -7,6 +7,7 @@ import dev.marzahn.conventions.gradle.DEBUG_BUILD_TYPE
 import dev.marzahn.conventions.gradle.WriteTextFile
 import dev.marzahn.conventions.gradle.impact.ModuleClasses
 import dev.marzahn.conventions.gradle.impact.TestImpactTask
+import dev.marzahn.conventions.testing.SELECTED_TESTS_PROPERTY
 import java.io.File
 import java.util.concurrent.Callable
 import org.gradle.api.Project
@@ -38,7 +39,7 @@ internal class SelectedTests(
     @get:PathSensitive(PathSensitivity.NONE)
     val selectionFile: Provider<RegularFile>,
 ) : CommandLineArgumentProvider {
-    override fun asArguments(): List<String> = listOf("-Dconventions.selectedTests=${selectionFile.get().asFile}")
+    override fun asArguments(): List<String> = listOf("-D$SELECTED_TESTS_PROPERTY=${selectionFile.get().asFile}")
 }
 
 internal fun Project.registerTestSelection(changedFiles: TaskProvider<WriteTextFile>) {

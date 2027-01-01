@@ -1,6 +1,5 @@
-package dev.marzahn.conventions.gradle.selection
+package dev.marzahn.conventions.testing.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals

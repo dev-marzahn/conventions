@@ -1,9 +1,9 @@
-package dev.marzahn.conventions.gradle.selection
+package dev.marzahn.conventions.testing.selection
 
-import dev.marzahn.conventions.gradle.impact.ModuleSource
-import dev.marzahn.conventions.gradle.impact.SourceFile
-import dev.marzahn.conventions.gradle.impact.TestImpact
-import dev.marzahn.conventions.gradle.impact.TestReach
+import dev.marzahn.conventions.testing.impact.ModuleSource
+import dev.marzahn.conventions.testing.impact.SourceFile
+import dev.marzahn.conventions.testing.impact.TestImpact
+import dev.marzahn.conventions.testing.impact.TestReach
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.junit.Rule
@@ -14,6 +14,7 @@ class ChangeReachTest {
     val dir = TemporaryFolder()
 
     private val build = BuildLayout(
+        buildTool = BuildTool.GRADLE,
         directoryByModule = mapOf(
             ":" to "",
             ":data" to "data",

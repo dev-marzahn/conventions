@@ -1,20 +1,20 @@
-package dev.marzahn.conventions.gradle.impact
+package dev.marzahn.conventions.testing.impact
 
 import java.io.File
 
 private const val KONSIST_PACKAGE = "com/lemonappdev/konsist/"
 private const val LINES_PER_TEST_CLASS = 4
 
-internal data class ModuleSource(val module: String, val name: String)
+data class ModuleSource(val module: String, val name: String)
 
-internal data class TestReach(
+data class TestReach(
     val testClass: String,
     val sourceFiles: Set<String>,
     val modules: Set<String>,
     val usesKonsist: Boolean,
 )
 
-internal data class TestImpact(
+data class TestImpact(
     val sourceFiles: Set<ModuleSource>,
     val testClasses: List<TestReach>,
 ) {

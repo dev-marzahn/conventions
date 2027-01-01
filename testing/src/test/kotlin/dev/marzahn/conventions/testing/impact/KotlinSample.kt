@@ -1,12 +1,8 @@
-package dev.marzahn.conventions.gradle.impact
+package dev.marzahn.conventions.testing.impact
 
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.PrintStream
-import kotlin.test.assertEquals
-import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 
-internal class KotlinSample(private val dir: File) {
+class KotlinSample(private val dir: File) {
     private val classDirectories = linkedMapOf<String, File>()
     private val sourceFiles = mutableListOf<File>()
 
@@ -33,18 +29,7 @@ internal class KotlinSample(private val dir: File) {
         }
         sourceFiles += files
         val classes = root.resolve("classes").apply { mkdirs() }
-        val classPath = classDirectories.values.map { it.path } + System.getProperty("java.class.path")
-        val messages = ByteArrayOutputStream()
-        val exitCode = K2JVMCompiler().exec(
-            PrintStream(messages),
-            "-no-stdlib",
-            "-no-reflect",
-            "-jvm-target", "17",
-            "-classpath", classPath.joinToString(File.pathSeparator),
-            "-d", classes.path,
-            *files.map { it.path }.toTypedArray(),
-        )
-        assertEquals(0, exitCode.code, messages.toString())
+        compileKotlin(files, classDirectories.values.toList(), classes)
         return classes
     }
 }

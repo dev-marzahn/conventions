@@ -1,12 +1,16 @@
 package dev.marzahn.conventions.gradle
 
-import dev.marzahn.conventions.gradle.impact.TestImpact
 import dev.marzahn.conventions.gradle.impact.TestImpactTask
 import dev.marzahn.conventions.gradle.selection.ChangeReachInputs
-import dev.marzahn.conventions.gradle.selection.Reach
 import dev.marzahn.conventions.gradle.selection.SelectTestsTask
 import dev.marzahn.conventions.gradle.selection.reachesOf
-import dev.marzahn.conventions.gradle.selection.testsCoveredBy
+import dev.marzahn.conventions.testing.impact.TestImpact
+import dev.marzahn.conventions.testing.selection.ChangedFiles
+import dev.marzahn.conventions.testing.selection.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.Reach
+import dev.marzahn.conventions.testing.selection.TestFailure
+import dev.marzahn.conventions.testing.selection.message
+import dev.marzahn.conventions.testing.selection.testsCoveredBy
 import groovy.json.JsonOutput
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -36,7 +40,6 @@ import org.gradle.kotlin.dsl.withType
 
 private const val FAILURE_VERDICT_PROPERTY = "conventions.failureVerdict"
 private const val VERDICT_PATH_THE_CHECK_READS = "build/flaky-tests/verdict.json"
-private const val LONGEST_MESSAGE = 2_000
 
 internal fun Project.registerFailureVerdict(changedFiles: TaskProvider<WriteTextFile>) {
     val isAskedFor = providers.gradleProperty(FAILURE_VERDICT_PROPERTY).map(String::toBooleanStrict)
@@ -87,10 +90,6 @@ private fun Project.leaveFastTestFailuresTo(
     tasks.named { it == FAST_CHECK_TASK }.configureEach { dependsOn(failureVerdict) }
 }
 
-internal data class ModuleTestClass(val module: String, val name: String)
-
-internal class TestFailure(val testClass: ModuleTestClass, val description: String)
-
 internal abstract class FastTestRun : BuildService<BuildServiceParameters.None> {
     private val recordedFailures = ConcurrentLinkedQueue<TestFailure>()
 
@@ -132,9 +131,8 @@ private class FailureRecorder(private val module: String, private val fastTestRu
 
     private fun record(test: TestDescriptor, result: TestResult) {
         val testClass = ModuleTestClass(module, (test.className ?: test.name).substringBefore('$'))
-        val method = test.name.removeSuffix("()")
         result.failures.map { it.details }.forEach { failure ->
-            fastTestRun.record(TestFailure(testClass, "$method: ${failure.message ?: failure.className}"))
+            fastTestRun.record(TestFailure(testClass, test.name, failure.message ?: failure.className))
         }
     }
 }
@@ -161,7 +159,7 @@ internal abstract class FailureVerdictTask : DefaultTask() {
             mapOf(
                 "test" to name,
                 "reachable" to (name in reachable),
-                "message" to failures.joinToString("\n") { it.description }.take(LONGEST_MESSAGE),
+                "message" to failures.message(),
             )
         }
         verdictFile.get().asFile.writeText(JsonOutput.toJson(mapOf("failures" to verdicts)))

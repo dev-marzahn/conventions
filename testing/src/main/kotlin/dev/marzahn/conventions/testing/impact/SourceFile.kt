@@ -1,4 +1,4 @@
-package dev.marzahn.conventions.gradle.impact
+package dev.marzahn.conventions.testing.impact
 
 import java.io.File
 
@@ -20,10 +20,10 @@ private val TYPEALIAS_KEYWORD = Regex("""\btypealias\b""")
 private fun declarationMarked(modifier: String) =
     Regex("""\b$modifier\s+(?:[a-z]+\s+)*(?:fun|val|var|class|interface|object|typealias)\b""")
 
-internal fun sourceFileName(packagePath: String, fileName: String): String =
+fun sourceFileName(packagePath: String, fileName: String): String =
     if (packagePath.isEmpty()) fileName else "$packagePath/$fileName"
 
-internal class SourceFile(val name: String, private val text: String) {
+class SourceFile(val name: String, private val text: String) {
     private val textWithoutFreeText by lazy { FREE_TEXT.replace(text, " ") }
 
     val declaresExpect: Boolean get() = EXPECT_DECLARATION.containsMatchIn(textWithoutFreeText)

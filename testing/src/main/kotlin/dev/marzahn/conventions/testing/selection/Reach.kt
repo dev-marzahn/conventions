@@ -1,9 +1,9 @@
-package dev.marzahn.conventions.gradle.selection
+package dev.marzahn.conventions.testing.selection
 
-import dev.marzahn.conventions.gradle.impact.TestImpact
-import dev.marzahn.conventions.gradle.impact.TestReach
+import dev.marzahn.conventions.testing.impact.TestImpact
+import dev.marzahn.conventions.testing.impact.TestReach
 
-internal sealed interface Reach {
+sealed interface Reach {
     fun covers(test: TestReach): Boolean
 
     data object EveryTest : Reach {
@@ -23,5 +23,5 @@ internal sealed interface Reach {
     }
 }
 
-internal fun TestImpact.testsCoveredBy(reaches: Set<Reach>): List<TestReach> =
+fun TestImpact.testsCoveredBy(reaches: Set<Reach>): List<TestReach> =
     testClasses.filter { test -> reaches.any { it.covers(test) } }

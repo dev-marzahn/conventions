@@ -1,8 +1,8 @@
-package dev.marzahn.conventions.gradle.selection
+package dev.marzahn.conventions.testing.selection
 
-import dev.marzahn.conventions.gradle.impact.ModuleSource
+import dev.marzahn.conventions.testing.impact.ModuleSource
 
-internal class ChangeReach(
+class ChangeReach(
     private val build: BuildLayout,
     private val sources: SourceIndex,
     private val compiledSources: Set<ModuleSource>,

@@ -1,6 +1,10 @@
 package dev.marzahn.conventions.gradle.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.TestRun
+import dev.marzahn.conventions.testing.selection.TestRunHistory
+import dev.marzahn.conventions.testing.selection.TimeSpan
+import dev.marzahn.conventions.testing.selection.describeP90Of
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import org.gradle.api.DefaultTask

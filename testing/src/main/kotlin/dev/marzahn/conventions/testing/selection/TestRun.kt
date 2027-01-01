@@ -1,6 +1,5 @@
-package dev.marzahn.conventions.gradle.selection
+package dev.marzahn.conventions.testing.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.time.Duration
@@ -13,16 +12,16 @@ private const val RUNS_BEFORE_THE_P90_IS_NOT_THE_SLOWEST_ONE = 10
 private val P90_LIMIT = 20.seconds
 private val TENTH_OF_A_SECOND = 100.milliseconds
 
-internal data class TimeSpan(val startMillis: Long, val endMillis: Long) {
+data class TimeSpan(val startMillis: Long, val endMillis: Long) {
     val duration: Duration get() = (endMillis - startMillis).milliseconds
 
     operator fun plus(other: TimeSpan) =
         TimeSpan(minOf(startMillis, other.startMillis), maxOf(endMillis, other.endMillis))
 }
 
-internal data class TestClassTime(val testClass: ModuleTestClass, val time: Duration)
+data class TestClassTime(val testClass: ModuleTestClass, val time: Duration)
 
-internal data class TestRun(val span: TimeSpan, val slowestClasses: List<TestClassTime>) {
+data class TestRun(val span: TimeSpan, val slowestClasses: List<TestClassTime>) {
     companion object {
         fun of(spanByClass: Map<ModuleTestClass, TimeSpan>): TestRun? {
             val span = spanByClass.values.reduceOrNull(TimeSpan::plus) ?: return null
@@ -34,7 +33,7 @@ internal data class TestRun(val span: TimeSpan, val slowestClasses: List<TestCla
     }
 }
 
-internal fun describeP90Of(runs: List<TestRun>): String {
+fun describeP90Of(runs: List<TestRun>): String {
     val neededRuns = RUNS_BEFORE_THE_P90_IS_NOT_THE_SLOWEST_ONE
     if (runs.size < neededRuns) return "Test time: no p90 yet. It needs $neededRuns runs and has ${runs.size}."
     val p90Run = runs.runAtTheP90()

@@ -3,6 +3,8 @@ package dev.marzahn.conventions.gradle
 import com.android.build.api.variant.HasHostTests
 import com.android.build.api.variant.HostTestBuilder
 import dev.marzahn.conventions.gradle.selection.runOnlyAffectedTests
+import dev.marzahn.conventions.testing.HEAVY_CATEGORY
+import dev.marzahn.conventions.testing.HEAVY_TAG
 import java.util.concurrent.Callable
 import org.gradle.api.DomainObjectSet
 import org.gradle.api.Project
@@ -20,8 +22,6 @@ import org.gradle.kotlin.dsl.withType
 
 internal const val FAST_CHECK_TASK = "fastCheck"
 
-private const val HEAVY_TAG = "heavy"
-private const val HEAVY_CATEGORY = "dev.marzahn.conventions.testing.Heavy"
 private const val HEAVY_TEST_TASK = "heavyTest"
 private const val HEAVY_SELECTION = "tagged \"$HEAVY_TAG\" or in the JUnit 4 category $HEAVY_CATEGORY"
 

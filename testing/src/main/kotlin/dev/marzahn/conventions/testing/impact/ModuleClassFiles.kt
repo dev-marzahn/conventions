@@ -1,9 +1,9 @@
-package dev.marzahn.conventions.gradle.impact
+package dev.marzahn.conventions.testing.impact
 
 import java.io.File
 import java.util.jar.JarFile
 
-internal class ModuleClassFiles(val path: String, val classFiles: List<ClassFile>) {
+class ModuleClassFiles(val path: String, val classFiles: List<ClassFile>) {
     companion object {
         fun read(path: String, directoriesAndJars: Iterable<File>): ModuleClassFiles =
             ModuleClassFiles(path, directoriesAndJars.flatMap(::classFilesIn))
