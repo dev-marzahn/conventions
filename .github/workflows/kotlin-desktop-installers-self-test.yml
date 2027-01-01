@@ -38,7 +38,7 @@ jobs:
   canary-dmgs:
     name: Check the canary's dmgs
     needs: unchanged
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 10
     permissions:
       contents: read
@@ -67,7 +67,7 @@ jobs:
   release-dmgs:
     name: Check the release's dmgs
     needs: release
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 10
     permissions:
       contents: read
