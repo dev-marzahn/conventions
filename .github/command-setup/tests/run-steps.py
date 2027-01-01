@@ -157,12 +157,12 @@ class Runner:
         target = self.workspace / given.get("path", ".")
         if given.get("repository"):
             for folder in given["sparse-checkout"].split():
-                shutil.copytree(CONVENTIONS / folder, target / folder)
+                shutil.copytree(CONVENTIONS / folder, target / folder, symlinks=True)
         else:
             self.clone(target, given)
         self.checked_out_at += SECONDS_PER_CHECKOUT
         for file in target.rglob("*"):
-            os.utime(file, (self.checked_out_at, self.checked_out_at))
+            os.utime(file, (self.checked_out_at, self.checked_out_at), follow_symlinks=False)
 
     def clone(self, target, given):
         shutil.rmtree(target)
@@ -172,7 +172,8 @@ class Runner:
         git = ["git", "-C", target]
         subprocess.run([*git, "init", "-q"], check=True)
         subprocess.run([*git, "remote", "add", "origin", self.github["event"]["repository"]["clone_url"]], check=True)
-        subprocess.run([*git, "fetch", "-q", *depth, "origin", "+refs/heads/*:refs/remotes/origin/*", sha], check=True)
+        fetch = [*git, "fetch", "-q", "--no-auto-maintenance", *depth]
+        subprocess.run([*fetch, "origin", "+refs/heads/*:refs/remotes/origin/*", sha], check=True)
         subprocess.run([*git, "checkout", "-q", "--detach", sha], check=True)
         if given.get("persist-credentials") != "false":
             subprocess.run([*git, "config", "http.extraheader", f"AUTHORIZATION: {TOKEN}"], check=True)
