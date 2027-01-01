@@ -45,8 +45,10 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 the Kotlin Toolchain calls [`kotlin-check.yml`](#a-check-with-the-kotlin-toolchain) instead, and any other repo without
 Gradle calls [`command-check.yml`](#a-check-without-gradle).
 
-End-to-end tests and other heavy suites run in the nightly, never on a pull request, in a Gradle build
-([nightly tests](#nightly-tests)) and in any other repo ([a nightly without Gradle](#a-nightly-without-gradle)).
+With `gradle-check.yml` and `command-check.yml`, end-to-end tests and other heavy suites run in the nightly, never on a
+pull request: see [nightly tests](#nightly-tests) for a Gradle build and
+[a nightly without Gradle](#a-nightly-without-gradle) for any other repo. `kotlin-check.yml` runs
+[heavy tests on pull requests too](#a-check-with-the-kotlin-toolchain).
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -136,8 +138,11 @@ the toolchain starts with none of them.
 The toolchain compiles a module again when a file that it read has another time than in the last run. A checkout gives
 every file the current time, and GitHub's machines differ in the times of the same Android SDK. The workflow therefore
 sets the time of each source file from its content, and that of the SDK's platforms and build tools from their revision.
-Only changed files then count as changed. Symbolic links keep the time of the checkout, so a module that contains one is
-compiled in every run.
+Only changed files then count as changed, with two exceptions that are compiled in every run:
+
+- A module that contains a symbolic link: the link keeps the time of the checkout.
+- An Android module that compiles against an SDK platform GitHub's machine lacks: the toolchain installs the platform
+  during the build, and its files get the time of the installation.
 
 GitHub keeps the caches of pull requests apart. A pull request starts from its own or those of its base branch and
 `main`, and what it saves reaches neither `main` nor another pull request
@@ -1095,7 +1100,7 @@ Gradle build:
 | [The walk](#the-smoke-job) on the shrunk app | no | yes | yes, then random events | only as part of a nightly that passed on the commit |
 | [The desktop installers](#desktop-installers) build, and [the classes, the first screen and the macOS signature of the app in each are checked](#what-is-checked-in-each-installer) | no | yes | yes | yes |
 
-In a repo without Gradle:
+In a repo that calls `command-check.yml`:
 
 | Check | Pull request | Canary | Nightly | Release |
 | --- | --- | --- | --- | --- |
@@ -3630,8 +3635,8 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/release-gating/device-tests/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/kotlin-setup/`, `.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`,
-`.github/npm/`, `.github/docker-images/` and `.github/doc-examples/`, and
+`.github/kotlin-setup/`, `.github/smoke/`, `.github/android-signing/`, `.github/desktop-installers/`,
+`.github/desktop-installers/launch/`, `.github/npm/`, `.github/docker-images/` and `.github/doc-examples/`, and
 `.github/desktop-installers/launch/test-classes.sh`.
 `.github/smoke/test.sh` judges recorded device logs.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an

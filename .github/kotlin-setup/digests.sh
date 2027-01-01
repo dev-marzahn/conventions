@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 digest() { sha256sum | cut -c1-16; }
 what_decides_file_times() {
   git ls-files --stage
-  cat "$here"/date-*.py
+  cat "$here/date-files.py"
   echo "$ImageVersion"
 }
 

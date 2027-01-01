@@ -69,4 +69,5 @@ jobs:
           says 'src/main.kt:2:13'
           read_log_of 'broken (failed-test)' failure
           says 'PlantedFailureTest:plantedFailure()'
+          says 'Compilation successful'
           exit "$failed"

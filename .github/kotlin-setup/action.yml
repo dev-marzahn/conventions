@@ -43,7 +43,7 @@ runs:
     - name: Give each source file a time that follows from its content
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: python3 -I "$GITHUB_ACTION_PATH/date-sources.py"
+      run: python3 -I "$GITHUB_ACTION_PATH/date-files.py" sources .
     - name: Give each file of the Android SDK a time that follows from its package's revision
       shell: bash
-      run: sudo python3 -I "$GITHUB_ACTION_PATH/date-android-sdk.py" "$ANDROID_HOME"
+      run: sudo python3 -I "$GITHUB_ACTION_PATH/date-files.py" android-sdk "$ANDROID_HOME"

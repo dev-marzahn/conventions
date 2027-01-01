@@ -41,7 +41,6 @@ check passes 'a project at the root, without inputs'
 [ "$(grep '^ran ' "$work/out")" = $'ran build in /\nran test in /' ] || complain "$(<"$work/out")"
 remember_run
 
-sleep 1
 commit_as_head 'nothing changed'
 install_android_sdk 1
 check passes 'another checkout of the same files, on another machine'
