@@ -1,0 +1,93 @@
+name: Kotlin desktop installers self-test
+
+on:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: kotlin-desktop-installers-self-test-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  sample:
+    if: github.event.label.name == 'kotlin-desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-desktop-installers.yml
+    with:
+      app-name: sample
+      module: sample
+      version: 1.2.3+45.abcdef0
+      channel: canary
+      commit: ${{ github.event.pull_request.head.sha }}
+      working-directory: .github/kotlin-desktop-installers/samples
+  unchanged:
+    needs: sample
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-desktop-installers.yml
+    with:
+      app-name: sample
+      module: sample
+      version: 1.2.3+45.abcdef0
+      channel: canary
+      commit: ${{ github.event.pull_request.head.sha }}
+      working-directory: .github/kotlin-desktop-installers/samples
+  throwing:
+    if: github.event.label.name == 'kotlin-desktop-installers-self-test'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kotlin-desktop-installers.yml
+    with:
+      app-name: throwing
+      module: throwing
+      version: 1.2.3
+      channel: release
+      commit: ${{ github.event.pull_request.head.sha }}
+      working-directory: .github/kotlin-desktop-installers/samples
+  expected:
+    name: Only the broken app failed, for its own cause
+    needs: [sample, unchanged, throwing]
+    if: ${{ !cancelled() && github.event.label.name == 'kotlin-desktop-installers-self-test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: installers
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
+          failed=0
+          complain() { echo "::error::$*"; failed=1; }
+          read_log_of() {
+            local conclusion=$2 job
+            caller="$1 on $platform"
+            job=$(jq -r --arg name "$1 / Build the $platform installers" --arg conclusion "$conclusion" \
+              '.jobs[] | select(.name == $name and .conclusion == $conclusion) | .id' jobs.json)
+            [ -n "$job" ] || { complain "$caller did not end in $conclusion"; : >job.log; return; }
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" >job.log
+          }
+          says() { grep -F -- "$1" job.log || complain "The log of $caller does not say: $1"; }
+          lacks() { ! grep -F -- "$1" job.log || complain "The log of $caller says: $1"; }
+
+          uploaded=$(cd installers && find . -type f | sort)
+          [ "$uploaded" = './desktop-installers-macos-arm64/sample-canary-macos-arm64.dmg
+          ./desktop-installers-macos-x64/sample-canary-macos-x64.dmg' ] || complain "The artifacts hold: $uploaded"
+          for platform in macos-arm64 macos-x64; do
+            first_screen="sample-canary-$platform.dmg: the app drew its first screen after"
+            read_log_of sample success
+            says "$first_screen"
+            read_log_of unchanged success
+            says "$first_screen"
+            lacks 'Compilation successful'
+            lacks 'Downloading Kotlin Toolchain distribution'
+            read_log_of throwing failure
+            says "##[error]throwing-1.2.3-$platform.dmg: the app failed: java.lang.VerifyError: planted on the first frame"
+          done
+          exit "$failed"

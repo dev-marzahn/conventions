@@ -9,28 +9,28 @@ inputs:
 runs:
   using: composite
   steps:
-    - id: digests
-      name: Identify the toolchain's version, the dependencies and what the build reads
+    - id: caches
+      name: Find the toolchain's folder and identify its version, the dependencies and what the build reads
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: '"$GITHUB_ACTION_PATH/digests.sh" >>"$GITHUB_OUTPUT"'
+      run: '"$GITHUB_ACTION_PATH/caches.sh" >>"$GITHUB_OUTPUT"'
     - name: Restore the toolchain
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        path: ~/.cache/JetBrains/Kotlin/cli
-        key: kotlin-${{ steps.digests.outputs.version }}-toolchain
+        path: ${{ steps.caches.outputs.folder }}/cli
+        key: kotlin-${{ steps.caches.outputs.toolchain }}-toolchain
     - name: Restore the downloads
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: |
-          ~/.cache/JetBrains/Kotlin/*
-          !~/.cache/JetBrains/Kotlin/cli
-          !~/.cache/JetBrains/Kotlin/fus
-          !~/.cache/JetBrains/Kotlin/telemetry
-        key: kotlin-${{ steps.digests.outputs.version }}-downloads-${{ steps.digests.outputs.dependencies }}-${{ github.job }}
+          ${{ steps.caches.outputs.folder }}/*
+          !${{ steps.caches.outputs.folder }}/cli
+          !${{ steps.caches.outputs.folder }}/fus
+          !${{ steps.caches.outputs.folder }}/telemetry
+        key: kotlin-${{ steps.caches.outputs.toolchain }}-downloads-${{ steps.caches.outputs.dependencies }}-${{ github.job }}
         restore-keys: |
-          kotlin-${{ steps.digests.outputs.version }}-downloads-${{ steps.digests.outputs.dependencies }}-
-          kotlin-${{ steps.digests.outputs.version }}-downloads-
+          kotlin-${{ steps.caches.outputs.toolchain }}-downloads-${{ steps.caches.outputs.dependencies }}-
+          kotlin-${{ steps.caches.outputs.toolchain }}-downloads-
     - name: Restore the build results
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
@@ -38,12 +38,12 @@ runs:
           ${{ inputs.working-directory }}/build/*
           !${{ inputs.working-directory }}/build/logs
           !${{ inputs.working-directory }}/build/temp
-        key: kotlin-${{ steps.digests.outputs.version }}-results-${{ github.job }}-${{ steps.digests.outputs.inputs }}
-        restore-keys: kotlin-${{ steps.digests.outputs.version }}-results-${{ github.job }}-
+        key: kotlin-${{ steps.caches.outputs.toolchain }}-results-${{ github.job }}-${{ steps.caches.outputs.inputs }}
+        restore-keys: kotlin-${{ steps.caches.outputs.toolchain }}-results-${{ github.job }}-
     - name: Give each source file a time that follows from its content
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: python3 -I "$GITHUB_ACTION_PATH/date-files.py" sources .
     - name: Give each file of the Android SDK a time that follows from its package's revision
       shell: bash
-      run: sudo python3 -I "$GITHUB_ACTION_PATH/date-files.py" android-sdk "$ANDROID_HOME"
+      run: '[ -z "${ANDROID_HOME:-}" ] || sudo python3 -I "$GITHUB_ACTION_PATH/date-files.py" android-sdk "$ANDROID_HOME"'

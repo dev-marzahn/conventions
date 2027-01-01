@@ -56,6 +56,22 @@ ImageVersion=2 check passes 'the same files on a machine with another image'
 differs 'the key of the results, which are saved only under a new key' "$results" "$(key_of results)"
 log_has "\"restore-keys\": \"${results%-*-}-\""
 
+paths_of() { sed -n 's/^set up actions\/cache //p' "$work/out" | jq -r '.path | split("\n")[] | select(startswith("~"))'; }
+on_a_mac() { ANDROID_HOME='' RUNNER_OS=macOS RUNNER_ARCH=$1 check passes "a $1 Mac without an Android SDK"; }
+mac_folder='~/Library/Caches/JetBrains/Kotlin'
+on_a_mac ARM64
+[ "$(paths_of)" = "$mac_folder/cli
+$mac_folder/*" ] || complain "a Mac caches $(paths_of)"
+log_has "!$mac_folder/telemetry"
+arm_toolchain=$(key_of toolchain) arm_downloads=$(key_of downloads) arm_results=$(key_of results)
+on_a_mac X64
+for kind in toolchain downloads results; do
+  arm_key=arm_$kind
+  differs "the key of the $kind on a Mac with another processor" "${!arm_key}" "$(key_of "$kind")"
+  differs "the key of the $kind on Linux with the same processor" "${!kind}" "$(key_of "$kind")"
+done
+log_lacks macOS-ARM64
+
 echo 'fun two() {}' >src/linked.kt
 commit_as_head 'a source changed, but not its size'
 check passes 'a changed source that a link points to'

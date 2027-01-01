@@ -1,0 +1,14 @@
+product: jvm/app
+
+dependencies:
+  - $compose.desktop.currentOs
+  - $compose.foundation
+
+settings:
+  compose: enabled
+  jvm:
+    desktopApp:
+      name: Sample App
+      jdkModules: [ java.instrument ]
+      macos:
+        bundleId: dev.marzahn.conventions.desktopinstallers.sample

@@ -30,6 +30,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `command-nightly.yml` | The check command and heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux, checks the classes of the app in each and starts it | `contents: read` |
+| `kotlin-desktop-installers.yml` | Builds the two dmgs of [a desktop app on the Kotlin Toolchain](#dmgs-with-the-kotlin-toolchain), checks the classes of the app in each and starts it | `contents: read` |
 | `retry-unacquired-jobs.yml` | Reruns a canary, nightly or promotion whose job never got a runner | `actions: write`, `checks: read` |
 | `docker-images.yml` | Builds the [Docker images](#docker-images) of a canary or nightly, checks them and pushes them without a tag | `contents: read`, `packages: write` |
 | `promote-docker-images.yml` | Puts the release's version on [the nightly's images](#promoting-an-image) | `actions: read`, `contents: read`, `packages: write` |
@@ -127,9 +128,11 @@ from fast ones, so it runs both, and it sets no [flaky tests](#flaky-tests) asid
 
 #### What is kept between runs
 
-A job of `kotlin-check.yml` or [`kotlin-release-build.yml`](#a-release-build-with-the-kotlin-toolchain) that succeeds
-saves three caches. Each belongs to the exact `kotlin` script of the project, so a new version of the toolchain starts
-with none of them. The two workflows share the toolchain and the downloads, and each keeps build results of its own.
+A job of `kotlin-check.yml`, [`kotlin-release-build.yml`](#a-release-build-with-the-kotlin-toolchain) or
+[`kotlin-desktop-installers.yml`](#dmgs-with-the-kotlin-toolchain) that succeeds saves three caches. Each belongs to the
+exact `kotlin` script of the project, so a new version of the toolchain starts with none of them. Each also belongs to
+the machine's system and processor: Linux, a Mac with Apple silicon and an Intel Mac share none. On the same kind of
+machine, the workflows share the toolchain and the downloads, and each keeps build results of its own.
 
 | Cache | A run starts from |
 | --- | --- |
@@ -138,9 +141,9 @@ with none of them. The two workflows share the toolchain and the downloads, and 
 | The build results in `build/` | Those of the same files on the same version of GitHub's machine image, or else the latest ones |
 
 The toolchain compiles a module again when a file that it read has another time than in the last run. A checkout gives
-every file the current time, and GitHub's machines differ in the times of the same Android SDK. Both workflows therefore
-set the time of each source file from its content, and that of the SDK's platforms and build tools from their revision.
-Only changed files then count as changed, with two exceptions that are compiled in every run:
+every file the current time, and GitHub's machines differ in the times of the same Android SDK. All three workflows
+therefore set the time of each source file from its content, and that of the SDK's platforms and build tools from their
+revision. Only changed files then count as changed, with two exceptions that are compiled in every run:
 
 - A module that contains a symbolic link: the link keeps the time of the checkout.
 - An Android module that compiles against an SDK platform GitHub's machine lacks: the toolchain installs the platform
@@ -3297,7 +3300,8 @@ For failures during the Gradle build, see [the plugin's signing cases](plugins.m
 `desktop-installers.yml` builds the installers of a Compose Desktop app from the app's own Gradle tasks. It is built for
 Gloriana and Tessera, its first callers. It publishes nothing: it uploads the installers, and any
 [extra files](#extra-files-with-the-installers) you name, as artifacts of the run, and the job that publishes the channel
-or the release attaches them.
+or the release attaches them. An app that builds with the Kotlin Toolchain calls
+[`kotlin-desktop-installers.yml`](#dmgs-with-the-kotlin-toolchain) instead.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -3661,6 +3665,86 @@ A build job fails and uploads nothing, its installers included, with one of thes
 | `extra-files takes paths of regular files that the build leaves, from the repository root. These are not: <paths>` | Correct the paths, or make the tasks you pass write the files on every system of the call |
 | `extra-files must each have a file name of their own. An installer or another extra file has the name of: <paths>` | Give each file a name that no other file in the job has. On macOS and Windows, names that differ only in upper and lower case clash too. |
 
+### DMGs with the Kotlin Toolchain
+
+`kotlin-desktop-installers.yml` builds the two dmgs of a desktop app that builds with
+[this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). It runs one job on GitHub's
+`macos-15` for Apple silicon and one on `macos-15-intel` for Intel Macs, each with a limit of 60 minutes. Each job runs
+`./kotlin package -m <module> --format=dmg`, then [checks the dmg](#what-is-checked-in-each-installer) and uploads it
+under the [same file and artifact names](#installer-names) as `desktop-installers.yml`. It builds no msi, deb or AppImage.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `app-name`, `version`, `channel`, `commit` | | The same as [for `desktop-installers.yml`](#desktop-installers) |
+| `module` | required | The name of the desktop module, as `./kotlin show modules` prints it |
+| `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
+
+The desktop module's `module.yaml` needs the product `jvm/app` and these settings:
+
+```yaml
+product: jvm/app
+
+settings:
+  jvm:
+    desktopApp:
+      name: Example
+      jdkModules: [ java.instrument ]
+      macos:
+        bundleId: com.example.app
+```
+
+- `macos.bundleId` is required for a dmg.
+- `java.instrument` lets the job load the app's classes and see its first screen. If it is missing, the error names
+  `modules(...) in nativeDistributions`, its place in a Gradle build. Here it belongs in `jdkModules`.
+- `name` is the app's name on the Mac, by default the name of the module. The dmg's file name doesn't depend on it.
+
+The [toolchain's reference](https://github.com/dev-marzahn/kotlin-toolchain/blob/no-gradle/docs/src/reference/module.md#settingsjvmdesktopapp)
+lists the other settings.
+
+The build gets the version, without a leading `v`, in the environment variable `CONVENTIONS_VERSION` and the channel in
+`CONVENTIONS_CHANNEL`. The toolchain reads neither of them itself. A plugin of your project can read them and
+[set the version of the app](https://github.com/dev-marzahn/kotlin-toolchain/blob/no-gradle/docs/src/user-guide/plugins/topics/tasks.md#setting-the-version-of-an-app),
+which takes a toolchain newer than 100.1.0. Otherwise the app has the version in `settings.jvm.desktopApp.version`, by
+default `1.0.0`, in every channel.
+
+In a canary or nightly, this job takes the place of `installers` in [the example](#installers-in-a-canary-or-nightly),
+and the job `publish` stays as it is there. For a nightly, set `channel: nightly`.
+
+```yaml
+  installers:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-desktop-installers.yml@X.Y.Z
+    with:
+      app-name: example
+      module: desktop-app
+      version: ${{ needs.version.outputs.version }}
+      channel: canary
+```
+
+In a [release](#installers-in-a-release), it is this job, and the jobs `check` and `release` stay as they are there:
+
+```yaml
+  installers:
+    needs: check
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-desktop-installers.yml@X.Y.Z
+    with:
+      app-name: example
+      module: desktop-app
+      version: ${{ needs.check.outputs.version }}
+      channel: release
+      commit: ${{ needs.check.outputs.commit }}
+```
+
+If a build leaves no dmg, or more than one, the job fails with
+`./kotlin package must leave one DMG of the module <module> in build/tasks, but left <n>`. A dmg of an earlier run
+doesn't count. For the errors of the checks, see [when an installer fails a check](#when-an-installer-fails-a-check).
+
+Each Mac keeps [caches of its own](#what-is-kept-between-runs).
+
 ## Moving from release-workflows
 
 A caller of `dev-marzahn/release-workflows` changes only its `uses:` lines, to
@@ -3689,8 +3773,8 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
 `.github/release-gating/device-tests/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/kotlin-setup/`, `.github/kotlin-release-build/`, `.github/smoke/`, `.github/android-signing/`,
-`.github/desktop-installers/`, `.github/desktop-installers/launch/`, `.github/npm/`, `.github/docker-images/` and
+`.github/kotlin-setup/`, `.github/kotlin-release-build/`, `.github/kotlin-desktop-installers/`, `.github/smoke/`,
+`.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`, `.github/npm/`, `.github/docker-images/` and
 `.github/doc-examples/`, and `.github/desktop-installers/launch/test-classes.sh`.
 `.github/smoke/test.sh` judges recorded device logs.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
@@ -3704,6 +3788,8 @@ simulated GitHub. It needs Docker, `jq`, `curl` and `zip`.
 `.github/desktop-installers/test.sh` checks the inputs, file names, size limit, signature check and
 [extra files](#extra-files-with-the-installers) against a simulated Gradle build, `hdiutil` and `codesign`. It needs
 `jq`.
+`.github/kotlin-desktop-installers/test.sh` checks the label, the dmg that the build leaves and the signature check
+against a simulated `kotlin` script, `hdiutil` and `codesign`.
 `.github/desktop-installers/launch/test.sh` starts a stand-in app from a dmg, msi, deb and AppImage, and breaks it in
 ways that [the check of the first screen](#what-is-checked-in-each-installer) has to catch.
 `.github/desktop-installers/launch/test-classes.sh` packs classes in the stand-in app that the check of the classes has
@@ -3829,6 +3915,12 @@ checks that every artifact holds it with the right content. These callers have t
 
 The run always ends red: it is right when its last job, `Only the broken callers failed, each for its own cause`, passes.
 That job looks for each cause in the logs.
+
+Add the `kotlin-desktop-installers-self-test` label to a pull request to run `kotlin-desktop-installers.yml` on the apps
+in `.github/kotlin-desktop-installers/samples`, then remove it. `sample` and `unchanged` run one after the other on the
+same app, each on both Macs. Both must pass, and `unchanged` must compile nothing and not download the toolchain.
+`throwing` must fail on both Macs, because its app throws a `VerifyError` on its first frame. The run always ends red: it
+is right when its last job, `Only the broken app failed, for its own cause`, passes.
 
 When you change `prerelease-version.yml`, `publish-prerelease.yml`, `smoke.yml`, a script they run, a smoke plugin or
 how `conventions.feature-flags` reads the channel, push the commit and publish real canaries with it in the
