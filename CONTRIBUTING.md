@@ -71,8 +71,9 @@ auto-merges those updates.
 You need JDK 17 or newer, Node.js with `npm` and `npx` (the version is in
 [the drift check's tests](docs/keeping-up.md#tests)), GnuPG (`gpg`), and an Android SDK with
 platforms 36 and 37.1, named by `ANDROID_HOME` or by `sdk.dir` in the repo's
-`local.properties`. The `check` job of a pull request runs this command, then
-builds and checks [the project in `toolchain/`](#the-project-in-toolchain):
+`local.properties`. On a pull request, the `toolchain` job builds and
+checks [the project in `toolchain/`](#the-project-in-toolchain), and the `check`
+job runs this command:
 
 ```sh
 ./gradlew build publishToMavenLocal
@@ -151,7 +152,7 @@ runs every test on `main`:
 | Tests | On a pull request | In the nightly | Locally |
 | --- | --- | --- | --- |
 | The Gradle build, without the sample builds | All, in the job `check` | All | `./gradlew build publishToMavenLocal` |
-| [The project in `toolchain/`](#the-project-in-toolchain) | All, in the job `check` | All | `./kotlin build` and `./kotlin check`, in `toolchain/` |
+| [The project in `toolchain/`](#the-project-in-toolchain) | All, in the job `toolchain` | All | `./kotlin build` and `./kotlin check`, in `toolchain/` |
 | The plugins' sample builds | None | All | `./gradlew :plugins:sampleBuildTest`, for one class with `--tests <class>` |
 | The workflow tests | Those that [read a changed file](docs/workflows.md#testing-a-change) | All | `.github/workflow-tests/workflow-tests.py run <script>...` |
 
