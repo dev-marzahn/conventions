@@ -1,0 +1,51 @@
+product:
+  type: kmp/lib
+  platforms: [android]
+
+settings:
+  android:
+    compileSdk:
+      apiLevel: 37
+      minorApiLevel: 1
+  kotlin:
+    version: $conventions.versions.kotlin
+  compose:
+    enabled: true
+    version: $conventions.versions.compose.multiplatform
+
+dependencies:
+  - bom: $conventions.junit.bom
+  - $conventions.androidx.activity.compose
+  - $conventions.androidx.test.ext.junit
+  - $conventions.androidx.test.runner
+  - $conventions.androidx.test.uiautomator
+  - $conventions.coil.compose
+  - $conventions.compose.components.resources
+  - $conventions.compose.foundation
+  - $conventions.compose.material3
+  - $conventions.compose.rules.detekt
+  - $conventions.compose.runtime
+  - $conventions.compose.ui
+  - $conventions.compose.ui.test
+  - $conventions.java.keyring
+  - $conventions.jetbrains.lifecycle.runtime.compose
+  - $conventions.jetbrains.lifecycle.viewmodel.compose
+  - $conventions.jetbrains.lifecycle.viewmodel.navigation3
+  - $conventions.jetbrains.navigation3.ui
+  - $conventions.jna
+  - $conventions.junit.platform.launcher
+  - $conventions.koin.android
+  - $conventions.koin.compose
+  - $conventions.koin.compose.navigation3
+  - $conventions.koin.compose.viewmodel
+  - $conventions.koin.core
+  - $conventions.kotlin.test
+  - $conventions.kotlinx.coroutines.core
+  - $conventions.kotlinx.coroutines.swing
+  - $conventions.kotlinx.coroutines.test
+  - $conventions.kotlinx.serialization.json
+  - $conventions.ktor.client.content.negotiation
+  - $conventions.ktor.client.core
+  - $conventions.ktor.client.okhttp
+  - $conventions.ktor.serialization.kotlinx.json
+  - $conventions.tink.android
