@@ -9,16 +9,22 @@ api_level=37.0
 require_commit_argument "$@"
 create_work_directory
 
+delete_channel_tag() {
+  local tagged ref="repos/$sandbox/git/refs/tags/$1"
+  tagged=$("$scripts/previous.sh" "$sandbox" "$1")
+  if [ -n "$tagged" ]; then
+    call "DELETE $ref" api --method DELETE "$ref" >/dev/null
+  fi
+}
+
 reset_sandbox() {
-  local ids id tag ref="repos/$sandbox/git/refs/tags/$channel"
+  local ids id
   ids=$(list_releases | jq -r '.[][].id')
   for id in $ids; do
     call "DELETE $releases/$id" api --method DELETE "$releases/$id" >/dev/null
   done
-  tag=$("$scripts/previous.sh" "$sandbox" "$channel")
-  if [ -n "$tag" ]; then
-    call "DELETE $ref" api --method DELETE "$ref" >/dev/null
-  fi
+  delete_channel_tag canary
+  delete_channel_tag nightly
 }
 
 write_app() {
