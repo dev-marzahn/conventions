@@ -3581,18 +3581,21 @@ request changes. It runs all of them on a push to `main` that touches `.github/`
 [this repo's nightly](../CONTRIBUTING.md#testing), and on a pull request that changes `.github/workflow-tests/` or
 `workflow-tests.yml`.
 
-`.github/workflow-tests/tests.json` lists the tests by the job that runs them. A new test needs an entry there:
+`.github/workflow-tests/tests.json` lists the tests under `jobs`, by the job that runs them. A new test needs an entry
+there:
 
 | Key | Meaning |
 | --- | --- |
 | `script` | The test. It reads every file in its own folder. |
 | `reads` | The other files and folders it reads, those that its scripts call included |
-| `runs` | The files named like a test that it runs itself |
+| `runs` | The files named like a test that it runs or sources itself |
 
-A file under `.github/` named `test*.sh`, `test*.py` or `*.test.mjs` that is in no entry fails the run with its name.
-Each test runs in a copy of the checkout that holds only the files of its entry, so a file missing from `reads` fails
-the test when it needs that file. Keep each job under 5 minutes, its time limit. To run a test the same way on your
-machine:
+`startedByHand` lists the sandbox tests, which no job runs.
+
+A file under `.github/` that is not in `tests.json` fails the run with its name if it is named like a test: `test*`,
+`*-test` or `*_test` with the ending `.sh` or `.py`, or `*.test.mjs`. Each test runs in a copy of the checkout that
+holds only the files of its entry, so a file missing from `reads` fails the test when it needs that file. Keep each job
+under 5 minutes, its time limit. To run a test the same way on your machine:
 
 ```sh
 .github/workflow-tests/workflow-tests.py run .github/pr-size/test.sh

@@ -31,17 +31,21 @@ echo publish >.github/publish/publish.sh
 echo count >.github/count/count.sh
 write_test .github/publish/test.sh 'cat .github/shared/call.sh'
 write_test .github/publish/test-part.sh 'true'
+write_test .github/publish/sandbox-test.sh 'true'
 write_test .github/count/test.sh 'cat .github/shared/call.sh'
 cat >.github/workflow-tests/tests.json <<'JSON'
 {
-  "Publishing": [
-    {
-      "script": ".github/publish/test.sh",
-      "runs": [".github/publish/test-*.sh"],
-      "reads": [".github/shared/call.sh", ".github/workflows/publish.yml"]
-    }
-  ],
-  "Counting": [{ "script": ".github/count/test.sh" }]
+  "startedByHand": [".github/publish/sandbox-test.sh"],
+  "jobs": {
+    "Publishing": [
+      {
+        "script": ".github/publish/test.sh",
+        "runs": [".github/publish/test-*.sh"],
+        "reads": [".github/shared/call.sh", ".github/workflows/publish.yml"]
+      }
+    ],
+    "Counting": [{ "script": ".github/count/test.sh" }]
+  }
 }
 JSON
 commit base
@@ -75,7 +79,8 @@ commit 'rename a script'
 picks 'a renamed script' "[$publishing]" --changed-since HEAD^
 
 git checkout --quiet --detach base
-for unknown in .github/count/test-new.sh .github/other/tests/test_new.py .github/other/new.test.mjs; do
+for unknown in .github/count/{test-new,new-test,new_test}.sh .github/other/tests/{test_new,new_test,new-test}.py \
+  .github/other/new.test.mjs; do
   mkdir -p "${unknown%/*}"
   touch "$unknown"
   workflow_tests pick --changed-since HEAD

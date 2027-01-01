@@ -1,173 +1,181 @@
 {
-  "Prereleases and the nightly": [
-    { "script": ".github/prerelease/test-notes.sh", "reads": ["cliff.toml"] },
-    { "script": ".github/prerelease/test-publish.sh" },
-    { "script": ".github/prerelease/test-publish-guards.sh", "reads": [".github/workflows/publish-prerelease.yml"] },
-    {
-      "script": ".github/prerelease/test-publish-promotion.sh",
-      "reads": [".github/workflows/publish-promotion.yml", "cliff.toml"]
-    },
-    {
-      "script": ".github/prerelease/test-recovery-fetch.sh",
-      "reads": [".github/workflows/publish-prerelease.yml", "cliff.toml"]
-    },
-    {
-      "script": ".github/prerelease/test-repo-files.sh",
-      "reads": [
-        ".github/workflows/publish-prerelease.yml",
-        ".github/workflows/publish-promotion.yml",
-        ".github/workflows/release.yml"
-      ]
-    },
-    { "script": ".github/prerelease/test-sandbox-release.sh" },
-    { "script": ".github/prerelease/test-tag-unmoved.sh" },
-    { "script": ".github/prerelease/test-version.sh" },
-    {
-      "script": ".github/prerelease/test-workflows.sh",
-      "reads": [
-        ".github/release-gating",
-        ".github/workflows/prerelease-version.yml",
-        ".github/workflows/publish-prerelease.yml",
-        ".github/workflows/release.yml",
-        "cliff.toml"
-      ]
-    },
-    {
-      "script": ".github/release-gating/test.sh",
-      "runs": [".github/release-gating/test-promote.sh", ".github/release-gating/test-suite.sh"],
-      "reads": [
-        ".github/command-nightly/tests",
-        ".github/command-setup/tests",
-        ".github/prerelease",
-        ".github/workflows/nightly.yml",
-        ".github/workflows/publish-prerelease.yml",
-        ".github/workflows/publish-promotion.yml",
-        ".github/workflows/release.yml",
-        "gradlew"
-      ]
-    },
-    {
-      "script": ".github/release-gating/test-report/test.sh",
-      "runs": [".github/release-gating/test-report/tests/test_report.py"]
-    },
-    { "script": ".github/release-gating/device-tests/test.sh" },
-    { "script": ".github/smoke/test.sh" }
+  "startedByHand": [
+    ".github/android-apk/tests/sandbox-test.sh",
+    ".github/prerelease/sandbox-test.sh",
+    ".github/prerelease/tests/sandbox-promotion-test.sh"
   ],
-  "Checks": [
-    { "script": ".github/workflow-tests/test.sh" },
-    { "script": ".github/pr-size/test.sh" },
-    { "script": ".github/runner-retry/test.sh", "reads": [".github/prerelease/gh-call.sh"] },
-    {
-      "script": ".github/flaky-tests/test.sh",
-      "reads": [
-        ".github/prerelease/gh-call.sh",
-        ".github/prerelease/gh-get.sh",
-        ".github/workflows/gradle-check.yml"
-      ]
-    },
-    {
-      "script": ".github/flaky-tests/test-action.sh",
-      "reads": [
-        ".github/command-setup/tests",
-        ".github/prerelease/gh-call.sh",
-        ".github/prerelease/gh-get.sh"
-      ]
-    },
-    {
-      "script": ".github/flaky-tests/vitest/test.sh",
-      "runs": [".github/flaky-tests/vitest/verdict.test.mjs"]
-    },
-    {
-      "script": ".github/command-setup/test.sh",
-      "reads": [".github/flaky-tests", ".github/prerelease", ".github/workflows/command-check.yml"]
-    },
-    {
-      "script": ".github/command-nightly/test.sh",
-      "reads": [
-        ".github/command-setup",
-        ".github/prerelease",
-        ".github/release-gating",
-        ".github/workflows/command-nightly.yml",
-        "gradlew"
-      ]
-    },
-    {
-      "script": ".github/kotlin-setup/test.sh",
-      "reads": [".github/command-setup/tests", ".github/workflows/kotlin-check.yml"]
-    }
-  ],
-  "Start of a desktop app": [
-    {
-      "script": ".github/desktop-installers/launch/test.sh",
-      "runs": [".github/desktop-installers/launch/test-support.sh"],
-      "reads": [".github/desktop-installers/fakes/bin/sleep", ".github/desktop-installers/retry-hdiutil.sh"]
-    }
-  ],
-  "Android APK and desktop installers": [
-    { "script": ".github/android-signing/test.sh" },
-    {
-      "script": ".github/android-apk/test.sh",
-      "reads": [".github/android-signing", ".github/app-build", ".github/workflows/android-apk.yml"]
-    },
-    { "script": ".github/android-apk/test-collect.sh" },
-    { "script": ".github/desktop-installers/test.sh", "reads": [".github/app-build"] },
-    { "script": ".github/desktop-installers/test-appimage.sh" },
-    {
-      "script": ".github/desktop-installers/launch/test-classes.sh",
-      "reads": [".github/desktop-installers/retry-hdiutil.sh"]
-    }
-  ],
-  "Docker images and npm packages": [
-    {
-      "script": ".github/docker-images/test.sh",
-      "runs": [".github/docker-images/test-*.sh"],
-      "reads": [
-        ".github/prerelease/channel.sh",
-        ".github/prerelease/gh-call.sh",
-        ".github/prerelease/gh-get.sh",
-        ".github/prerelease/overtaken-by.sh",
-        ".github/prerelease/previous.sh"
-      ]
-    },
-    {
-      "script": ".github/npm/test.sh",
-      "runs": [".github/npm/test-*.sh"],
-      "reads": [
-        ".github/prerelease/channel.sh",
-        ".github/prerelease/gh-call.sh",
-        ".github/prerelease/gh-get.sh",
-        ".github/prerelease/highest-stable.sh",
-        ".github/prerelease/last-stable.sh",
-        ".github/prerelease/overtaken-by.sh",
-        ".github/prerelease/previous.sh",
-        ".github/prerelease/snapshot.sh",
-        ".github/prerelease/version.sh",
-        ".github/workflows/npm-publish.yml"
-      ]
-    },
-    {
-      "script": ".github/doc-examples/test.sh",
-      "reads": [
-        ".github/android-apk",
-        ".github/android-signing",
-        ".github/app-build",
-        ".github/command-setup/tests",
-        ".github/workflows/android-apk.yml",
-        ".github/workflows/npm-publish.yml",
-        "docs/workflows.md"
-      ]
-    }
-  ],
-  "Release of this repo": [
-    {
-      "script": ".github/release-this-repo/test.sh",
-      "reads": [
-        ".github/prerelease/tag-unmoved.sh",
-        ".github/workflows/release-this-repo.yml",
-        "cliff.toml",
-        "gradle/wrapper",
-        "gradlew"
-      ]
-    }
-  ]
+  "jobs": {
+    "Prereleases and the nightly": [
+      { "script": ".github/prerelease/test-notes.sh", "reads": ["cliff.toml"] },
+      { "script": ".github/prerelease/test-publish.sh" },
+      { "script": ".github/prerelease/test-publish-guards.sh", "reads": [".github/workflows/publish-prerelease.yml"] },
+      {
+        "script": ".github/prerelease/test-publish-promotion.sh",
+        "reads": [".github/workflows/publish-promotion.yml", "cliff.toml"]
+      },
+      {
+        "script": ".github/prerelease/test-recovery-fetch.sh",
+        "reads": [".github/workflows/publish-prerelease.yml", "cliff.toml"]
+      },
+      {
+        "script": ".github/prerelease/test-repo-files.sh",
+        "reads": [
+          ".github/workflows/publish-prerelease.yml",
+          ".github/workflows/publish-promotion.yml",
+          ".github/workflows/release.yml"
+        ]
+      },
+      { "script": ".github/prerelease/test-sandbox-release.sh" },
+      { "script": ".github/prerelease/test-tag-unmoved.sh" },
+      { "script": ".github/prerelease/test-version.sh" },
+      {
+        "script": ".github/prerelease/test-workflows.sh",
+        "reads": [
+          ".github/release-gating",
+          ".github/workflows/prerelease-version.yml",
+          ".github/workflows/publish-prerelease.yml",
+          ".github/workflows/release.yml",
+          "cliff.toml"
+        ]
+      },
+      {
+        "script": ".github/release-gating/test.sh",
+        "runs": [".github/release-gating/test-promote.sh", ".github/release-gating/test-suite.sh"],
+        "reads": [
+          ".github/command-nightly/tests",
+          ".github/command-setup/tests",
+          ".github/prerelease",
+          ".github/workflows/nightly.yml",
+          ".github/workflows/publish-prerelease.yml",
+          ".github/workflows/publish-promotion.yml",
+          ".github/workflows/release.yml",
+          "gradlew"
+        ]
+      },
+      {
+        "script": ".github/release-gating/test-report/test.sh",
+        "runs": [".github/release-gating/test-report/tests/test_report.py"]
+      },
+      { "script": ".github/release-gating/device-tests/test.sh" },
+      { "script": ".github/smoke/test.sh" }
+    ],
+    "Checks": [
+      { "script": ".github/workflow-tests/test.sh" },
+      { "script": ".github/pr-size/test.sh" },
+      { "script": ".github/runner-retry/test.sh", "reads": [".github/prerelease/gh-call.sh"] },
+      {
+        "script": ".github/flaky-tests/test.sh",
+        "reads": [
+          ".github/prerelease/gh-call.sh",
+          ".github/prerelease/gh-get.sh",
+          ".github/workflows/gradle-check.yml"
+        ]
+      },
+      {
+        "script": ".github/flaky-tests/test-action.sh",
+        "reads": [
+          ".github/command-setup/tests",
+          ".github/prerelease/gh-call.sh",
+          ".github/prerelease/gh-get.sh"
+        ]
+      },
+      {
+        "script": ".github/flaky-tests/vitest/test.sh",
+        "runs": [".github/flaky-tests/vitest/verdict.test.mjs"]
+      },
+      {
+        "script": ".github/command-setup/test.sh",
+        "runs": [".github/command-setup/tests/workflow-test.sh"],
+        "reads": [".github/flaky-tests", ".github/prerelease", ".github/workflows/command-check.yml"]
+      },
+      {
+        "script": ".github/command-nightly/test.sh",
+        "reads": [
+          ".github/command-setup",
+          ".github/prerelease",
+          ".github/release-gating",
+          ".github/workflows/command-nightly.yml",
+          "gradlew"
+        ]
+      },
+      {
+        "script": ".github/kotlin-setup/test.sh",
+        "reads": [".github/command-setup/tests", ".github/workflows/kotlin-check.yml"]
+      }
+    ],
+    "Start of a desktop app": [
+      {
+        "script": ".github/desktop-installers/launch/test.sh",
+        "runs": [".github/desktop-installers/launch/test-support.sh"],
+        "reads": [".github/desktop-installers/fakes/bin/sleep", ".github/desktop-installers/retry-hdiutil.sh"]
+      }
+    ],
+    "Android APK and desktop installers": [
+      { "script": ".github/android-signing/test.sh" },
+      {
+        "script": ".github/android-apk/test.sh",
+        "reads": [".github/android-signing", ".github/app-build", ".github/workflows/android-apk.yml"]
+      },
+      { "script": ".github/android-apk/test-collect.sh" },
+      { "script": ".github/desktop-installers/test.sh", "reads": [".github/app-build"] },
+      { "script": ".github/desktop-installers/test-appimage.sh" },
+      {
+        "script": ".github/desktop-installers/launch/test-classes.sh",
+        "reads": [".github/desktop-installers/retry-hdiutil.sh"]
+      }
+    ],
+    "Docker images and npm packages": [
+      {
+        "script": ".github/docker-images/test.sh",
+        "runs": [".github/docker-images/test-*.sh"],
+        "reads": [
+          ".github/prerelease/channel.sh",
+          ".github/prerelease/gh-call.sh",
+          ".github/prerelease/gh-get.sh",
+          ".github/prerelease/overtaken-by.sh",
+          ".github/prerelease/previous.sh"
+        ]
+      },
+      {
+        "script": ".github/npm/test.sh",
+        "runs": [".github/npm/test-*.sh"],
+        "reads": [
+          ".github/prerelease/channel.sh",
+          ".github/prerelease/gh-call.sh",
+          ".github/prerelease/gh-get.sh",
+          ".github/prerelease/highest-stable.sh",
+          ".github/prerelease/last-stable.sh",
+          ".github/prerelease/overtaken-by.sh",
+          ".github/prerelease/previous.sh",
+          ".github/prerelease/snapshot.sh",
+          ".github/prerelease/version.sh",
+          ".github/workflows/npm-publish.yml"
+        ]
+      },
+      {
+        "script": ".github/doc-examples/test.sh",
+        "reads": [
+          ".github/android-apk",
+          ".github/android-signing",
+          ".github/app-build",
+          ".github/command-setup/tests",
+          ".github/workflows/android-apk.yml",
+          ".github/workflows/npm-publish.yml",
+          "docs/workflows.md"
+        ]
+      }
+    ],
+    "Release of this repo": [
+      {
+        "script": ".github/release-this-repo/test.sh",
+        "reads": [
+          ".github/prerelease/tag-unmoved.sh",
+          ".github/workflows/release-this-repo.yml",
+          "cliff.toml",
+          "gradle/wrapper",
+          "gradlew"
+        ]
+      }
+    ]
+  }
 }

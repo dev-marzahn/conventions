@@ -177,30 +177,33 @@ the tag is the bare version, with no `v`.
 Run the commands from the root of a checkout, with `gh` logged in to an account
 that can push to the repo.
 
-1. List the commits since the latest release:
-
-   ```sh
-   git fetch --tags origin main
-   git log "$(gh release view --repo dev-marzahn/conventions --json tagName --jq .tagName)..origin/main"
-   ```
-
-2. Pick the version. Renaming or removing a plugin id, config key, catalog
-   alias or workflow input is a major release: `100.4.2` becomes `101.0.0`.
-   A new epoch starts at the next hundred, `200.0.0`.
-3. Check that [GitHub Pages is on](#github-pages).
-4. Find a commit of `main` whose nightly passed. Only such a commit gets a
-   release tag. This lists them, the latest first:
+1. Choose the commit to release: one that is on `main` and whose nightly
+   passed. This lists the nightlies that passed, the latest first, each with
+   the commit it tested:
 
    ```sh
    gh run list --repo dev-marzahn/conventions --workflow nightly-this-repo.yml --branch main --status success --json displayTitle,url
    ```
 
-   If the commit you want is missing, [run the nightly on it](#testing) and wait
-   until it passes.
-5. Tag that commit. The tag push starts the release:
+   A nightly started by hand can have tested a commit that is not on `main`.
+   Step 5 doesn't tag such a commit. If the commit you want is missing,
+   [run the nightly on it](#testing) and wait until it passes.
+2. List the commits from the latest release up to that commit:
 
    ```sh
-   git tag X.Y.Z FULL_SHA && git push origin X.Y.Z
+   git fetch --tags origin main
+   git log "$(gh release view --repo dev-marzahn/conventions --json tagName --jq .tagName)..FULL_SHA"
+   ```
+
+3. Pick the version from those commits. Renaming or removing a plugin id,
+   config key, catalog alias or workflow input is a major release: `100.4.2`
+   becomes `101.0.0`. A new epoch starts at the next hundred, `200.0.0`.
+4. Check that [GitHub Pages is on](#github-pages).
+5. Tag the commit. The tag push starts the release. If the commit is not on
+   `main`, this creates no tag and exits non-zero:
+
+   ```sh
+   git merge-base --is-ancestor FULL_SHA origin/main && git tag X.Y.Z FULL_SHA && git push origin X.Y.Z
    ```
 
 6. Find the run's id, then wait for it. The second command exits non-zero if

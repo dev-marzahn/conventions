@@ -16,6 +16,8 @@ CONCERNS_EVERY_TEST = [".github/workflow-tests", ".github/workflows/workflow-tes
 NAMED_LIKE_A_TEST = [
     ":(glob).github/**/test*.sh",
     ":(glob).github/**/test*.py",
+    ":(glob).github/**/*[-_]test.sh",
+    ":(glob).github/**/*[-_]test.py",
     ":(glob).github/**/*.test.mjs",
 ]
 
@@ -33,11 +35,13 @@ class WorkflowTest:
 
 
 def read_table():
-    return [
+    table = json.loads(TABLE.read_text())
+    tests = [
         WorkflowTest(job, test["script"], tuple(test.get("reads", [])), tuple(test.get("runs", [])))
-        for job, tests in json.loads(TABLE.read_text()).items()
-        for test in tests
+        for job, tests_of_job in table["jobs"].items()
+        for test in tests_of_job
     ]
+    return tests, table["startedByHand"]
 
 
 def git_paths(*arguments):
@@ -49,8 +53,8 @@ def files_in_checkout(*options_and_paths):
     return git_paths("ls-files", "-z", "--cached", "--others", "--exclude-standard", *options_and_paths)
 
 
-def refuse_unknown_tests(table):
-    known = [path for test in table for path in (test.script, *test.runs)]
+def refuse_unknown_tests(tests, started_by_hand):
+    known = [*started_by_hand, *(path for test in tests for path in (test.script, *test.runs))]
     unknown = sorted(set(files_in_checkout("--", *NAMED_LIKE_A_TEST)) - set(files_in_checkout("--", *known)))
     if unknown:
         for path in unknown:
@@ -65,10 +69,10 @@ def changed_since(base, paths):
     return bool(git_paths("diff", "-z", "--name-only", "--no-renames", base, "HEAD", "--", *paths))
 
 
-def pick(table, base):
+def pick(tests, base):
     if base is None or changed_since(base, CONCERNS_EVERY_TEST):
-        return table
-    return [test for test in table if changed_since(base, test.files)]
+        return tests
+    return [test for test in tests if changed_since(base, test.files)]
 
 
 def print_jobs(tests):
@@ -113,12 +117,12 @@ def main():
     running.add_argument("scripts", nargs="+", metavar="script")
     arguments = parser.parse_args()
 
-    table = read_table()
+    tests, started_by_hand = read_table()
     if arguments.command == "pick":
-        refuse_unknown_tests(table)
-        print_jobs(pick(table, arguments.changed_since))
+        refuse_unknown_tests(tests, started_by_hand)
+        print_jobs(pick(tests, arguments.changed_since))
         return
-    by_script = {test.script: test for test in table}
+    by_script = {test.script: test for test in tests}
     if unlisted := [script for script in arguments.scripts if script not in by_script]:
         parser.error(f"not in {TABLE.relative_to(ROOT)}: {' '.join(unlisted)}")
     run([by_script[script] for script in arguments.scripts])
