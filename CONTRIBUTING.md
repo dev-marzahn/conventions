@@ -13,7 +13,7 @@ consumer pins it is in the [README](README.md).
 | Convention plugin: feature flags | `plugins/` | [docs/flags.md](docs/flags.md) |
 | The JUnit 4 `Heavy` category the test tiers add | `testing/` | [docs/quality.md](docs/quality.md#test-tiers) |
 | The time limit on fast tests, with its `@TimeLimit` | `testing/` | [docs/quality.md](docs/quality.md#the-time-limit-on-fast-tests) |
-| The JUnit filter that runs only the selected tests, for `affectedTest` | `testing/` | [docs/quality.md](docs/quality.md#which-tests-it-runs) |
+| The choice of the tests a change can reach, and the JUnit filter that runs only those, with and without Gradle | `testing/` | [docs/quality.md](docs/quality.md#which-tests-it-runs) |
 | Detekt rules | `rules/` | [docs/rules.md](docs/rules.md) |
 | Reusable GitHub workflows | `.github/workflows/` | [docs/workflows.md](docs/workflows.md) |
 | Action that sets flaky Vitest tests aside | `.github/flaky-tests/` | [docs/workflows.md](docs/workflows.md#in-a-vitest-repo) |
@@ -96,6 +96,7 @@ The two builds share these files:
 | What | Where it is | Who else reads it |
 | --- | --- | --- |
 | The versions | `gradle/libs.versions.toml` | `toolchain/gradle/libs.versions.toml` links to it |
+| The code of the `testing` artifact | `testing/src/main` | `toolchain/testing/src/main` links to it |
 | The code of the copy-paste check | `toolchain/plugins/copy-paste/src/shared` | The Gradle module `plugins` compiles it |
 | The detekt rules | `rules/src/main` | `toolchain/plugins/detekt-rules/src/main` links to it |
 | The shared detekt configs | `plugins/src/main/resources/dev/marzahn/conventions/gradle/` | `toolchain/plugins/detekt/resources/` links to them |
@@ -134,6 +135,10 @@ license.
 plugin runs only on the modules that enable it, under `plugins` in their
 `module.yaml`.
 
+Each module with tests needs `testing`
+[in its test dependencies](docs/toolchain/test-tiers.md#adding-it), or as a
+dependency. Otherwise `./kotlin do fast-check` fails and names the module.
+
 To run the project on a fork built from source, clone the fork with its whole
 history and call its `kotlin-from-sources` in place of `./kotlin`. It builds
 the fork when its sources changed, and writes to `build-from-sources/` instead
@@ -168,8 +173,8 @@ How each part is tested:
 | Part | How it is tested |
 | --- | --- |
 | Catalog | `./gradlew :catalog:check` publishes the catalog [inside the checkout](#artifacts-the-tests-use), imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. It also signs the catalog with a throwaway key, builds the project in `catalog/toolchain-consumer` with it on the [Kotlin Toolchain fork](docs/catalog.md#on-the-kotlin-toolchain-fork), and checks that the build refuses a changed catalog. Run that part alone with `./gradlew :catalog:testToolchainConsumer`. |
-| Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published [inside the checkout](#artifacts-the-tests-use). Each of these classes is marked `@Category(SampleBuilds::class)`, and `./gradlew :plugins:sampleBuildTest` runs them. Others there build no project: for example, `ChangedFilesTest` reads a small git repository, `TestImpactTest` compiles Kotlin samples and `ChangeReachTest` checks which tests a changed file selects. Run those with `./gradlew :plugins:test`. The Android samples compile against the [Android SDK](#building-and-checking). |
-| The filter for selected tests and the time limit | Unit tests in `testing/src/test` run sample JUnit 5 and JUnit 4 classes with and without a selection file, and with and without a limit. Run them with `./gradlew :testing:test`. |
+| Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published [inside the checkout](#artifacts-the-tests-use). Each of these classes is marked `@Category(SampleBuilds::class)`, and `./gradlew :plugins:sampleBuildTest` runs them. Others there build no project: for example, `ChangedFilesTest` reads a small git repository. Run those with `./gradlew :plugins:test`. The Android samples compile against the [Android SDK](#building-and-checking). |
+| The `testing` artifact | Unit tests in `testing/src/test` run sample JUnit 5 and JUnit 4 classes with and without a selection file, and with and without a limit. `TestImpactTest` compiles Kotlin samples and `ChangeReachTest` checks which tests a changed file selects. The `...WithoutGradleTest` classes start JUnit's console launcher in a process of its own. Run them with `./gradlew :testing:test`. |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. Most `NewApi` tests read the small `api-versions.xml` in `rules/src/test/resources`; `NewApiAndroidPlatformTest` reads platform 36 of the [Android SDK](#building-and-checking), and `:rules:test` fails without one. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
 | Workflows and actions | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease, promotion, Android APK and Docker image workflows, real canaries and releases in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
 | Dependency updates and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the [drift tests](docs/keeping-up.md#tests), the consumer preset tests (`keeping-up/preset.test.mjs` and, for an app on the Kotlin Toolchain, `keeping-up/toolchain-preset.test.mjs`) and checks for this repo's Renovate rules, Dependabot coverage and action pins (`keeping-up/repo-renovate.test.mjs`). |

@@ -5,6 +5,12 @@ product:
 dependencies:
   - //samples/app-version-sample
 
+test-dependencies@jvm:
+  - //testing
+
+test-dependencies@android:
+  - //testing
+
 settings:
   jvm:
     release: 17

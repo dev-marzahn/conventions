@@ -1,1 +1,4 @@
 product: jvm/amper-plugin
+
+test-dependencies:
+  - //testing

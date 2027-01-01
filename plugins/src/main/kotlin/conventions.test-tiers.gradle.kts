@@ -1,11 +1,11 @@
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
-import dev.marzahn.conventions.gradle.DEFAULT_FAST_TEST_LIMIT_SECONDS
 import dev.marzahn.conventions.gradle.TestTiersExtension
 import dev.marzahn.conventions.gradle.UnitTests
 import dev.marzahn.conventions.gradle.addHostTestsToHeavyTier
 import dev.marzahn.conventions.gradle.registerTestTiers
+import dev.marzahn.conventions.testing.DEFAULT_FAST_TEST_LIMIT_SECONDS
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType

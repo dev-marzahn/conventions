@@ -11,7 +11,7 @@ public final class FastTestLimitRegistration implements TestExecutionListener {
 
     @Override
     public void testPlanExecutionStarted(TestPlan testPlan) {
-        if (FastTestLimit.ofTheRun().isPresent()) {
+        if (TestProcess.getCurrent().getFastTestLimit() != null) {
             String include = includeWithLimit(testPlan.getConfigurationParameters());
             System.setProperty(AUTODETECTION_ENABLED, "true");
             System.setProperty(AUTODETECTION_INCLUDE, include);

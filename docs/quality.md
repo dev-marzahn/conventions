@@ -264,6 +264,8 @@ you exclude them, and neither `check` nor `heavyTest` runs it unless you add it 
 
 To keep tests out of every tier, give them [a tag of your own](#tests-with-a-tag-of-your-own).
 
+A heavy test you start from the IDE without Gradle runs only [when you ask for it](#tests-started-without-gradle).
+
 ### The time limit on fast tests
 
 On your machine, a JUnit 5 test that takes over 10 seconds fails `fastTest` and [`affectedTest`](#which-tests-it-runs),
@@ -277,7 +279,8 @@ sample.ImportTest > importsEveryEntry(): Took 12.3 s, over the limit of 10.0 s f
 The limit doesn't apply:
 
 - **On CI**, where runners are slower: the environment variable `CI` is `true` there, as GitHub Actions sets it.
-- **In any other test task**: the plain task, `heavyTest`, the `...Heavy` tasks and the ones you register yourself.
+- **In any other test task**: the plain task, `heavyTest`, the `...Heavy` tasks and the ones you register yourself. It
+  does apply to [tests started without Gradle](#tests-started-without-gradle).
 - **To JUnit 4 tests**, in any task.
 
 It counts elapsed time, so a test close to the limit can fail while your machine is busy.
@@ -463,8 +466,8 @@ testTiers { ownTags.add("rom") }
 The plain task, `fastTest`, `affectedTest`, `heavyTest` and the `...Heavy` tasks then leave these tests out, even those
 also marked heavy. For a JUnit 4 category, add the full name of its class.
 
-**These tests run only in a task you register yourself.** Without one they never run, and no check tells you. This task
-runs the ones among the module's unit tests in the [tier table](#test-tiers):
+**In Gradle, these tests run only in a task you register yourself.** Without one they never run, and no check tells you.
+This task runs the ones among the module's unit tests in the [tier table](#test-tiers):
 
 ```kotlin
 tasks.register<Test>("romTest") {
@@ -476,6 +479,39 @@ tasks.register<Test>("romTest") {
 ```
 
 Run it by name, as in `./gradlew :shared:romTest`, or [add it to `affectedCheck`](#adding-a-check-of-your-own).
+
+### Tests started without Gradle
+
+When something other than Gradle starts the tests, such as IntelliJ IDEA's own JUnit runner, the `testing` artifact on
+their class path picks the tier. The environment variable `CONVENTIONS_TESTS` of the test process says which:
+
+| `CONVENTIONS_TESTS` | Tests that run |
+| --- | --- |
+| Not set | The ones not marked heavy. A heavy test is left out without a message, even if you start only that test |
+| `heavy` | Only the ones marked heavy |
+| `affected` | The ones not marked heavy that [a change can reach](#which-tests-it-runs). Only for tests the Kotlin Toolchain built |
+
+To run a heavy test there, set `CONVENTIONS_TESTS=heavy` in the run configuration. A value
+that isn't in the table fails the run.
+
+In a project built with the fork of the Kotlin Toolchain, [the plugin `test-tiers`](toolchain/test-tiers.md) has
+commands that set these variables.
+
+Two more variables each hold an absolute path:
+
+- `CONVENTIONS_CHANGED_FILES`: the file that lists the changed files. `affected` fails without it, and the results can't
+  tell whether the change reaches a failed test. Each line holds `A`, `M` or `D` (added, modified or deleted), a tab and
+  the file's path from the project's root.
+- `CONVENTIONS_TEST_RESULTS`: a folder for the results, created if it is missing. Each test process adds a folder of its
+  own with a `failure-<n>.txt` for each failed test class: its messages, and whether the change reaches it (`YES`, `NO`
+  or `UNKNOWN`). When its tests end, it writes `times.txt`, with the start and end of each test class. Without that file,
+  the process stopped early. Tests that a test starts through JUnit's launcher are not recorded.
+
+Without a value for `CONVENTIONS_TEST_RESULTS`, nothing is recorded.
+
+[The time limit](#the-time-limit-on-fast-tests) is 10 seconds there, and `@TimeLimit` raises it. It is off for heavy
+tests and where `CI` is `true`. The module's `testTiers` block has no effect: neither its `fastTestLimitSeconds` nor its
+`ownTags`, so a test with a tag of your own runs like any other.
 
 ## Affected check
 

@@ -3,3 +3,6 @@ product: jvm/amper-plugin
 dependencies:
   - $libs.pmd.kotlin
   - $libs.slf4j.nop: runtime-only
+
+test-dependencies:
+  - //testing

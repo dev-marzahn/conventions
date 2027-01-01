@@ -1,5 +1,8 @@
 product: android/app
 
+test-dependencies:
+  - //testing
+
 settings:
   jvm:
     release: 17

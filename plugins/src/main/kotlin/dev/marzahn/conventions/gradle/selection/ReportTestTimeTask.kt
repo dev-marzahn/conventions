@@ -1,8 +1,13 @@
 package dev.marzahn.conventions.gradle.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.TestClassSpan
+import dev.marzahn.conventions.testing.selection.TestRun
+import dev.marzahn.conventions.testing.selection.TestRunHistory
+import dev.marzahn.conventions.testing.selection.TimeSpan
+import dev.marzahn.conventions.testing.selection.describeP90Of
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
@@ -17,13 +22,13 @@ import org.gradle.api.tasks.testing.TestListener
 import org.gradle.api.tasks.testing.TestResult
 
 internal abstract class TestTimes : BuildService<BuildServiceParameters.None> {
-    private val spanByClass = ConcurrentHashMap<ModuleTestClass, TimeSpan>()
+    private val spans = ConcurrentLinkedQueue<TestClassSpan>()
 
-    fun record(testClass: ModuleTestClass, span: TimeSpan) {
-        spanByClass.merge(testClass, span, TimeSpan::plus)
+    fun record(span: TestClassSpan) {
+        spans += span
     }
 
-    fun testRun(): TestRun? = TestRun.of(spanByClass)
+    fun testRun(): TestRun? = TestRun.of(spans)
 }
 
 internal class TestTimeRecorder(private val module: String, private val testTimes: TestTimes) : TestListener {
@@ -39,7 +44,7 @@ internal class TestTimeRecorder(private val module: String, private val testTime
         val className = test.className ?: return
         if (result.testCount == result.skippedTestCount) return
         val testClass = ModuleTestClass(module, className.substringBefore('$'))
-        testTimes.record(testClass, TimeSpan(result.startTime, result.endTime))
+        testTimes.record(TestClassSpan(testClass, TimeSpan(result.startTime, result.endTime)))
     }
 }
 

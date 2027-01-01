@@ -1,9 +1,13 @@
 package dev.marzahn.conventions.gradle.selection
 
-import dev.marzahn.conventions.gradle.ModuleTestClass
 import dev.marzahn.conventions.gradle.SampleBuild
 import dev.marzahn.conventions.gradle.SampleBuilds
 import dev.marzahn.conventions.gradle.SampleRepository
+import dev.marzahn.conventions.testing.selection.ModuleTestClass
+import dev.marzahn.conventions.testing.selection.TestClassTime
+import dev.marzahn.conventions.testing.selection.TestRun
+import dev.marzahn.conventions.testing.selection.TestRunHistory
+import dev.marzahn.conventions.testing.selection.TimeSpan
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContains

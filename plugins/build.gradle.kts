@@ -17,16 +17,15 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":testing"))
     implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:${conventions.versions.kotlin.get()}")
     implementation("com.android.tools.build:gradle:${conventions.versions.agp.get()}")
     implementation("dev.detekt:detekt-gradle-plugin:${libs.versions.detekt.get()}")
     implementation(libs.pmd.kotlin) {
         exclude(group = "nl.stokpop.typemapper")
     }
-    implementation("org.ow2.asm:asm-commons:9.11")
     implementation("org.tomlj:tomlj:2.2.0")
     testImplementation(kotlin("test-junit"))
-    testImplementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:${conventions.versions.kotlin.get()}")
     testImplementation("org.junit.jupiter:junit-jupiter-api:${conventions.versions.junit.get()}")
     testImplementation(libs.bcpg)
     testImplementation(libs.snakeyaml.engine)

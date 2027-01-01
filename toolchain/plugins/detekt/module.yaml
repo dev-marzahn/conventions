@@ -8,4 +8,5 @@ dependencies:
   - $libs.snakeyaml.engine
 
 test-dependencies:
+  - //testing
   - $libs.kotlinx.coroutines.core

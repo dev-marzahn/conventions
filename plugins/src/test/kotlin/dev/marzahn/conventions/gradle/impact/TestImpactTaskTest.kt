@@ -2,6 +2,7 @@ package dev.marzahn.conventions.gradle.impact
 
 import dev.marzahn.conventions.gradle.SampleBuild
 import dev.marzahn.conventions.gradle.SampleBuilds
+import dev.marzahn.conventions.testing.impact.TestImpact
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContains

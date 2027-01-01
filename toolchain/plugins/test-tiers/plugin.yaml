@@ -1,0 +1,25 @@
+tasks:
+  affectedCheck:
+    action: !dev.marzahn.conventions.toolchain.tiers.affectedCheck
+      projectFolder: ${project.rootDir}
+      outputFolder: ${taskOutputDir}
+      baseBranch: ${pluginSettings.baseBranch}
+
+  fastCheck:
+    action: !dev.marzahn.conventions.toolchain.tiers.fastCheck
+      projectFolder: ${project.rootDir}
+      outputFolder: ${taskOutputDir}
+      baseBranch: ${pluginSettings.baseBranch}
+
+  heavyTests:
+    action: !dev.marzahn.conventions.toolchain.tiers.heavyTests
+      projectFolder: ${project.rootDir}
+      outputFolder: ${taskOutputDir}
+
+commands:
+  - name: affected-check
+    performedBy: affectedCheck
+  - name: fast-check
+    performedBy: fastCheck
+  - name: heavy-tests
+    performedBy: heavyTests

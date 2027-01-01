@@ -1,5 +1,8 @@
 package dev.marzahn.conventions.gradle
 
+import dev.marzahn.conventions.testing.selection.ChangeStatus
+import dev.marzahn.conventions.testing.selection.ChangedFile
+import dev.marzahn.conventions.testing.selection.ChangedFiles
 import java.io.File
 import java.nio.file.Files
 import kotlin.io.path.Path
