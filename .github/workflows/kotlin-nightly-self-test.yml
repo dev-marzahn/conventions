@@ -93,10 +93,12 @@ jobs:
       - run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" >jobs.json
           failed=0
+          planted=()
           complain() { echo "::error::$*"; failed=1; }
           job_ended_in() {
             local conclusion=$1 id
             name=$2
+            [ "$conclusion" = success ] || planted+=("$name")
             id=$(jq -r --arg name "$name" --arg conclusion "$conclusion" \
               '.jobs[] | select(.name == $name and .conclusion == $conclusion) | .id' jobs.json)
             [ -n "$id" ] || { complain "$name did not end in $conclusion"; : >job.log; return; }
@@ -151,4 +153,9 @@ jobs:
           says 'TestRunner: started: neverEnds('
           job_ended_in failure 'device-tests-without-tests / Run the device tests on API 26'
           says 'No test ran: every selected test was skipped'
+
+          unplanned=$(jq -r '[.jobs[]
+            | select(.conclusion | IN("success", "skipped", null) | not)
+            | .name | select(IN($ARGS.positional[]) | not)] | join(", ")' jobs.json --args "${planted[@]}")
+          [ -z "$unplanned" ] || complain "Failed without a planted break: $unplanned"
           exit "$failed"
