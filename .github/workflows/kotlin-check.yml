@@ -1,0 +1,37 @@
+name: Kotlin check
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The folder that holds the project's kotlin script, relative to the repository root
+        type: string
+        default: .
+
+jobs:
+  check:
+    name: Run fastCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kotlin-check
+          sparse-checkout: .github/kotlin-setup
+          persist-credentials: false
+      - name: Move the conventions out of the repo's checkout
+        run: mv .kotlin-check ../.kotlin-check
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./../.kotlin-check/.github/kotlin-setup
+        with:
+          working-directory: ${{ inputs.working-directory }}
+      - name: Compile every module
+        working-directory: ${{ inputs.working-directory }}
+        run: ./kotlin build
+      - name: Run the tests
+        working-directory: ${{ inputs.working-directory }}
+        run: ./kotlin test
