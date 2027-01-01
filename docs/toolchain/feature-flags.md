@@ -42,7 +42,8 @@ These steps start from a project that [names the plugin in `project.yaml`](plugi
    workflow that yours calls needs [an input for the channel](../flags.md#reusable-workflows-that-run-gradle), and sets
    `CONVENTIONS_CHANNEL` from it. These shared workflows do so from their `channel` input:
    [`kotlin-smoke.yml`](../workflows.md#a-smoke-job-with-the-kotlin-toolchain), and
-   [`kotlin-android-apk.yml`](../workflows.md#an-apk-with-the-kotlin-toolchain), to which a release passes `release`.
+   [`kotlin-android-apk.yml`](../workflows.md#an-apk-with-the-kotlin-toolchain) and
+   [`kotlin-desktop-installers.yml`](../workflows.md#dmgs-with-the-kotlin-toolchain), to which a release passes `release`.
 
 A build for a channel with other flags on compiles the modules that read the flags again, without a clean build. A build
 with the same flags on doesn't.

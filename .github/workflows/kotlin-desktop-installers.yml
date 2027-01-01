@@ -23,6 +23,10 @@ on:
         description: The full SHA of the commit to build; the run's own commit when empty
         type: string
         default: ''
+      checks:
+        description: The names of checks to run before the dmg is built, one per line, as ./kotlin show checks prints them; if one fails or is unknown, the job builds no dmg
+        type: string
+        default: ''
       working-directory:
         description: The folder that holds the project's kotlin script, relative to the repository root
         type: string
@@ -80,6 +84,15 @@ jobs:
       - uses: ./../.kotlin-desktop-installers/.github/kotlin-setup
         with:
           working-directory: ${{ inputs.working-directory }}
+      - name: Run the project's checks
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          CHECKS: ${{ inputs.checks }}
+          CONVENTIONS_VERSION: ${{ steps.inputs.outputs.version }}
+          CONVENTIONS_CHANNEL: ${{ inputs.channel }}
+        run: |
+          read -r -d '' -a checks <<<"$CHECKS" || true
+          for check in "${checks[@]}"; do ./kotlin check -- "$check"; done
       - name: Build the dmg
         working-directory: ${{ inputs.working-directory }}
         env:

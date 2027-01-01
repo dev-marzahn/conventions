@@ -1058,8 +1058,10 @@ In a repo that calls `command-check.yml`:
 
 In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, `kotlin-android-apk.yml`
 [builds the release variant](#an-apk-with-the-kotlin-toolchain) of a canary, a nightly and a release, and
-`kotlin-smoke.yml` [walks the shrunk app](#a-smoke-job-with-the-kotlin-toolchain) of a canary and a nightly. No shared
-workflow runs the other checks for a channel. Run what the pull request leaves out on your machine:
+`kotlin-smoke.yml` [walks the shrunk app](#a-smoke-job-with-the-kotlin-toolchain) of a canary and a nightly.
+`kotlin-desktop-installers.yml` [builds and checks the dmgs](#dmgs-with-the-kotlin-toolchain) of all three, and first runs
+the [checks you name](#checks-before-the-dmg). No shared workflow runs the other checks for a channel. Run what the pull
+request leaves out on your machine:
 
 | Check | Pull request | On your machine |
 | --- | --- | --- |
@@ -3832,6 +3834,7 @@ under the [same file and artifact names](#installer-names) as `desktop-installer
 | --- | --- | --- |
 | `app-name`, `version`, `channel`, `commit` | | The same as [for `desktop-installers.yml`](#desktop-installers) |
 | `module` | required | The name of the desktop module, as `./kotlin show modules` prints it |
+| `checks` | empty | The names of [checks to run before the dmg is built](#checks-before-the-dmg), one per line |
 | `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
 
 The desktop module's `module.yaml` needs the product `jvm/app` and these settings:
@@ -3857,10 +3860,22 @@ The [toolchain's reference](https://github.com/dev-marzahn/kotlin-toolchain/blob
 lists the other settings.
 
 The build gets the version, without a leading `v`, in the environment variable `CONVENTIONS_VERSION` and the channel in
-`CONVENTIONS_CHANNEL`. The toolchain reads neither of them itself. A plugin of your project can read them and
-[set the version of the app](https://github.com/dev-marzahn/kotlin-toolchain/blob/no-gradle/docs/src/user-guide/plugins/topics/tasks.md#setting-the-version-of-an-app),
-which takes a toolchain newer than 100.1.0. Otherwise the app has the version in `settings.jvm.desktopApp.version`, by
-default `1.0.0`, in every channel.
+`CONVENTIONS_CHANNEL`. The toolchain reads neither of them itself. Two plugins do:
+
+- `app-version` gives the dmg and the app's code [the version](toolchain/app-version.md#setting-the-version). Without it,
+  the app has the version in `settings.jvm.desktopApp.version`, by default `1.0.0`, in every channel.
+- `feature-flags` turns on [the channel's feature flags](toolchain/feature-flags.md#using-it).
+
+Both are [named in `project.yaml`](toolchain/plugins.md#naming-them-in-projectyaml) with the release you pin. In an app
+that is a single module, its `module.yaml` then enables them:
+
+```yaml
+plugins:
+  app-version: enabled
+  feature-flags: enabled
+```
+
+With more modules, the plugins' pages say which module enables which.
 
 In a canary or nightly, this job takes the place of `installers` in [the example](#installers-in-a-canary-or-nightly),
 and the job `publish` stays as it is there. For a nightly, set `channel: nightly`.
@@ -3907,6 +3922,23 @@ Where a remedy there names a task, an input or a setting of a Gradle build, do t
   dmg. If it opens, the cause is in the job's runner: compare the output with the log of the step `Build the dmg`.
 
 Each Mac keeps [caches of its own](#what-is-kept-between-runs).
+
+#### Checks before the dmg
+
+`./kotlin package` runs none of the project's checks. Name those that a dmg must not be built without in `checks`, in the
+canary, the nightly and the release:
+
+```yaml
+    with:
+      checks: |
+        detekt
+        copyPaste
+```
+
+Each job runs `./kotlin check` for one name after the other, on both Macs and with the version and channel of the dmg.
+At the first check that fails, the job fails and builds no dmg. It does the same at a name that the project doesn't
+have, with `Unknown check '<name>'` in the log of the step `Run the project's checks`. `./kotlin show checks` prints the
+names.
 
 ## Moving from release-workflows
 
@@ -3995,7 +4027,8 @@ names, version and signer, the missing secrets on each channel, and the builds t
 a JDK, `openssl` and the Android SDK in `ANDROID_HOME`.
 `.github/kotlin-desktop-installers/test.sh` does so for `kotlin-desktop-installers.yml`, with `hdiutil`, `codesign` and
 the check of the first screen simulated too. It checks the version and channel that the build gets, the names of the
-installers, and that a build without exactly one dmg or with a broken signature uploads nothing.
+installers, and that a build without exactly one dmg, with a broken signature or with a failed or unknown check uploads
+nothing.
 
 `Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
 and starts it with arguments. It runs only on x64 Linux.
@@ -4106,8 +4139,11 @@ The run always ends red: it is right when its last job, `Only the broken callers
 That job looks for each cause in the logs.
 
 Add the `kotlin-desktop-installers-self-test` label to a pull request to run `kotlin-desktop-installers.yml` on the apps
-in `.github/kotlin-desktop-installers/samples`, then remove it. `sample` and `unchanged` run one after the other on the
-same app, each on both Macs. Both must pass, and `unchanged` must compile and download nothing.
+in `.github/kotlin-desktop-installers/samples`, then remove it. `sample` and `unchanged` build a canary of the same app
+one after the other, each on both Macs. Both must pass, and `unchanged` must compile and download nothing. `release` then
+builds the app's release from the same caches. After the canary and after the release, a job of its own checks the names
+of both dmgs, the version of the package, and the version and the canary-only flag `PREVIEW` in the app's code.
+The app links to the plugins `app-version` and `feature-flags` in `toolchain/`, and to `testing`, which their tests need.
 `throwing` must fail on both Macs, because its app throws a `VerifyError` on its first frame. The run always ends red: it
 is right when its last job, `Only the broken app failed, for its own cause`, passes.
 

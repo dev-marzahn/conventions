@@ -12,17 +12,17 @@ tests=$conventions/.github/command-setup/tests
 
 installers() {
   run_workflow kotlin-desktop-installers.yml "$event" "$1" "$2" \
-    app-name=sample module=app working-directory=apps/player version="$3" channel="$4"
+    app-name=sample module=app working-directory=apps/player version="$3" channel="$4" "${@:5}"
 }
 build_that() {
   echo "$1" >apps/player/outcome-of-build
   GITHUB_SHA=$(commit "a build that $1")
 }
 log_has_line() { grep -qxF -- "$1" "$work/out" || complain "no line '$1' in the log: $(<"$work/out")"; }
-builds_are_all() {
-  local builds
-  builds=$(grep '^ran ' "$work/out" || true)
-  [ "$builds" = "$1"$'\n'"$1" ] || complain "expected two builds '$1', got '$builds'"
+each_mac_ran() {
+  local ran
+  ran=$(grep '^ran ' "$work/out" || true)
+  [ "$ran" = "$1"$'\n'"$1" ] || complain "expected '$1' on each of two Macs, got '$ran'"
 }
 installers_are() {
   local platform
@@ -32,7 +32,7 @@ installers_are() {
   done
 }
 fails_without_installers() {
-  installers fails "$1" v1.2.3+5.abcdef0 nightly
+  installers fails "$1" v1.2.3+5.abcdef0 nightly "${@:3}"
   log_has "$2"
   log_lacks 'started '
   log_lacks 'kept in'
@@ -49,14 +49,28 @@ echo 'product: jvm/app' >apps/player/module.yaml
 
 build_that 'leaves a DMG'
 installers passes 'a nightly, whose version has a leading v' v1.2.3+5.abcdef0 nightly
-builds_are_all 'ran package -m app --format=dmg for nightly 1.2.3+5.abcdef0'
+each_mac_ran 'ran package -m app --format=dmg for nightly 1.2.3+5.abcdef0'
 installers_are nightly
 signature_check='--verify --deep --strict --verbose=1 sample-nightly-macos-x64.dmg/My App.app'
 [ "$(<"$CALLS.codesign")" = "$signature_check" ] || complain "codesign got $(<"$CALLS.codesign")"
 
 installers passes 'a release' 1.2.3 release
-builds_are_all 'ran package -m app --format=dmg for release 1.2.3'
+each_mac_ran 'ran package -m app --format=dmg for release 1.2.3'
 installers_are 1.2.3
+
+installers passes 'a release with two checks' 1.2.3 release checks=$'noDemo\n\nlicenses\n'
+each_mac_ran 'ran check -- noDemo for release 1.2.3
+ran check -- licenses for release 1.2.3
+ran package -m app --format=dmg for release 1.2.3'
+installers_are 1.2.3
+
+fails_without_installers 'a failed check before one that passes' 'broken found a problem' checks=$'broken\nnoDemo'
+log_lacks 'ran check -- noDemo'
+log_lacks 'ran package'
+for name in noDemos --help; do
+  fails_without_installers "the check '$name', which the project does not have" "ERROR: Unknown check '$name'" checks="$name"
+  log_lacks 'ran package'
+done
 
 installers fails 'a release with a prerelease version' v1.2.3+5.abcdef0 release
 log_has "::error::a release needs a version X.Y.Z, not 'v1.2.3+5.abcdef0'"
