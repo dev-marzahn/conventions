@@ -1,0 +1,12 @@
+product: android/app
+
+dependencies:
+  - ../library
+
+settings:
+  android:
+    applicationId: dev.marzahn.conventions.kotlinnightly.linterror
+    minSdk: 24
+
+plugins:
+  test-tiers: enabled

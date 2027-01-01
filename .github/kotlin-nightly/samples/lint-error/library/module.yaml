@@ -1,0 +1,8 @@
+product:
+  type: kmp/lib
+  platforms: [android]
+
+settings:
+  android:
+    namespace: dev.marzahn.conventions.kotlinnightly.library
+    minSdk: 24

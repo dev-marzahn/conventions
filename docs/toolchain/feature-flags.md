@@ -43,6 +43,8 @@ These steps start from a project that [names the plugin in `project.yaml`](plugi
    `CONVENTIONS_CHANNEL` from it. These shared workflows do so from their `channel` input:
    [`kotlin-smoke.yml`](../workflows.md#a-smoke-job-with-the-kotlin-toolchain), and
    [`kotlin-android-apk.yml`](../workflows.md#an-apk-with-the-kotlin-toolchain), to which a release passes `release`.
+   [`kotlin-nightly.yml`](../workflows.md#a-nightly-with-the-kotlin-toolchain) has no such input: it sets `nightly` for
+   everything it runs but the fast check.
 
 A build for a channel with other flags on compiles the modules that read the flags again, without a clean build. A build
 with the same flags on doesn't.

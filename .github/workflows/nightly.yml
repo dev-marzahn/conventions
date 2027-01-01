@@ -125,8 +125,11 @@ jobs:
           sparse-checkout: .github/release-gating
           persist-credentials: false
       - uses: ./.release-gating/.github/release-gating/device-tests
+        env:
+          DEVICE_TEST_TASK: ${{ inputs.device-test-task }}
         with:
-          device-test-task: ${{ inputs.device-test-task }}
+          command: ./gradlew "$DEVICE_TEST_TASK" --continue
+          reports: ${{ inputs.working-directory }}/**/build/outputs/androidTest-results/**/TEST-*.xml
           api-level: ${{ matrix.api-level }}
           java-version: ${{ inputs.java-version }}
           working-directory: ${{ inputs.working-directory }}

@@ -2,17 +2,20 @@ name: Run the device tests on an emulator
 description: Cold-boots an emulator from a cached system image and runs the instrumented tests on it. Ends a run that hangs before the job's 30 minutes are over, and prints the device's last test lines when the run fails
 
 inputs:
-  device-test-task:
-    description: The Gradle task that runs the instrumented tests on the connected emulator
+  command:
+    description: The command that runs the tests on the connected emulator, on one line, in the working directory
+    required: true
+  reports:
+    description: Globs of the JUnit files that the command writes, one per line, relative to the repository root
     required: true
   api-level:
     description: The API level of the emulator, as the SDK names it, e.g. 26 or 37.0
     required: true
   java-version:
-    description: The JDK the build runs on, Temurin
-    required: true
+    description: The JDK that a Gradle build runs on, Temurin; empty sets up neither Java nor Gradle
+    default: ''
   working-directory:
-    description: The directory holding the Gradle build, relative to the repository root
+    description: The directory the command runs in, relative to the repository root
     required: true
 
 runs:
@@ -35,31 +38,32 @@ runs:
           exit 1
         fi
         echo "started-at=$event_file_created_at" >>"$GITHUB_OUTPUT"
-    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+    - if: ${{ inputs.java-version != '' }}
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
       with:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
-    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+    - if: ${{ inputs.java-version != '' }}
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
     - name: Run the device tests
       id: device-tests
       uses: ./.release-gating/.github/release-gating/emulator
       env:
-        DEVICE_TEST_TASK: ${{ inputs.device-test-task }}
         DEVICE_LOG: ${{ runner.temp }}/device-tests.log
         JOB_STARTED_AT: ${{ steps.job.outputs.started-at }}
         TIME_LIMIT_SECONDS: 1620
         KILL_AFTER_SECONDS: 10
       with:
-        script: '"$GITHUB_WORKSPACE/.release-gating/.github/release-gating/device-tests/run.sh"'
+        script: '"$GITHUB_WORKSPACE/.release-gating/.github/release-gating/device-tests/run.sh" ${{ inputs.command }}'
         api-level: ${{ inputs.api-level }}
         working-directory: ${{ inputs.working-directory }}
     - if: ${{ !cancelled() }}
       uses: ./.release-gating/.github/release-gating/test-report
       with:
-        reports: ${{ inputs.working-directory }}/**/build/outputs/androidTest-results/**/TEST-*.xml
+        reports: ${{ inputs.reports }}
         title: Device tests on API ${{ inputs.api-level }}
         outcome: ${{ steps.device-tests.outcome == 'success' && 'success' || 'failure' }}
-        require-tests: 'true'
+        require-tests: every-report
     - name: Print the device's last test lines
       if: ${{ failure() }}
       shell: bash

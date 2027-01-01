@@ -27,6 +27,7 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
 | `nightly.yml` | Tests the commit before a nightly publish | `actions: read`, `contents: read` |
 | `command-nightly.yml` | The check command and heavy suites of [a repo without Gradle](#a-nightly-without-gradle) before a nightly publish | `actions: read`, `contents: read` |
+| `kotlin-nightly.yml` | The fast check, the heavy tests, Android Lint and the device tests of [a project on the Kotlin Toolchain](#a-nightly-with-the-kotlin-toolchain) before a nightly publish | `actions: read`, `contents: read` |
 | `smoke.yml` | Walks an app's shrunk build on an emulator before a canary or nightly publish | `contents: read` |
 | `kotlin-smoke.yml` | Does the same for [an app on the Kotlin Toolchain](#a-smoke-job-with-the-kotlin-toolchain) | `contents: read` |
 | `desktop-installers.yml` | Builds a desktop app's [installers](#desktop-installers) on macOS, Windows and Linux, checks the classes of the app in each and starts it | `contents: read` |
@@ -47,9 +48,9 @@ the Kotlin Toolchain calls [`kotlin-check.yml`](#a-check-with-the-kotlin-toolcha
 Gradle calls [`command-check.yml`](#a-check-without-gradle).
 
 End-to-end tests and other heavy suites never run on a pull request. They run in the nightly: see
-[nightly tests](#nightly-tests) for a Gradle build and [a nightly without Gradle](#a-nightly-without-gradle) for a repo
-that calls `command-check.yml`. For a project on the Kotlin Toolchain,
-[no shared workflow runs them](#what-each-channel-checks).
+[nightly tests](#nightly-tests) for a Gradle build,
+[a nightly with the Kotlin Toolchain](#a-nightly-with-the-kotlin-toolchain) for a project that calls `kotlin-check.yml`
+and [a nightly without Gradle](#a-nightly-without-gradle) for a repo that calls `command-check.yml`.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -142,7 +143,7 @@ calls it, make these changes in the pull request that raises the pin:
 2. Add `issues: write` to the `permissions` of the job that calls the workflow, beside `contents: read`. Without it, any
    failed test fails the check.
 3. [Mark](quality.md#marking-a-test-heavy) each test heavy that is too slow for every pull request.
-   No shared workflow runs heavy tests on the fork: run `./kotlin do heavy-tests` yourself.
+   [The nightly](#a-nightly-with-the-kotlin-toolchain) runs the heavy tests.
 4. To have detekt and the copy-paste check run too, turn on [`detekt`](toolchain/detekt.md#turning-it-on) and
    [`copy-paste`](toolchain/copy-paste.md#turning-it-on) in the modules they should check. Each has a command that
    accepts the existing findings.
@@ -151,10 +152,12 @@ The required status check keeps its name.
 
 #### What is kept between runs
 
-A job of `kotlin-check.yml`, [`kotlin-android-apk.yml`](#an-apk-with-the-kotlin-toolchain) or
-[`kotlin-smoke.yml`](#a-smoke-job-with-the-kotlin-toolchain) that succeeds saves three caches. Each belongs to the exact
-`kotlin` script of the project, so a new version of the toolchain starts with none of them. The workflows share the
-toolchain and the downloads, and each keeps build results of its own.
+A job that builds in `kotlin-check.yml`, [`kotlin-nightly.yml`](#a-nightly-with-the-kotlin-toolchain),
+[`kotlin-android-apk.yml`](#an-apk-with-the-kotlin-toolchain) or
+[`kotlin-smoke.yml`](#a-smoke-job-with-the-kotlin-toolchain) saves three caches when it succeeds. Each belongs to the
+exact `kotlin` script of the project, so a new version of the toolchain starts with none of them. The jobs share the
+toolchain and the downloads. The nightly's fast check also shares the build results of `kotlin-check.yml`, its device
+tests share theirs across the API levels, and every other job keeps build results of its own.
 
 | Cache | A run starts from |
 | --- | --- |
@@ -312,7 +315,7 @@ the issue by its label and exact title, so leave both as they are.
 
 **In a nightly, and in a release from [a tag pushed by hand](#pushing-a-tag-by-hand), every failed test counts**, one
 with an open issue included. A nightly with a failed test publishes nothing, and a commit without a green nightly
-[can't be promoted](#when-a-promotion-is-refused). In a repo without Gradle, the nightly runs the fast tests only if
+[can't be promoted](#when-a-promotion-is-refused). With `command-nightly.yml`, the nightly runs the fast tests only if
 [its list has the check command](#the-check-command-in-the-nightly). Neither the nightly nor the release opens an issue
 or comments on one.
 
@@ -746,6 +749,133 @@ jobs:
       required-assets: example-nightly.apk
 ```
 
+#### A nightly with the Kotlin Toolchain
+
+`kotlin-nightly.yml` tests a project that builds with
+[this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). It runs these jobs side by side on
+GitHub's `ubuntu-latest`, without Gradle. A failed job doesn't stop the others, but it stops publication:
+
+| Job | Command | Channel | Limit |
+| --- | --- | --- | --- |
+| `Run the fast check` | `./kotlin do fast-check`, [as in the pull request's check](#a-check-with-the-kotlin-toolchain) | none | 45 minutes |
+| `Run the heavy tests` | `./kotlin do heavy-tests`, under a virtual display | `nightly` | 6 hours |
+| `Run Android Lint` | `./kotlin check lint` | `nightly` | 45 minutes |
+| `Run the device tests on API <level>`, one for each level | `./kotlin test -m <module> -v <variant>` on an emulator | `nightly` | 30 minutes |
+
+Every failed test counts, also one with [an open `flaky-test` issue](#flaky-tests). A heavy or device test run in which
+no test ran fails, and so does a device test run that
+[reaches its time limit](#the-time-limit-of-a-device-test-run). The workflow skips its tests on the same terms as
+[`nightly.yml`](#nightly-tests) and has the same output `tested`.
+
+This is a whole nightly of an app named `example` in the module `android-app`:
+
+```yaml
+name: Nightly
+on:
+  schedule:
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+jobs:
+  tests:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-nightly.yml@X.Y.Z
+    with:
+      device-test-module: device-tests
+      device-api-levels: '[26, "37.0"]'
+  version:
+    needs: tests
+    if: needs.tests.outputs.tested == 'true'
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/prerelease-version.yml@X.Y.Z
+  apk:
+    needs: version
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-android-apk.yml@X.Y.Z
+    with:
+      app-name: example
+      module: android-app
+      version: ${{ needs.version.outputs.version }}
+      channel: nightly
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+  smoke:
+    needs: tests
+    if: needs.tests.outputs.tested == 'true'
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-smoke.yml@X.Y.Z
+    with:
+      channel: nightly
+      application-id: com.example.app
+      module: android-app
+      walk-module: smoke-test
+      monkey-events: 500
+  publish:
+    needs: [version, apk, smoke]
+    if: needs.apk.outputs.built == 'true'
+    permissions:
+      contents: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-prerelease.yml@X.Y.Z
+    with:
+      channel: nightly
+      built-version: ${{ needs.version.outputs.version }}
+      assets-artifact: android-apk
+      required-assets: example-nightly.apk
+```
+
+The project needs the plugin [`test-tiers`](toolchain/test-tiers.md#adding-it), as for the check. The job `apk` needs
+what [an APK with the Kotlin Toolchain](#an-apk-with-the-kotlin-toolchain) lists, and `smoke` needs
+[a walk](#a-smoke-job-with-the-kotlin-toolchain). To release such a nightly,
+[promote it](#promoting-an-app-on-the-kotlin-toolchain).
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `heavy-tests` | `true` | Whether to run the heavy tests. Set it to `false` in a project without any, since the job fails if no test ran. |
+| `lint` | `true` | Whether to run Android Lint. Set it to `false` in a project without an Android module, which has no check `lint`. |
+| `device-test-module` | empty | The name of the module with [the device tests](#device-tests-with-the-kotlin-toolchain), as `./kotlin show modules` prints it. Empty starts no emulator. |
+| `device-test-variant` | `debug` | The variant of the app that the device tests open |
+| `device-api-levels` | empty | Required with `device-test-module`: the API levels as a JSON array in a string, [as the SDK names them](#shared-test-inputs) |
+| `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
+
+Android Lint checks the `debug` variant of every Android module, and the job's log names the errors of all of them. It
+leaves out test code, and modules that have no `debug` variant or that only other variants of the app use. For the
+release variant there is [a command](#an-apk-with-the-kotlin-toolchain) to run yourself.
+
+#### Device tests with the Kotlin Toolchain
+
+Device tests are in a module of their own with the product `android/test`, which drives the app from outside or calls a
+library. Tests in the app's own module run without a device: the fork can't run a test inside the app's process on one
+([its limits](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.1.0/docs/src/user-guide/product-types/android-test.md#limitations)).
+
+This `device-tests/module.yaml` tests an app in the folder `android-app`, in a project that
+[imports the catalog](catalog.md#on-the-kotlin-toolchain-fork). The tests are in `device-tests/src`:
+
+```yaml
+product: android/test
+testedApp: ../android-app
+
+dependencies:
+  - $conventions.androidx.test.ext.junit
+  - $conventions.androidx.test.runner
+  - $conventions.androidx.test.uiautomator
+
+settings:
+  android:
+    namespace: com.example.app.devicetests
+```
+
+To test a library, leave out `testedApp` and name the library under `dependencies`. The nightly runs one such module.
+
 ### A canary without Gradle
 
 A canary that attaches only [files from the repository](#attaching-files) is one job:
@@ -957,9 +1087,9 @@ command fails or runs out of time, no suite starts and nothing is published.
 ### Failed and skipped tests
 
 The job summary of a nightly names its failed and skipped tests, and the job's log has the same text. `release.yml`
-does the same when it runs the tests itself. In a Gradle build, the headings are `Fast tests`, `Heavy tests` and, for
-each API level, one such as `Device tests on API 26`. In `command-nightly.yml`, each job's `name` is its heading. A
-failed test comes with its exception type and source line, if the report has them:
+does the same when it runs the tests itself. In a Gradle build and on the Kotlin Toolchain, the headings are
+`Fast tests`, `Heavy tests` and, for each API level, one such as `Device tests on API 26`. In `command-nightly.yml`,
+each job's `name` is its heading. A failed test comes with its exception type and source line, if the report has them:
 
 ```markdown
 ## End-to-end tests
@@ -982,11 +1112,17 @@ gh run view RUN_ID --log
 ```
 
 `--log-failed` leaves out the jobs that passed, and with them their skipped tests. It is enough for a failed job of
-`nightly.yml` or `release.yml`, device tests included: there, the tests and this text are one step of the job. In
-`command-nightly.yml`, the text has a step of its own, which doesn't fail with the tests.
+`nightly.yml` or `release.yml`, device tests included: there, the tests and this text are one step of the job. It is also
+enough for the device tests of `kotlin-nightly.yml`. In the other jobs of `kotlin-nightly.yml` and in
+`command-nightly.yml`, the text has a step of its own, which doesn't fail with the tests. The step that does fail in
+`kotlin-nightly.yml` has the output of `./kotlin`, which names each failed test too.
 
-Writing the list fails a job only in the device tests, and only when
-[their reports don't show that tests ran and passed](#when-the-reports-fail-a-device-test-job).
+Writing the list fails a job only in two cases:
+
+- The reports of the device tests [don't show that tests ran and passed](#when-the-reports-fail-a-device-test-job).
+- The reports of the heavy tests in `kotlin-nightly.yml` don't show it either. If they hold no test or only skipped
+  ones, the error is `No test ran: the test reports hold none, or only skipped ones.`: in a project without heavy tests,
+  [set `heavy-tests: false`](#a-nightly-with-the-kotlin-toolchain).
 
 **The summary leaves out failure messages and test output.** They can contain the data a test worked with, and anyone
 can open the runs of a public repository. The job's log still has them, as far as the test command prints them, so keep
@@ -1011,6 +1147,10 @@ They are in the log, and in the summary under a heading such as `Device tests on
 | `A test report could not be read, so nothing shows that its tests ran.` | A file is damaged or is not a JUnit report. | Find the file under `Reports that could not be read`, and look further up in the log for what ended the run or wrote the file. |
 
 A module without device test sources writes no report. It fails nothing as long as another module writes one.
+
+On the Kotlin Toolchain, the job reads `build/reports/*/android/TEST-*.xml` under `working-directory` and fails with the
+same errors. `./kotlin test` itself fails too if no test ran, and says whether the module has none or all were skipped.
+Where the table names `device-test-task`, check `device-test-module`.
 
 A run that takes too long ends with [an error of its own](#the-time-limit-of-a-device-test-run).
 
@@ -1053,20 +1193,19 @@ In a repo that calls `command-check.yml`:
 | [End-to-end tests and other heavy suites](#a-nightly-without-gradle) | no | no | yes | no: [promote a nightly](#promoting-a-nightly), or tag a commit whose nightly passed |
 | [Images build and answer their health address](#docker-images) | no | yes | yes | no: the release has the nightly's images |
 
-In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, `kotlin-android-apk.yml`
-[builds the release variant](#an-apk-with-the-kotlin-toolchain) of a canary, a nightly and a release, and
-`kotlin-smoke.yml` [walks the shrunk app](#a-smoke-job-with-the-kotlin-toolchain) of a canary and a nightly. No shared
-workflow runs the other checks for a channel. Run what the pull request leaves out on your machine:
+In a project on the Kotlin Toolchain that calls `kotlin-check.yml`, where a release is
+[a promoted nightly](#promoting-an-app-on-the-kotlin-toolchain):
 
-| Check | Pull request | On your machine |
-| --- | --- | --- |
-| [Compiling every module, and every fast test](#a-check-with-the-kotlin-toolchain) | yes, with [flaky tests](#flaky-tests) set aside | `./kotlin do fast-check` |
-| [Detekt](toolchain/detekt.md#what-it-analyses) on every variant, `release` included, and the [copy-paste check](toolchain/copy-paste.md) | yes, in the modules that enable them | `./kotlin do fast-check` |
-| [Changed lines](#pull-request-size) | yes | no command |
-| The release variant of an Android app builds, R8 included | no | `./kotlin build -v release` |
-| Android Lint | no | `./kotlin check lint` |
-| [Heavy tests](toolchain/test-tiers.md) | no | `./kotlin do heavy-tests` |
-| [Device tests](toolchain/test-tiers.md#what-differs-from-gradle) | compiled, not run | `./kotlin test -m <module>` |
+| Check | Pull request | Canary | Nightly | Release | On your machine |
+| --- | --- | --- | --- | --- | --- |
+| [Compiling every module, and every fast test](#a-check-with-the-kotlin-toolchain) | yes, with [flaky tests](#flaky-tests) set aside | no | yes, and every failed test counts | only as part of the nightly | `./kotlin do fast-check` |
+| [Detekt](toolchain/detekt.md#what-it-analyses) on every variant, `release` included, and the [copy-paste check](toolchain/copy-paste.md) | yes, in the modules that enable them | no | yes, in the modules that enable them | only as part of the nightly | `./kotlin do fast-check` |
+| [Changed lines](#pull-request-size) | yes | no | no | no | no command |
+| The release variant of an Android app builds: R8, signing | no | [yes](#an-apk-with-the-kotlin-toolchain) | [yes](#an-apk-with-the-kotlin-toolchain) | [yes](#an-apk-with-the-kotlin-toolchain) | `./kotlin build -v release` |
+| [Android Lint](#a-nightly-with-the-kotlin-toolchain) on the `debug` variant of every module | no | no | yes | only as part of the nightly | `./kotlin check lint` |
+| [Heavy tests](toolchain/test-tiers.md) | no | no | yes | only as part of the nightly | `./kotlin do heavy-tests` |
+| [Device tests](#device-tests-with-the-kotlin-toolchain) | compiled, not run | no | yes, those of the module you name | only as part of the nightly | `./kotlin test -m <module>` |
+| [The walk](#a-smoke-job-with-the-kotlin-toolchain) on the shrunk app | compiled, not run | yes | yes, then random events | only as part of the nightly | `./kotlin test -m <walk-module> -v smoke` |
 
 `fastCheck`, `fast-check` and the check command also run on pushes to `main`, but no channel waits for that run.
 
@@ -1256,6 +1395,9 @@ the same commits: look for a cause outside the code. If the channel has no tag, 
 names only the tested commit.
 
 ### Shared test inputs
+
+`kotlin-nightly.yml` has [inputs of its own](#a-nightly-with-the-kotlin-toolchain). What this section says about API
+levels, the time limit and the device's last test lines holds for it too.
 
 `nightly.yml` takes these inputs, and so does `release.yml`, in a repo that releases from
 [a tag pushed by hand](#pushing-a-tag-by-hand). Pass the same ones to both. The release checks the nightly's
@@ -2084,8 +2226,9 @@ Or start it from a checkout, here for a workflow file named `promote.yml`:
 gh workflow run promote.yml -f version=102.12.0 -f nightly=<commit>
 ```
 
-You can promote a nightly that tests with `nightly.yml` and one that tests with
-[`command-nightly.yml`](#a-nightly-without-gradle). Either must publish through `publish-prerelease.yml`: the promotion
+You can promote a nightly that tests with `nightly.yml`, with
+[`kotlin-nightly.yml`](#a-nightly-with-the-kotlin-toolchain) or with
+[`command-nightly.yml`](#a-nightly-without-gradle). Each must publish through `publish-prerelease.yml`: the promotion
 looks for that job in a green run of your nightly workflow, and refuses a commit without one.
 
 An older nightly works too. This lists the commits of the 20 newest green nightly runs on the default branch (replace
@@ -2100,7 +2243,7 @@ The promotion then does this, while the default branch keeps merging:
 
 1. `promote-nightly.yml` checks the version and that a nightly passed on the commit. It publishes nothing.
 2. `promote-docker-images.yml` makes [the release's images](#promoting-an-image) from the nightly's, `android-apk.yml`
-   builds [its APK](#promoting-a-signed-app), `desktop-installers.yml` builds
+   or `kotlin-android-apk.yml` builds [its APK](#promoting-a-signed-app), `desktop-installers.yml` builds
    [its installers](#installers-in-a-release), `npm-package.yml` packs [its npm package](#the-release-of-a-package), or
    a job of your own builds other files. Files that are in the repository
    [need no such job](#promoting-files-from-the-repository).
@@ -2351,6 +2494,69 @@ and `commit`.
 The APK is signed in [the environment `signing`](#the-environments), which has no reviewer, so the release asks for one
 review, before it is published. `signing` must hold [the key](#storing-the-key) that your releases are signed with.
 
+#### Promoting an app on the Kotlin Toolchain
+
+An app that tests with [`kotlin-nightly.yml`](#a-nightly-with-the-kotlin-toolchain) is released as
+[any signed app](#promoting-a-signed-app), and `kotlin-android-apk.yml` builds the APK. The nightly ran the fast check on
+release's [feature flags](toolchain/feature-flags.md), and the heavy tests, Android Lint and the device tests on the
+nightly's. The whole promotion:
+
+```yaml
+name: Promote a nightly
+run-name: Release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of the release, X.Y.Z
+        type: string
+        required: true
+      nightly:
+        description: The commit of the nightly; empty takes the current nightly
+        type: string
+        default: ''
+concurrency:
+  group: promote
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/promote-nightly.yml@X.Y.Z
+    with:
+      version: ${{ inputs.version }}
+      nightly: ${{ inputs.nightly }}
+  apk:
+    needs: check
+    permissions:
+      contents: read
+    uses: dev-marzahn/conventions/.github/workflows/kotlin-android-apk.yml@X.Y.Z
+    with:
+      app-name: example
+      module: android-app
+      version: ${{ needs.check.outputs.version }}
+      channel: release
+      commit: ${{ needs.check.outputs.commit }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+  release:
+    needs: [check, apk]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: dev-marzahn/conventions/.github/workflows/publish-promotion.yml@X.Y.Z
+    with:
+      commit: ${{ needs.check.outputs.commit }}
+      version: ${{ needs.check.outputs.version }}
+      assets-artifact: android-apk
+```
+
 #### Checking a release's files
 
 `publish-promotion.yml` signs a GitHub attestation for each file it attaches, including
@@ -2380,14 +2586,15 @@ Enterprise Cloud. On another plan, a promotion with files fails before it create
 Do steps 2 to 5 in one pull request.
 
 1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `promote-nightly.yml`, for an
-   Android app also `android-apk.yml`, for desktop installers also `desktop-installers.yml`, and for images also
-   `promote-docker-images.yml`. For a signed app, [set up `signing`](#setting-up-signing-and-publishing) and
+   Android app also `android-apk.yml` or `kotlin-android-apk.yml`, for desktop installers also `desktop-installers.yml`,
+   and for images also `promote-docker-images.yml`. For a signed app, [set up `signing`](#setting-up-signing-and-publishing) and
    [store the key](#storing-the-key) in it first, since its canaries and nightlies are signed there too. If the app's
    secrets are in `canary` or `release`, [move them](#moving-an-apps-secrets-to-signing).
 2. Set [`tag_pattern`](#release) in `cliff.toml`.
 3. Let the version come from outside the code. An image reads it [when it runs](#what-an-image-has-to-do), and the nightly
    builds the image [with `docker-images.yml`](#a-nightly-with-images). An Android app gets it from
-   [`conventions.android-app`](plugins.md#the-apps-version), and a desktop app reads it from
+   [`conventions.android-app`](plugins.md#the-apps-version) or, on the Kotlin Toolchain, from
+   [the variable of its APK job](#an-apk-with-the-kotlin-toolchain), and a desktop app reads it from
    [Gradle properties](#the-version-in-the-app).
 4. Add the promotion workflow, and remove the check that compares the release tag with the version in the repo, such as
    the one in `package.json`, `gradle.properties` or the version catalog. Without a bump commit, that version is still an
@@ -2786,6 +2993,9 @@ In a repo that doesn't promote nightlies, `release.yml` publishes the release wh
 `vX.Y.Z`) on the tip of the default branch or any of its ancestors. This applies to both callers below, even without a
 nightly. For a commit outside that history, the `gate` job reports
 `Tag <tag> (<commit>) is not on the default branch <branch>` and stops the release.
+
+`release.yml` runs tests with Gradle only, so a project on the Kotlin Toolchain gets none of the shared tests from a tag
+pushed by hand. [Promote a nightly](#promoting-an-app-on-the-kotlin-toolchain) instead.
 
 The version must be `100.0.0` or higher, numbered `{EPOCH * 100 + MAJOR}.MINOR.PATCH`, and an app's first release is
 `100.0.0`. The `gate` job refuses any other tag before `release.yml` runs its own tests, with one of these messages:
@@ -3228,48 +3438,8 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 ```
 
-In [the nightly](#nightly-tests):
-
-```yaml
-jobs:
-  apk:
-    needs: version
-    permissions:
-      contents: read
-    uses: dev-marzahn/conventions/.github/workflows/kotlin-android-apk.yml@X.Y.Z
-    with:
-      app-name: example
-      module: android-app
-      version: ${{ needs.version.outputs.version }}
-      channel: nightly
-    secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-```
-
-In the release that [promotes a nightly](#promoting-a-signed-app):
-
-```yaml
-jobs:
-  apk:
-    needs: check
-    permissions:
-      contents: read
-    uses: dev-marzahn/conventions/.github/workflows/kotlin-android-apk.yml@X.Y.Z
-    with:
-      app-name: example
-      module: android-app
-      version: ${{ needs.check.outputs.version }}
-      channel: release
-      commit: ${{ needs.check.outputs.commit }}
-    secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-```
+The examples of [the nightly](#a-nightly-with-the-kotlin-toolchain) and of
+[the release that promotes it](#promoting-an-app-on-the-kotlin-toolchain) have the same job.
 
 The inputs `app-name`, `version`, `channel`, `commit`, `environment`, `attach-mapping` and `build-secret-names` are
 [those of `android-apk.yml`](#signed-apk). Two are different:
@@ -3898,6 +4068,8 @@ log. It needs `timeout` and `uuidgen`.
 `.github/kotlin-setup/test.sh` runs the steps of `kotlin-check.yml` the same way, with a stand-in for the project's
 `kotlin` script. It checks the cache keys, the files' times and what becomes of a failed test, and needs `jq` and Python
 with PyYAML too.
+`.github/kotlin-nightly/test.sh` does so for `kotlin-nightly.yml`. It checks the channel of each job, that a failed job
+leaves the others running, that a heavy run without a test fails, and that a commit with a green nightly is skipped.
 `.github/kotlin-android-apk/test.sh` does so for `kotlin-android-apk.yml`, with a throwaway key. It checks the files'
 names, version and signer, the missing secrets on each channel, and the builds that must upload nothing. It also needs
 a JDK, `openssl` and the Android SDK in `ANDROID_HOME`.
@@ -3956,6 +4128,14 @@ copied block and a failed test. The run always ends red: it is right when its la
 `Only the broken samples failed, each for its own cause`, passes. The samples share the `kotlin` script in
 `.github/kotlin-setup/`, and link to the plugins and to `testing` in `toolchain/`, so each sample that compiles also
 runs the tests of the plugins it lists. The callers don't grant `issues: write`, so no run opens an issue.
+
+Add the `kotlin-nightly-self-test` label to a pull request to run `kotlin-nightly.yml`, then remove it. `healthy` starts
+after a `kotlin-check.yml` run on `.github/kotlin-nightly/samples/library` and must pass, device tests on API 26 and 37.0
+included. Its fast check must compile nothing. `unchanged` then runs on the same files without the device tests, and no
+job of it may compile anything. The other callers must fail, one each for a failed fast test, a failed heavy test, an
+Android Lint error in two modules, and a device test run that fails, that hangs until the time limit and in which no test
+ran. The run always ends red, after about half an hour: it is right when its last job,
+`Only the planted breaks failed, each for its own cause`, passes. That job looks for each cause in the logs.
 
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.
