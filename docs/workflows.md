@@ -133,9 +133,11 @@ the toolchain starts with none of them.
 | Its downloads, such as libraries and compilers | Those for the same module, template, project and `libs.versions.toml` files, or else the latest ones |
 | The build results in `build/` | Those of the same files, or else the latest ones |
 
-The toolchain compiles a module again when a source file has another time than in the last run. A checkout gives every
-file the current time, so the workflow sets each file's time from its content instead. Only changed files then count as
-changed. Symbolic links keep the time of the checkout, so a module that contains one is compiled in every run.
+The toolchain compiles a module again when a file that it read has another time than in the last run. A checkout gives
+every file the current time, and GitHub's machines differ in the times of the same Android SDK. The workflow therefore
+sets the time of each source file from its content, and that of the SDK's platforms and build tools from their revision.
+Only changed files then count as changed. Symbolic links keep the time of the checkout, so a module that contains one is
+compiled in every run.
 
 GitHub keeps the caches of pull requests apart. A pull request starts from its own or those of its base branch and
 `main`, and what it saves reaches neither `main` nor another pull request

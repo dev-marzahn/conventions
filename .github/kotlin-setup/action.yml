@@ -44,3 +44,6 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: python3 -I "$GITHUB_ACTION_PATH/date-sources.py"
+    - name: Give each file of the Android SDK a time that follows from its package's revision
+      shell: bash
+      run: sudo python3 -I "$GITHUB_ACTION_PATH/date-android-sdk.py" "$ANDROID_HOME"
