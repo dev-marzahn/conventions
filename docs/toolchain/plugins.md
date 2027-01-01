@@ -13,9 +13,10 @@ plugins by name and version:
 
 ## The version of the fork
 
-A plugin works only with the version of the fork that built it:
+A plugin works only with the version of the fork that built it. Each row covers the release it names and all later ones,
+until the next row starts:
 
-| Release of this repo | Version of the fork |
+| From release of this repo | Version of the fork |
 | --- | --- |
 | `111.0.0` | `100.2.0` |
 
@@ -26,7 +27,8 @@ Releases before `111.0.0` don't have the plugins. With another version of the fo
 | Older than `100.2.0` | ``Unknown property `publishedPlugins` `` |
 | `100.2.0` or newer, but not the one that built the plugin | `was built with version`, with both versions |
 
-`./kotlin --version` prints the app's version. To change it, name the version from the first table:
+`./kotlin --version` prints the version of the fork that the app uses. To change it, name the version from the first
+table. For release `111.0.0`, that is:
 
 ```sh
 ./kotlin update --target-version 100.2.0
