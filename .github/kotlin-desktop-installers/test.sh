@@ -2,99 +2,78 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+source "$here/../command-setup/tests/workflow-test.sh"
 
-failed=0
-check() {
-  local case=$1
-  shift
-  if "$@"; then
-    echo "ok: $case"
-  else
-    printf 'FAIL: %s\nexit %s, said:\n%s\n' "$case" "$status" "$said" >&2
-    failed=1
-  fi
+conventions=$work/conventions
+mkdir "$conventions"
+cp -R "$here/.." "$conventions/.github"
+cp "$here/tests/fake-launch-check.sh" "$conventions/.github/desktop-installers/launch/check.sh"
+tests=$conventions/.github/command-setup/tests
+
+installers() {
+  run_workflow kotlin-desktop-installers.yml "$event" "$1" "$2" \
+    app-name=sample module=app working-directory=apps/player version="$3" channel="$4"
 }
-
-plan() {
-  : >"$work/output"
-  status=0
-  said=$(env APP_NAME=sample VERSION=v1.2.3+5.abcdef0 CHANNEL=nightly COMMIT=0123456789abcdef0123456789abcdef01234567 \
-    GITHUB_OUTPUT="$work/output" "$@" "$here/plan.sh" 2>&1) || status=$?
-}
-
-planned() {
-  [ "$status" -eq 0 ] && [ "$(<"$work/output")" = "version=$1"$'\n'"label=$2" ]
-}
-
-refused() {
-  [ "$status" -ne 0 ] && [[ $said == *"::error::"*"$1"* ]] && [ ! -s "$work/output" ]
-}
-
-plan
-check 'a nightly is built without the leading v and labelled with its channel' planned 1.2.3+5.abcdef0 nightly
-plan VERSION=1.2.3 CHANNEL=release
-check 'a release is labelled with its version' planned 1.2.3 1.2.3
-plan CHANNEL=release
-check 'a release with a prerelease version is refused' refused "a release needs a version X.Y.Z, not 'v1.2.3+5.abcdef0'"
-
-project=$work/project
-mkdir "$project"
-cp "$here/tests/fake-kotlin.sh" "$project/kotlin"
-dmg=$work/installers/sample-canary-macos-arm64.dmg
-
 build_that() {
-  local outcome=$1
-  shift
-  rm -rf "$work/installers"
-  : >"$work/calls"
-  echo "$outcome" >"$project/outcome-of-build"
-  status=0
-  said=$(cd "$project" && env PATH="$here/../desktop-installers/fakes/bin:$PATH" CALLS="$work/calls" \
-    ATTACH_FAILURES=0 ATTACH_FAILURE='' REFUSAL='' CONVENTIONS_VERSION=1.2.3+5.abcdef0 CONVENTIONS_CHANNEL=canary \
-    "$@" "$here/build-dmg.sh" app "$dmg" 2>&1) || status=$?
+  echo "$1" >apps/player/outcome-of-build
+  GITHUB_SHA=$(commit "a build that $1")
+}
+log_has_line() { grep -qxF -- "$1" "$work/out" || complain "no line '$1' in the log: $(<"$work/out")"; }
+builds_are_all() {
+  local builds
+  builds=$(grep '^ran ' "$work/out" || true)
+  [ "$builds" = "$1"$'\n'"$1" ] || complain "expected two builds '$1', got '$builds'"
+}
+installers_are() {
+  local platform
+  for platform in macos-arm64 macos-x64; do
+    log_has_line "started sample-$1-$platform.dmg"
+    log_has_line "kept in desktop-installers-$platform: sample-$1-$platform.dmg"
+  done
+}
+fails_without_installers() {
+  installers fails "$1" v1.2.3+5.abcdef0 nightly
+  log_has "$2"
+  log_lacks 'started '
+  log_lacks 'kept in'
 }
 
-left_dmg() {
-  [ "$status" -eq 0 ] && [ -f "$dmg" ]
-}
-
-failed_without_dmg() {
-  [ "$status" -ne 0 ] && [[ $said == *"$1"* ]] && [ ! -e "$dmg" ]
-}
-
-failed_with() {
-  [ "$status" -ne 0 ] && [[ $said == *"::error::$1"* ]]
-}
-
-says_line() {
-  grep -qxF -- "$1" <<<"$said"
-}
-
-codesign_got() {
-  [ "$(<"$work/calls.codesign")" = "$1" ]
-}
+git init -q -b main "$work/remote"
+cd "$work/remote"
+event=$(jq -n --arg clone_url "file://$work/remote" '{repository: {$clone_url}}')
+export PATH="$here/../desktop-installers/fakes/bin:$PATH" GITHUB_SHA RUNNER_OS=macOS ANDROID_HOME='' ImageVersion=1 \
+  ATTACH_FAILURES=0 ATTACH_FAILURE='' REFUSAL=''
+mkdir -p apps/player
+cp "$here/tests/fake-kotlin.sh" apps/player/kotlin
+echo 'product: jvm/app' >apps/player/module.yaml
 
 build_that 'leaves a DMG'
-check 'the DMG gets the name of the installer' left_dmg
-check 'the build gets the module, the version and the channel' says_line \
-  'ran package -m app --format=dmg for canary 1.2.3+5.abcdef0'
-check 'the signature is checked on the app in the finished DMG' codesign_got \
-  '--verify --deep --strict --verbose=1 sample-canary-macos-arm64.dmg/My App.app'
+installers passes 'a nightly, whose version has a leading v' v1.2.3+5.abcdef0 nightly
+builds_are_all 'ran package -m app --format=dmg for nightly 1.2.3+5.abcdef0'
+installers_are nightly
+signature_check='--verify --deep --strict --verbose=1 sample-nightly-macos-x64.dmg/My App.app'
+[ "$(<"$CALLS.codesign")" = "$signature_check" ] || complain "codesign got $(<"$CALLS.codesign")"
+
+installers passes 'a release' 1.2.3 release
+builds_are_all 'ran package -m app --format=dmg for release 1.2.3'
+installers_are 1.2.3
+
+installers fails 'a release with a prerelease version' v1.2.3+5.abcdef0 release
+log_has "::error::a release needs a version X.Y.Z, not 'v1.2.3+5.abcdef0'"
+log_lacks 'ran package'
+
+REFUSAL='a sealed resource is missing or invalid' fails_without_installers 'a broken signature' \
+  '::error::sample-nightly-macos-arm64.dmg: the signature of My App.app is not valid: a sealed resource is missing or invalid'
 
 must_leave_one='::error::./kotlin package must leave one DMG of the module app in build/tasks, but left'
-build_that 'leaves no DMG'
-check 'a build without a DMG fails' failed_without_dmg "$must_leave_one 0"
-build_that 'fails after the DMG'
-check 'a failed build leaves no installer' failed_without_dmg 'ran package'
-build_that 'leaves no DMG'
-check 'a DMG of an earlier run does not count' failed_without_dmg "$must_leave_one 0"
 build_that 'leaves two DMGs'
-check 'a build with two DMGs fails' failed_without_dmg "$must_leave_one 2"
+fails_without_installers 'a build with two DMGs' "$must_leave_one 2"
+build_that 'fails after the DMG'
+fails_without_installers 'a failed build that had made its DMG' 'ran package'
 
-build_that 'leaves a DMG' REFUSAL='a sealed resource is missing or invalid'
-check 'a broken signature fails with the reason' failed_with \
-  'sample-canary-macos-arm64.dmg: the signature of My App.app is not valid: a sealed resource is missing or invalid'
+mkdir -p apps/player/build/tasks/_app_dmgJvm
+touch apps/player/build/tasks/_app_dmgJvm/earlier.dmg
+build_that 'leaves no DMG'
+fails_without_installers 'a build without a DMG, with one of an earlier run in the restored build results' "$must_leave_one 0"
 
 exit "$failed"

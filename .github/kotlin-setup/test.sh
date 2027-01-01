@@ -72,6 +72,10 @@ for kind in toolchain downloads results; do
 done
 log_lacks macOS-ARM64
 
+RUNNER_OS=Windows check fails 'a system whose cache folder is not known'
+log_has '::error::The setup of the Kotlin Toolchain caches nothing on Windows'
+log_lacks 'set up actions/cache'
+
 echo 'fun two() {}' >src/linked.kt
 commit_as_head 'a source changed, but not its size'
 check passes 'a changed source that a link points to'

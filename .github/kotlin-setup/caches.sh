@@ -11,7 +11,11 @@ what_decides_file_times() {
 
 case $RUNNER_OS in
   macOS) user_caches='~/Library/Caches' ;;
-  *) user_caches='~/.cache' ;;
+  Linux) user_caches='~/.cache' ;;
+  *)
+    echo "::error::The setup of the Kotlin Toolchain caches nothing on $RUNNER_OS: it knows the toolchain's folder only on Linux and macOS" >&2
+    exit 1
+    ;;
 esac
 version=$(digest <kotlin)
 dependencies=$(git ls-files --stage -- '*module.yaml' '*.module-template.yaml' '*project.yaml' '*libs.versions.toml' | digest)

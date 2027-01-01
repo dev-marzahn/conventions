@@ -86,7 +86,7 @@ jobs:
             read_log_of unchanged success
             says "$first_screen"
             lacks 'Compilation successful'
-            lacks 'Downloading Kotlin Toolchain distribution'
+            lacks 'Downloading '
             read_log_of throwing failure
             says "##[error]throwing-1.2.3-$platform.dmg: the app failed: java.lang.VerifyError: planted on the first frame"
           done

@@ -3742,6 +3742,14 @@ In a [release](#installers-in-a-release), it is this job, and the jobs `check` a
 If a build leaves no dmg, or more than one, the job fails with
 `./kotlin package must leave one DMG of the module <module> in build/tasks, but left <n>`. A dmg of an earlier run
 doesn't count. For the errors of the checks, see [when an installer fails a check](#when-an-installer-fails-a-check).
+Where a remedy there names a task, an input or a setting of a Gradle build, do this instead:
+
+- **A module missing from `modules(...)`:** add it to `jdkModules`.
+- **`UnsupportedClassVersionError`:** the packaged runtime is made from the module's JDK. Set a newer one in
+  `settings.jvm.jdk.version` of its `module.yaml`, or use a version of the library for the older Java.
+- **`hdiutil could not open <file>`, again after a rerun:** run `./kotlin package -m <module> --format=dmg` on a Mac and
+  open the dmg it leaves in `build/tasks`. If that fails too, the cause is in the app or in how the toolchain makes the
+  dmg. If it opens, the cause is in the job's runner: compare the output with the log of the step `Build the dmg`.
 
 Each Mac keeps [caches of its own](#what-is-kept-between-runs).
 
@@ -3774,8 +3782,8 @@ on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-
 `.github/release-gating/device-tests/`,
 `.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
 `.github/kotlin-setup/`, `.github/kotlin-release-build/`, `.github/kotlin-desktop-installers/`, `.github/smoke/`,
-`.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`, `.github/npm/`, `.github/docker-images/` and
-`.github/doc-examples/`, and `.github/desktop-installers/launch/test-classes.sh`.
+`.github/android-signing/`, `.github/desktop-installers/`, `.github/desktop-installers/launch/`, `.github/npm/`,
+`.github/docker-images/` and `.github/doc-examples/`, and `.github/desktop-installers/launch/test-classes.sh`.
 `.github/smoke/test.sh` judges recorded device logs.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
 APK or publishes to npm.
@@ -3788,8 +3796,6 @@ simulated GitHub. It needs Docker, `jq`, `curl` and `zip`.
 `.github/desktop-installers/test.sh` checks the inputs, file names, size limit, signature check and
 [extra files](#extra-files-with-the-installers) against a simulated Gradle build, `hdiutil` and `codesign`. It needs
 `jq`.
-`.github/kotlin-desktop-installers/test.sh` checks the label, the dmg that the build leaves and the signature check
-against a simulated `kotlin` script, `hdiutil` and `codesign`.
 `.github/desktop-installers/launch/test.sh` starts a stand-in app from a dmg, msi, deb and AppImage, and breaks it in
 ways that [the check of the first screen](#what-is-checked-in-each-installer) has to catch.
 `.github/desktop-installers/launch/test-classes.sh` packs classes in the stand-in app that the check of the classes has
@@ -3811,6 +3817,9 @@ log. It needs `timeout` and `uuidgen`.
 `kotlin` script. It checks the cache keys and the files' times, and needs `jq` and Python with PyYAML too.
 `.github/kotlin-release-build/test.sh` does so for `kotlin-release-build.yml`. It checks that a build without an APK
 fails, also with the APK of an earlier run in the restored build results, and that Lint runs after a failed build.
+`.github/kotlin-desktop-installers/test.sh` does so for `kotlin-desktop-installers.yml`, with `hdiutil`, `codesign` and
+the check of the first screen simulated too. It checks the version and channel that the build gets, the names of the
+installers, and that a build without exactly one dmg or with a broken signature uploads nothing.
 
 `Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
 and starts it with arguments. It runs only on x64 Linux.
@@ -3918,7 +3927,7 @@ That job looks for each cause in the logs.
 
 Add the `kotlin-desktop-installers-self-test` label to a pull request to run `kotlin-desktop-installers.yml` on the apps
 in `.github/kotlin-desktop-installers/samples`, then remove it. `sample` and `unchanged` run one after the other on the
-same app, each on both Macs. Both must pass, and `unchanged` must compile nothing and not download the toolchain.
+same app, each on both Macs. Both must pass, and `unchanged` must compile and download nothing.
 `throwing` must fail on both Macs, because its app throws a `VerifyError` on its first frame. The run always ends red: it
 is right when its last job, `Only the broken app failed, for its own cause`, passes.
 

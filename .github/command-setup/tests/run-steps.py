@@ -14,7 +14,7 @@ TOKEN = "ghs_secret"
 JOB_FAILED = 10
 SECONDS_BEFORE_THE_COMMANDS = 60
 SECONDS_PER_CHECKOUT = 10
-CONTEXT = re.compile(r"\b(?:github|jobs?|inputs|steps|needs|matrix)\.[\w.-]+")
+CONTEXT = re.compile(r"\b(?:github|jobs?|inputs|steps|needs|matrix|runner|secrets)\.[\w.-]+")
 STATUS_FUNCTION = re.compile(r"\b(?:cancelled|failure)\(\)")
 SIMULATED_SETUP = (
     "actions/cache@",
@@ -26,8 +26,9 @@ SIMULATED_SETUP = (
 
 
 class Runner:
-    def __init__(self, workspace, event):
+    def __init__(self, workspace, event, secrets=()):
         self.workspace = Path(workspace)
+        self.secrets = dict(secrets)
         self.github = {"token": TOKEN, "event": event, "sha": os.environ.get("GITHUB_SHA", "")}
         self.workflow_env = {}
         self.exported = {}
@@ -59,15 +60,20 @@ class Runner:
         if "strategy" not in job:
             return [{}]
         ((axis, values),) = job["strategy"]["matrix"].items()
+        if axis == "include":
+            return values
         return [{axis: value} for value in self.evaluate(values, context)]
 
     def run_job_once(self, name, job, context):
-        shutil.rmtree(self.workspace.parent, ignore_errors=True)
-        self.workspace.mkdir(parents=True)
+        for folder in (self.workspace.parent, Path(os.environ["RUNNER_TEMP"])):
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True)
+        self.workspace.mkdir(parents=True, exist_ok=True)
         self.exported = {}
-        self.github["job"] = name
+        self.github |= {"job": name, "workspace": str(self.workspace)}
         self.checked_out_at = time.time() - SECONDS_BEFORE_THE_COMMANDS
-        succeeded, steps = self.run_steps(job["steps"], context, self.workflow_env)
+        env = self.workflow_env | self.fill_all(job.get("env", {}), context)
+        succeeded, steps = self.run_steps(job["steps"], context, env)
         result = "success" if succeeded else "failure"
         print(f"job {self.fill(job.get('name', name), context)}: {result}", flush=True)
         return {"result": result, "outputs": self.fill_all(job.get("outputs", {}), context | {"steps": steps})}
@@ -160,8 +166,11 @@ class Runner:
 
     def upload(self, given):
         for path in given["path"].splitlines():
-            for file in sorted(self.workspace.glob(path)):
-                print(f"kept in {given['name']}: {file.relative_to(self.workspace)}", flush=True)
+            folder, files = self.workspace, path
+            if Path(path).is_absolute():
+                folder, files = Path(path), "*"
+            for file in sorted(folder.glob(files)):
+                print(f"kept in {given['name']}: {file.relative_to(folder)}", flush=True)
 
     def fill_all(self, values, context):
         return {name: self.fill(value, context) for name, value in values.items()}
@@ -187,6 +196,8 @@ class Runner:
         value = context | {
             "github": self.github | context.get("github", {}),
             "job": {"workflow_repository": "o/conventions", "workflow_sha": "main"} | context.get("job", {}),
+            "runner": {"temp": os.environ["RUNNER_TEMP"]},
+            "secrets": self.secrets,
         }
         for key in name.split("."):
             value = value.get(key, "") if isinstance(value, dict) else ""
