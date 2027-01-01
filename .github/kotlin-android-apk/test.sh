@@ -71,6 +71,9 @@ grep '^set up actions/cache ' "$work/out" | grep -qE '"key": "kotlin-[0-9a-f]+-r
   complain 'the key of the build results is not its own'
 grep '^set up actions/cache ' "$work/out" | grep -qE '"key": "kotlin-[0-9a-f]+-downloads-[0-9a-f]+-signed-apk"' ||
   complain 'the key of the downloads is not its own'
+sed -n 's/^set up actions\/cache //p' "$work/out" | jq -e 'select(.key | contains("-downloads-")) |
+  (.["restore-keys"] | split("\n")[0]) + "signed-apk" == .key' >/dev/null ||
+  complain 'it does not start from the downloads of any job with the same dependencies'
 
 build_apk passes 'a nightly with its mapping file' channel=nightly attach-mapping=true
 log_has 'for nightly with'
