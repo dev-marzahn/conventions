@@ -9,9 +9,8 @@ import org.junit.rules.TemporaryFolder
 internal fun detektFindings(input: File, config: File, vararg libraries: Class<*>) =
     detekt(input, listOf("--config", config.path, "--disable-default-rulesets"), libraries)
 
-internal fun TemporaryFolder.source(set: String, name: String, code: String, module: String = "") {
-    val base = if (module.isEmpty()) root else root.resolve(module)
-    val file = base.resolve("src/$set/kotlin/$name.kt")
+internal fun TemporaryFolder.source(set: String, name: String, code: String) {
+    val file = root.resolve("src/$set/kotlin/$name.kt")
     file.parentFile.mkdirs()
     file.writeText(code.trimIndent())
 }
@@ -28,14 +27,15 @@ internal fun TemporaryFolder.findingsByRule(
     overrides: File? = null,
 ): Map<String, List<String>> {
     val configs = listOfNotNull(System.getProperty("conventions.sharedConfig"), overrides?.path)
-    val args = configs.flatMap { listOf("--config", it) } + "--build-upon-default-config"
+    val args = configs.flatMap { listOf("--config", it) } +
+        listOf("--build-upon-default-config", "--base-path", root.path)
     return detekt(root, args, libraries)
         .filter { it.ruleInstance.id in ruleIds }
         .groupBy { it.ruleInstance.id }
         .mapValues { (_, issues) ->
             issues.map { it.entity.location }
                 .sortedWith(compareBy({ it.path }, { it.source.line }))
-                .map { it.path.toFile().readLines()[it.source.line - 1].trim() }
+                .map { root.resolve(it.path.toFile()).readLines()[it.source.line - 1].trim() }
         }
 }
 
