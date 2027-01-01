@@ -69,18 +69,46 @@ a rule in tests, set its `excludes` in your config, for example to `[]`. In a mo
 
 ## Settings
 
-The plugin has no settings of its own. It takes these from `module.yaml`:
+The plugin has one setting of its own, `ruleSets`, for [further rule sets](#further-rule-sets). The plugin also reads
+these settings of the module:
 
 - `settings.android.minSdk`
 - `settings.jvm.release`
 - `languageVersion`, `apiVersion`, `explicitApi`, `progressiveMode`, `optIns` and `freeCompilerArgs` under
   `settings.kotlin`; `explicitApi` only for main code, as the compiler does
 
-It reads only the block `settings`, of `module.yaml` and the templates it applies, not blocks such as `settings@android`
-or `test-settings`. If a `settings@` block in one of these files sets `minSdk`, the check names the block, its file and
-the `minSdk` it uses instead. It says nothing about a `minSdk` in `test-settings`, since `NewApi` doesn't check tests,
-or about the other settings: an opt-in that only `settings@jvm` has can make correct code report
+It reads them only from the block `settings` of `module.yaml` and the templates it applies, not from blocks such as
+`settings@android` or `test-settings`. If a `settings@` block in one of these files sets `minSdk`, the check names the
+block, its file and the `minSdk` it uses instead. It says nothing about a `minSdk` in `test-settings`, since `NewApi`
+doesn't check tests, or about the other settings: an opt-in that only `settings@jvm` has can make correct code report
 [`UnresolvedCode`](../rules.md#conventions--unresolvedcode).
+
+## Further rule sets
+
+`ruleSets` lists libraries with more detekt rules, as `detektPlugins` does with Gradle. To add the
+[Compose rules](https://mrmans0n.github.io/compose-rules/) at the version of the conventions' catalog,
+[import the catalog](../catalog.md#importing-it-in-projectyaml) and name its `compose-rules-detekt` in the `module.yaml`
+of each module they should check:
+
+```yaml
+plugins:
+  detekt:
+    enabled: true
+    ruleSets:
+      - $conventions.compose.rules.detekt
+```
+
+Their settings go into the block `Compose` of a [config file](#config-files):
+
+```yaml
+Compose:
+  Material2:
+    active: true
+```
+
+As with Gradle, the check fails in a module that has such a block in one of its config files but not the rule set:
+`Property 'Compose' is misspelled or does not exist.` If the block is in the project's `config/detekt/detekt.yml`, add
+the rule set to every module that enables the plugin.
 
 ## Config files
 
@@ -128,6 +156,6 @@ If a Gradle source set, such as device tests, becomes a module, rename its basel
 - **The module's own config needs no setting.** It is always `detekt.yml` in the module's folder.
 - **Files are left out in the config.** For each rule set that reports them, such as `style`, set `excludes`, for
   example to `['**/icons/**']`, in the module's `detekt.yml`. Gradle's tasks have `exclude` for it.
-- **No further rule sets.** Nothing takes the place of `detektPlugins`, so the Compose rules can't be added.
+- **Further rule sets are a setting.** [`ruleSets`](#further-rule-sets) takes the place of `detektPlugins`.
 - **No `detekt { }` block.** `buildUponDefaultConfig` is always on, and detekt's `parallel` always off. The modules
   themselves are checked side by side.
