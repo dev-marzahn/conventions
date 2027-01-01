@@ -5,8 +5,10 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertTrue
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
+@Category(SampleBuilds::class)
 class ConsumerResolutionTest {
     @get:Rule
     val dir = TemporaryFolder()

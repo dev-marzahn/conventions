@@ -6,8 +6,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
+@Category(SampleBuilds::class)
 class TestTiersTest {
     @get:Rule
     val dir = TemporaryFolder()

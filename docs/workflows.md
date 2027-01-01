@@ -1,7 +1,7 @@
 # Reusable workflows
 
-The check, pull request size, release build, Android APK, canary, nightly, smoke, desktop installer, retry, Docker image,
-promotion, npm and release workflows: their files and the inputs a consumer passes, and two actions, for
+The check, pull request size, Android APK, canary, nightly, smoke, desktop installer, retry, Docker image, promotion,
+npm and release workflows: their files and the inputs a consumer passes, and two actions, for
 [flaky tests in a Vitest repo](#in-a-vitest-repo) and for [Android signing](#signing). Call each one at the release tag
 the consumer pins ([pinning a release](../README.md#pinning-a-release)).
 
@@ -21,8 +21,6 @@ The signing action reads the secrets its job passes it. Grant the calling job th
 | `command-check.yml` | The check command of [a repo without Gradle](#a-check-without-gradle), then sets [flaky tests](#flaky-tests) aside | `contents: read`, `issues: write` |
 | `kotlin-check.yml` | Compiles and tests [a project on the Kotlin Toolchain](#a-check-with-the-kotlin-toolchain) | `contents: read` |
 | `pr-size.yml` | Counts a pull request's changed lines of code against a limit | `contents: read` |
-| `release-build.yml` | Builds an Android app's release variant on a pull request, signed with a throwaway key | `contents: read` |
-| `kotlin-release-build.yml` | Builds the unsigned release APK of [an app on the Kotlin Toolchain](#a-release-build-with-the-kotlin-toolchain) on a pull request and runs Android Lint | `contents: read` |
 | `android-apk.yml` | Builds an Android app's [signed release APK](#signed-apk) for a canary, a nightly or a release | `contents: read` |
 | `prerelease-version.yml` | Works out the prerelease version | `contents: read` |
 | `publish-prerelease.yml` | Moves the `canary` or `nightly` tag and replaces its prerelease | `contents: write` |
@@ -122,14 +120,14 @@ jobs:
 Require the status check `check / Run fastCheck` in your `main` ruleset, the same name as for a Gradle build. GitHub
 builds it from the calling job, so call that job `check` and give it no `name:`.
 
-The check doesn't run detekt, a copy-paste check or [tests on a device](#end-to-end-tests). It doesn't tell heavy tests
-from fast ones, so it runs both, and it sets no [flaky tests](#flaky-tests) aside: any failed test fails the check.
+The check doesn't build the release variant of an Android app, and doesn't run Android Lint, detekt, a copy-paste check
+or tests on a device. It doesn't tell heavy tests from fast ones, so it runs both, and it sets no
+[flaky tests](#flaky-tests) aside: any failed test fails the check.
 
 #### What is kept between runs
 
-A job of `kotlin-check.yml` or [`kotlin-release-build.yml`](#a-release-build-with-the-kotlin-toolchain) that succeeds
-saves three caches. Each belongs to the exact `kotlin` script of the project, so a new version of the toolchain starts
-with none of them. The two workflows share the toolchain and the downloads, and each keeps build results of its own.
+A job of `kotlin-check.yml` that succeeds saves three caches. Each belongs to the exact `kotlin` script of the project,
+so a new version of the toolchain starts with none of them.
 
 | Cache | A run starts from |
 | --- | --- |
@@ -138,8 +136,8 @@ with none of them. The two workflows share the toolchain and the downloads, and 
 | The build results in `build/` | Those of the same files on the same version of GitHub's machine image, or else the latest ones |
 
 The toolchain compiles a module again when a file that it read has another time than in the last run. A checkout gives
-every file the current time, and GitHub's machines differ in the times of the same Android SDK. Both workflows therefore
-set the time of each source file from its content, and that of the SDK's platforms and build tools from their revision.
+every file the current time, and GitHub's machines differ in the times of the same Android SDK. The workflow therefore
+sets the time of each source file from its content, and that of the SDK's platforms and build tools from their revision.
 Only changed files then count as changed, with two exceptions that are compiled in every run:
 
 - A module that contains a symbolic link: the link keeps the time of the checkout.
@@ -503,164 +501,13 @@ only the lines its rename changed, and a binary file counts none. These are left
 
 - tests: `test/`, `tests/`, any directory whose name contains `Test` (such as `commonTest/`), `__tests__/`, and files
   named `*.test.*`, `*_test.*` or `*.spec.*`
+- docs: Markdown files (`*.md`), and every file under a `docs/` directory, code included
 - generated code: `generated/`, and any file the head's `.gitattributes` marks `linguist-generated`
 - lockfiles: `*.lock`, `*.lockfile`, `*.lockb`, `package-lock.json`, `pnpm-lock.yaml`, `go.sum`
 - goldens and snapshots: `golden/`, `goldens/`, `*.golden`, `__snapshots__/`, `snapshots/`, `*.snap`
 
 The `oversize` label is for a mechanical change only, such as a rename, a move or a generated migration, with a line
 in the pull request's description saying why. Anything else is split into pull requests under the limit.
-
-## Release build
-
-An app that builds with the Kotlin Toolchain calls
-[`kotlin-release-build.yml`](#a-release-build-with-the-kotlin-toolchain) instead of the workflow described here.
-
-`release-build.yml` builds an Android app's release variant, so a change that breaks only that build fails on its pull
-request instead of its canary. The job signs with a throwaway key, reads no secret and uploads nothing. It fails on:
-
-- **An R8 error**, such as a missing class.
-- **A Lint warning or error in the app module's release variant.** `assembleRelease` runs
-  [full Lint before packaging](quality.md#android-lint). A finding in a library module shows only when the nightly or
-  the release runs `lint`.
-- **A signing mistake.** A release APK is unsigned or has another key, or the build needs a variable other than
-  [the four it signs from](plugins.md#signing-the-release-build).
-- **A typed detekt finding in code [the check leaves out](quality.md#which-tasks-run-where)**, such as `src/release`.
-  Detekt runs even if the build failed, so one run shows both.
-
-It does not run the app: a crash in the shrunk app shows in [the smoke job](#the-smoke-job). It builds with release's
-[feature flags](flags.md), so a break in code that only a canary or nightly turns on shows there.
-
-| Input | Default | Meaning |
-| --- | --- | --- |
-| `gradle-task` | `assembleRelease` | The Gradle task that builds the signed APK. It must leave the APK in a module's `build/outputs/apk/`, in a `release/` directory: a task that builds only a bundle, or moves the APK, fails. |
-| `detekt-task` | `detektNonDebug` | The Gradle task for typed detekt on [the variants `check` leaves out](quality.md#which-tasks-run-where). An empty string skips detekt. |
-| `java-version` | `25` | The Temurin JDK the build runs on |
-| `working-directory` | `.` | The directory holding the Gradle build, relative to the repository root |
-
-```yaml
-name: Release build
-on:
-  pull_request:
-  merge_group:
-concurrency:
-  group: release-build-${{ github.ref }}
-  cancel-in-progress: true
-jobs:
-  release:
-    permissions:
-      contents: read
-    uses: dev-marzahn/conventions/.github/workflows/release-build.yml@X.Y.Z
-```
-
-### Adding it to an app
-
-These steps start from an app that applies `conventions.android-app` and has a check workflow.
-
-1. Bring [every pin of this repo](../README.md#pinning-a-release) to one release that has `release-build.yml`. The job
-   runs `detektNonDebug`, which comes from the plugins. If that moves your pins, merge it first, as a pull request of
-   its own: Renovate's from `renovate/conventions`, or your own. The release's catalog can need changes in your code.
-   Do the other steps, up to the merge, in one pull request after it.
-2. Move the Gradle options your build needs from your workflows to `gradle.properties`. The job runs only
-   `./gradlew <task> --continue`, so it misses any option you pass on the command line or in an environment variable.
-   Without `org.gradle.jvmargs`, Gradle gets a heap of 512 MB. Find the options with:
-
-   ```sh
-   grep -rnE -- 'jvmargs|JVMARGS|GRADLE_OPTS|ORG_GRADLE_PROJECT_|(^|[[:space:]"'\''(])-[DP][a-zA-Z]' .github
-   ```
-
-   Write each one in the form `gradle.properties` takes:
-
-   | In the workflow | In `gradle.properties` |
-   | --- | --- |
-   | `-Dorg.gradle.jvmargs="-Xmx4096m"` | `org.gradle.jvmargs=-Xmx4096m` |
-   | Any other `-Dname=value`, also in `GRADLE_OPTS` | `systemProp.name=value` |
-   | `-Pname=value` | `name=value` |
-   | `ORG_GRADLE_PROJECT_name: value` | `name=value` |
-
-   Leave out options that differ per build, such as its version or
-   its [feature flag channel](flags.md#passing-the-channel-in-ci). For example:
-
-   ```properties
-   org.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8
-   kotlin.compiler.execution.strategy=in-process
-   ```
-
-3. Create `.github/workflows/release-build.yml` from the example above. Keep the job out of your check workflow if that
-   one also runs on pushes to `main`, where the canary already builds the release.
-4. Set the job's inputs in a `with:` block below its `uses:` line:
-
-   - If the job that builds your canary's APK runs `assembleRelease`, for all modules or as `:app:assembleRelease`,
-     leave `gradle-task` out. If it runs a release task of your own, name that task without its options.
-   - If that job builds on a JDK other than 25, or your Gradle build is not at the repository's root, set `java-version`
-     or `working-directory`.
-
-   For an app whose own task `releaseApk` builds on JDK 27:
-
-   ```yaml
-       uses: dev-marzahn/conventions/.github/workflows/release-build.yml@X.Y.Z
-       with:
-         gradle-task: releaseApk
-         java-version: '27'
-   ```
-
-5. If your build reads its signing key from variables other than
-   [these four](plugins.md#signing-the-release-build), rename them in the build and in the jobs that set them. The job
-   sets only these, so any other name is empty there.
-6. Add the `merge_group` trigger to the workflows you already have ([merge queue](#merge-queue)).
-7. Correct any doc in your repo that says pull requests don't build the release or run Lint.
-8. Open the pull request. The job runs on it as `release / Build the release variant`. Fix what it reports, or record
-   existing detekt findings in [a baseline](quality.md#existing-findings).
-9. After the merge, add `release / Build the release variant` to the required status checks of your `main` ruleset, so
-   that a failure blocks the merge. A pull request opened earlier reports the check after its next push.
-
-### A release build with the Kotlin Toolchain
-
-`kotlin-release-build.yml` builds the release variant of an Android app that builds with
-[this fork of the Kotlin Toolchain](https://github.com/dev-marzahn/kotlin-toolchain). In one job on GitHub's
-`ubuntu-latest`, with a limit of 60 minutes, it runs the project's own script twice:
-
-1. `./kotlin build -m <module> -v release` builds the APK and shrinks it with R8. An R8 error, such as a missing class,
-   fails the job. So does a build that leaves no release APK, for example of a module that isn't an app. The log names
-   the APK.
-2. `./kotlin check lint -m <module> -v release` runs Android Lint on the app and on every Android module that it uses in
-   the release variant. An error fails the job. Lint runs even if the build failed, so one run shows both.
-
-```yaml
-name: Release build
-on:
-  pull_request:
-  merge_group:
-concurrency:
-  group: release-build-${{ github.ref }}
-  cancel-in-progress: true
-jobs:
-  release:
-    permissions:
-      contents: read
-    uses: dev-marzahn/conventions/.github/workflows/kotlin-release-build.yml@X.Y.Z
-    with:
-      module: android-app
-```
-
-| Input | Default | Meaning |
-| --- | --- | --- |
-| `module` | none, required | The name of the app module, as `./kotlin show modules` prints it |
-| `working-directory` | `.` | The folder that holds the `kotlin` script, for a project that isn't at the repository's root |
-
-Require the status check `release / Build the release variant` in your `main` ruleset, the same name as for a Gradle
-build. GitHub builds it from the calling job, so call that job `release` and give it no `name:`.
-
-It differs from the Gradle release build in three ways:
-
-- **The APK isn't signed**, so a signing mistake doesn't show. A module that enables signing needs no key here: without
-  its `keystore.properties`, the toolchain warns and leaves the APK unsigned.
-- **Detekt doesn't run.**
-- **A Lint warning passes**, unless the module that has it sets `warningsAsErrors` under `settings.android.lint` in its
-  `module.yaml`.
-
-The job uses [the same caches as the check](#what-is-kept-between-runs). With the triggers above, a new pull request
-starts with the toolchain and the downloads that the check saved on `main`. It downloads Android Lint, which the check
-doesn't use, and has no build results yet. Lint checks every module again in each run.
 
 ## Merge queue
 
@@ -685,9 +532,8 @@ the pull request. Add the trigger before you turn the queue on; without a queue 
      merge_group:
    ```
 
-`gradle-check.yml`, `command-check.yml`, `kotlin-check.yml`, `release-build.yml` and `kotlin-release-build.yml` run on
-the queue's commit. `pr-size.yml` skips its count there, since each pull request was counted before it was queued, and
-GitHub counts a skipped job as passed.
+`gradle-check.yml`, `command-check.yml` and `kotlin-check.yml` run on the queue's commit. `pr-size.yml` skips its count
+there, since each pull request was counted before it was queued, and GitHub counts a skipped job as passed.
 
 ## Canary and nightly
 
@@ -1147,8 +993,8 @@ Gradle build:
 | --- | --- | --- | --- | --- |
 | [`fastCheck`](#check) | yes, with [flaky tests](#flaky-tests) set aside | no | yes, and every failed test counts | yes, unless a nightly passed on the commit, and every failed test counts |
 | [Changed lines](#pull-request-size) | yes | no | no | no |
-| The release variant builds: R8, Lint on the app module, signing | [yes, with a throwaway key](#release-build) | [yes](#signed-apk) | [yes](#signed-apk) | [yes](#signed-apk) |
-| `detektNonDebug` | [yes](#release-build) | no | yes | yes, unless a nightly passed on the commit |
+| The release variant builds: R8, Lint on the app module, signing | no | [yes](#signed-apk) | [yes](#signed-apk) | [yes](#signed-apk) |
+| [`detektNonDebug`](quality.md#which-tasks-run-where) | no | no | yes | yes, unless a nightly passed on the commit |
 | `lint` in every module | no | no | yes | yes, unless a nightly passed on the commit |
 | Heavy tests, device tests | no | no | yes | yes, unless a nightly passed on the commit |
 | [The walk](#the-smoke-job) on the shrunk app | no | yes | yes, then random events | only as part of a nightly that passed on the commit |
@@ -1167,6 +1013,47 @@ In a repo that calls `command-check.yml`:
 
 A [promotion](#promoting-a-nightly) runs none of the tests again, nor `fastCheck` or the check command. It relies on the
 nightly that passed on its commit. For an image it builds no release variant either.
+
+To build the release variant with its Lint and to run `detektNonDebug` before you merge, run both on your machine:
+
+```sh
+./gradlew assembleRelease detektNonDebug --continue
+```
+
+#### Removing the release build from pull requests
+
+If a workflow of your app calls `release-build.yml`, delete that job before you pin a release that doesn't have the
+file, or in the same pull request. GitHub can't start a workflow that calls a missing file.
+
+1. Check that your canary and nightly publish an APK from [`android-apk.yml`](#signed-apk), and that the job that calls
+   [`nightly.yml`](#nightly-tests) doesn't set `detekt-task: ''`. Together they build the release
+   variant and run `detektNonDebug`, as the job did, but they don't check which key signed the APK.
+2. In your `main` ruleset, take `release / Build the release variant` out of the required status checks. Do this before
+   you delete the job: a required check that no job reports blocks every pull request, the one that deletes it
+   included. [Merge queue](#merge-queue) has the command that lists the required checks.
+3. Delete the job `release` that calls `release-build.yml`. If it is the only job in
+   `.github/workflows/release-build.yml`, delete that file. If the file has other jobs, keep them and take `release` out
+   of their `needs`. If your job is in another file or has another name, this finds it:
+
+   ```sh
+   grep -rnF '/release-build.yml@' .github/workflows
+   ```
+
+   The required check of step 2 starts with the job's name, so it differs too if the job isn't called `release`.
+4. Correct any doc in your repo that says a pull request builds the release variant, or runs its Lint or
+   `detektNonDebug`.
+
+These findings of the job then show after the merge, and the run that finds one publishes nothing:
+
+| Finding | Where it shows |
+| --- | --- |
+| An R8 error, or a Lint warning or error in the app module | The `apk` job of the next canary |
+| An unsigned APK, or a build that fails without a variable that `android-apk.yml` doesn't set | The `apk` job of the next canary |
+| A typed detekt finding in code [that `check` leaves out](quality.md#which-tasks-run-where), such as `src/release` | The job `Run the fast check, the heavy tests, Android Lint and non-debug detekt` of the next nightly |
+
+No shared workflow catches an APK signed with another key than the one in your secrets, for example because the app sets
+its own `signingConfig` on the `release` build type. The canary, the nightly and the release publish that APK. After a
+change to the app's signing, [check which key signed the APKs](#checking-which-key-signed-the-apks).
 
 ### The smoke job
 
@@ -3063,8 +2950,7 @@ passes the version as the Gradle property `conventionsVersion` and the channel a
 The run fails if the build leaves other APKs than expected, if `apksigner` can't verify an APK's signature, or if an
 APK's `versionName` isn't `version`.
 
-It runs on `push`, `schedule` and `workflow_dispatch`, and refuses every other event. A pull request builds the release
-variant with [`release-build.yml`](#release-build), which needs no secret.
+It runs on `push`, `schedule` and `workflow_dispatch`, and refuses every other event.
 
 ### File names
 
@@ -3148,8 +3034,7 @@ If the app releases from [a tag pushed by hand](#pushing-a-tag-by-hand), set it 
 gh secret set MAPS_API_KEY --env release
 ```
 
-The variable is unset in local builds, in `release-build.yml` and in a canary or nightly without the secret. The build
-has to pass there too.
+The variable is unset in local builds and in a canary or nightly without the secret. The build has to pass there too.
 
 ## Signing
 
@@ -3201,6 +3086,34 @@ so passwords stay out of shell history.
 )
 ```
 
+### Checking which key signed the APKs
+
+After a change to the app's signing or its secrets, compare the certificates of the canary and the nightly with that of
+your last release from before the change:
+
+1. Wait for a canary and a nightly that started after the change was merged or the secret stored, and check on each run's
+   page that it published:
+   - The job `publish` is green, not skipped.
+   - No notice starts with `No canary published from` or `No nightly published from`. A run
+     [overtaken by a workflow change](#when-a-workflow-change-overtakes-a-run) or
+     [older than its channel](#when-the-channel-is-on-a-newer-commit) has one, although its `publish` is green.
+
+   If a run published nothing, wait for one that does. Until then, the commands of step 2 can download an APK from before
+   the change, whose certificate proves nothing.
+2. Print the certificates, with the version of your Android SDK's build tools in place of `37.0.0`. If you have released
+   since the change, add the tag of the release before it after the last `gh release download`:
+
+   ```sh
+   apks=$(mktemp -d)
+   gh release download canary --pattern '*.apk' --dir "$apks/canary"
+   gh release download nightly --pattern '*.apk' --dir "$apks/nightly"
+   gh release download --pattern '*.apk' --dir "$apks/release"
+   find "$apks" -name '*.apk' -print \
+     -exec "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs {} \;
+   ```
+
+   The `certificate SHA-256 digest` must be the same for every file.
+
 ### Moving an app's secrets to `signing`
 
 If an app's signing secrets are in `canary` or `release`, move them in this order:
@@ -3213,29 +3126,9 @@ If an app's signing secrets are in `canary` or `release`, move them in this orde
    [the default `signing`](#signed-apk). In the same pull request, remove `environment: canary` from the `apk` job of the
    promotion. If the app releases from [a tag pushed by hand](#with-gradle), pass `environment: release` to the `apk` job
    of the release.
-3. After the merge, wait for a canary and a nightly that started after it, and check on each run's page that it published:
-   - The job `publish` is green, not skipped.
-   - No notice starts with `No canary published from` or `No nightly published from`. A run
-     [overtaken by a workflow change](#when-a-workflow-change-overtakes-a-run) or
-     [older than its channel](#when-the-channel-is-on-a-newer-commit) has one, although its `publish` is green.
-
-   If a run published nothing, the commands below can download an APK from before the move, whose certificate proves
-   nothing about `signing`. Wait for a run that publishes, and go on to step 4 only after that.
-
-   Then print the certificates of both and of the last release, with the version of your Android SDK's build tools in
-   place of `37.0.0`:
-
-   ```sh
-   apks=$(mktemp -d)
-   gh release download canary --pattern '*.apk' --dir "$apks/canary"
-   gh release download nightly --pattern '*.apk' --dir "$apks/nightly"
-   gh release download --pattern '*.apk' --dir "$apks/release"
-   find "$apks" -name '*.apk' -print \
-     -exec "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs {} \;
-   ```
-
-   The `certificate SHA-256 digest` must be the same for every file. If it isn't, `signing` holds another key than the
-   one your releases are signed with: store the right one.
+3. After the merge, [check which key signed the APKs](#checking-which-key-signed-the-apks). If the digests differ,
+   `signing` holds another key than the one your releases are signed with: store the right one and check again. Go on to
+   step 4 only when they are the same.
 4. Delete the signing secrets and the build's own secrets from `canary` and `release`. If the app releases from a tag
    pushed by hand, delete them only from `canary`, since `release` signs those releases: write `for env in canary; do`
    and leave out the commands for `release`. The signing secrets first:
@@ -3681,17 +3574,34 @@ the version with or without a stable tag.
 
 ## Testing a change
 
-On pull requests and pushes to `main` that touch `.github/` or `docs/workflows.md`, `Workflow tests` runs `actionlint`
-on the workflows and on the sample callers in `.github/prerelease/tests/sandbox-promotion/.github/workflows/` and
-`.github/android-apk/tests/sandbox/.github/workflows/`. It also runs the
-`test-*.sh` scripts in `.github/prerelease/` and `.github/android-apk/`, and the `test.sh` in each of
-`.github/android-apk/`, `.github/pr-size/`,
-`.github/release-this-repo/`, `.github/release-gating/`, `.github/release-gating/test-report/`,
-`.github/release-gating/device-tests/`,
-`.github/runner-retry/`, `.github/flaky-tests/`, `.github/command-setup/`, `.github/command-nightly/`,
-`.github/kotlin-setup/`, `.github/kotlin-release-build/`, `.github/smoke/`, `.github/android-signing/`,
-`.github/desktop-installers/`, `.github/desktop-installers/launch/`, `.github/npm/`, `.github/docker-images/` and
-`.github/doc-examples/`, and `.github/desktop-installers/launch/test-classes.sh`.
+On every pull request, `Workflow tests` runs `actionlint` on the workflows and on the sample callers in
+`.github/prerelease/tests/sandbox-promotion/.github/workflows/` and
+`.github/android-apk/tests/sandbox/.github/workflows/`. It also runs the workflow tests that read a file the pull
+request changes. It runs all of them on a push to `main` that touches `.github/` or this page, in
+[this repo's nightly](../CONTRIBUTING.md#testing), and on a pull request that changes `.github/workflow-tests/` or
+`workflow-tests.yml`.
+
+`.github/workflow-tests/tests.json` lists the tests under `jobs`, by the job that runs them. A new test needs an entry
+there:
+
+| Key | Meaning |
+| --- | --- |
+| `script` | The test. It reads every file in its own folder. |
+| `reads` | The other files and folders it reads, those that its scripts call included |
+| `runs` | The files named like a test that it runs or sources itself |
+
+`startedByHand` lists the sandbox tests, which no job runs.
+
+A file under `.github/` that is not in `tests.json` fails the run with its name if it is named like a test: `test*`,
+`*-test` or `*_test` with the ending `.sh` or `.py`, or `*.test.mjs`. Each test runs in a copy of the checkout that
+holds only the files of its entry, so a file missing from `reads` fails the test when it needs that file. Keep each job
+under 5 minutes, its time limit. To run a test the same way on your machine:
+
+```sh
+.github/workflow-tests/workflow-tests.py run .github/pr-size/test.sh
+```
+
+`.github/workflow-tests/test.sh` checks the picking and the copies on a small repo.
 `.github/smoke/test.sh` judges recorded device logs.
 `.github/doc-examples/test.sh` checks [the environment](#the-environments) of each example on this page that signs an
 APK or publishes to npm.
@@ -3723,8 +3633,6 @@ log. It needs `timeout` and `uuidgen`.
 `bun` and the GitHub API are simulated. Both need `jq` and Python with PyYAML, and the first also needs Node.js.
 `.github/kotlin-setup/test.sh` runs the steps of `kotlin-check.yml` the same way, with a stand-in for the project's
 `kotlin` script. It checks the cache keys and the files' times, and needs `jq` and Python with PyYAML too.
-`.github/kotlin-release-build/test.sh` does so for `kotlin-release-build.yml`. It checks that a build without an APK
-fails, also with the APK of an earlier run in the restored build results, and that Lint runs after a failed build.
 
 `Workflow tests` also runs `.github/desktop-installers/test-appimage.sh`, which packages a stand-in app as an AppImage
 and starts it with arguments. It runs only on x64 Linux.
@@ -3779,13 +3687,6 @@ fail, one for a compile error in a module without tests and one for a failed tes
 when its last job, `Only the broken samples failed, each for its own cause`, passes. The samples share the `kotlin` script
 in `.github/kotlin-setup/`.
 
-Add the `kotlin-release-build-self-test` label to a pull request to run `kotlin-release-build.yml` on the project in
-`.github/kotlin-release-build/samples`, then remove it. `release` and `unchanged` run one after the other on its app
-`healthy`. Both must pass, and `unchanged` must compile nothing. The `broken` jobs must fail: `r8-error` for a missing
-class, `lint-error` for a Lint error in the library it uses, `r8-and-lint-error` for a missing class and a Lint error in
-its own code, and `library` because it leaves no APK. The run always ends red: it is right when its last job,
-`Only the broken samples failed, each for its own cause`, passes.
-
 Add the `pr-size-self-test` label to a pull request to run `pr-size-self-test.yml` with a limit of 1.
 More than one counted line fails the check unless the pull request also has the `oversize` label.
 Remove `pr-size-self-test` afterwards. To try another limit, dispatch it on the branch with a `limit` input:
@@ -3804,12 +3705,6 @@ Add the `android-apk-self-test` label to a pull request to run `android-apk.yml`
 mapping file, and a release split by ABI, and checks the files' names, versions and signer. A nightly with a blank
 signing secret must build nothing. A release without its build secret, `broken`, must fail. The run always ends red: it
 is right when its last job, `Only the broken caller failed, for its own cause`, passes.
-
-Add the `release-build-self-test` label to a pull request to run `release-build.yml` on the apps in
-`.github/release-build/samples`, then remove it. The `healthy` and `own-inputs` jobs must pass. Each `broken` job must
-fail for its sample's cause, such as R8, Lint, detekt or signing, and `no-apk` because its task builds no APK. The run
-always ends red: it is right when its last job, `Only the broken samples failed, each for its own cause`, passes. That
-job looks for each cause in the logs.
 
 Add the `smoke-self-test` label to a pull request to run `smoke.yml` on API 26 and 37.0, then remove it. It walks the
 app in `.github/smoke/fixture` once healthy and once with a planted crash at start. The run always ends red: it is

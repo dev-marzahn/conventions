@@ -23,7 +23,7 @@ is_taken() {
 }
 
 may_sign ||
-  refuse "android-apk.yml signs only on push, schedule or workflow_dispatch, not on $GITHUB_EVENT_NAME; a pull request builds with release-build.yml"
+  refuse "android-apk.yml signs only on push, schedule or workflow_dispatch, not on $GITHUB_EVENT_NAME"
 
 version_and_label=$("$(dirname "$0")/../app-build/check-inputs.sh")
 read -r version label <<<"$version_and_label"

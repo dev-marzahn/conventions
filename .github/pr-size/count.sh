@@ -13,6 +13,7 @@ fi
 
 left_out=(
   '**/test/**' '**/tests/**' '**/*Test*/**' '**/__tests__/**' '*.test.*' '*_test.*' '*.spec.*'
+  '*.md' '**/docs/**'
   '**/generated/**'
   '*.lock' '*.lockfile' '*.lockb' 'package-lock.json' 'pnpm-lock.yaml' 'go.sum'
   '**/golden/**' '**/goldens/**' '*.golden' '**/__snapshots__/**' '**/snapshots/**' '*.snap'
