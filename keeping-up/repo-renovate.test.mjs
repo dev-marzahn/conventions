@@ -242,7 +242,7 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
   const coroutines = releasesAbove([tomlVersion(catalogToml, "kotlinx-coroutines")]);
   const composeRules = releasesAbove([tomlVersion(catalogToml, "compose-rules")]);
   const detekt = releasesAbove([tomlVersion(libsToml, "detekt")]);
-  const pmd = releasesAbove([versionIn(pluginsBuild, /net\.sourceforge\.pmd:pmd-kotlin:([^"]+)/, "pmd-kotlin in plugins/build.gradle.kts")]);
+  const pmd = releasesAbove([versionIn(libsToml, /^pmd-kotlin = .*version = "([^"]+)"/m, "pmd-kotlin in gradle/libs.versions.toml")]);
   const nodePin = versionIn(checkWorkflow, /node-version:\s*'([^']+)'/, "node-version in .github/workflows/check.yml");
   const nodeReleases = releasesAbove([nodePin]);
 
@@ -428,7 +428,7 @@ test("Kotlin, AGP and Compose Multiplatform majors wait for Dependency Dashboard
       ["catalog/conventions.versions.toml", "org.jetbrains.kotlinx:kotlinx-coroutines-core"],
       ["catalog/conventions.versions.toml", "io.nlopez.compose.rules:detekt"],
       ["gradle/libs.versions.toml", "dev.detekt"],
-      ["plugins/build.gradle.kts", "net.sourceforge.pmd:pmd-kotlin"],
+      ["gradle/libs.versions.toml", "net.sourceforge.pmd:pmd-kotlin"],
       [".github/workflows/versioned-action.yml", "actions/checkout"],
       [".github/workflows/versioned-workflow.yml", "example/shared"],
     ];

@@ -1,4 +1,4 @@
-import java.util.Properties
+import dev.marzahn.conventions.buildlogic.passAndroidSdk
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -21,7 +21,7 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:${conventions.versions.kotlin.get()}")
     implementation("com.android.tools.build:gradle:${conventions.versions.agp.get()}")
     implementation("dev.detekt:detekt-gradle-plugin:${libs.versions.detekt.get()}")
-    implementation("net.sourceforge.pmd:pmd-kotlin:7.30.0") {
+    implementation(libs.pmd.kotlin) {
         exclude(group = "nl.stokpop.typemapper")
     }
     implementation("org.tomlj:tomlj:2.2.0")
@@ -68,15 +68,16 @@ val writePublishedCoordinates = tasks.register<WritePublishedCoordinates>("write
     outputDirectory.set(layout.buildDirectory.dir("generated/publishedCoordinates"))
 }
 
+val sharedWithToolchain = rootProject.layout.projectDirectory.dir("toolchain/plugins/copy-paste/src/shared")
+
 kotlin.sourceSets.main {
     kotlin.srcDir(writePublishedCoordinates)
+    kotlin.srcDir(sharedWithToolchain)
 }
 
-val androidSdk: Provider<String> = providers.environmentVariable("ANDROID_HOME").orElse(
-    providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.map { text ->
-        Properties().apply { load(text.reader()) }.getProperty("sdk.dir")
-    },
-)
+detekt {
+    source.from(sharedWithToolchain)
+}
 
 val checkoutRepository = file(publishing.repositories.named<MavenArtifactRepository>("checkout").get().url)
 
@@ -95,9 +96,5 @@ tasks.test {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     val repositoryPath = checkoutRepository.path
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dconventions.checkoutRepository=$repositoryPath") })
-    val sdk = androidSdk
-    doFirst {
-        val sdkDir = sdk.orNull ?: error("Set ANDROID_HOME, or sdk.dir in local.properties, to build the Android samples.")
-        environment("ANDROID_HOME", sdkDir)
-    }
+    passAndroidSdk()
 }

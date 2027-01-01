@@ -1,1 +1,2 @@
-kotlin.bat text eol=crlf
+kotlin linguist-generated
+kotlin.bat text eol=crlf linguist-generated

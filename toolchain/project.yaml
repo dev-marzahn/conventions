@@ -4,5 +4,6 @@ modules:
   - testing
 
 plugins:
+  - //plugins/copy-paste
+  - //plugins/detekt
   - //plugins/test-tiers
-  - //plugins/wildcard-imports

@@ -1,0 +1,15 @@
+product: android/app
+
+test-dependencies:
+  - //testing
+
+settings:
+  jvm:
+    release: 17
+  android:
+    namespace: dev.marzahn.conventions.samples.detekt.variants
+    applicationId: dev.marzahn.conventions.samples.detekt.variants
+    minSdk: 29
+
+plugins:
+  detekt: enabled

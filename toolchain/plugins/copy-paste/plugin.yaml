@@ -1,0 +1,30 @@
+tasks:
+  findDuplicates:
+    action: !dev.marzahn.conventions.toolchain.copypaste.reportDuplicates
+      moduleFolder: ${module.rootDir}
+      mainSources:
+        from: ${module.self}
+        compilations: [ main ]
+      report: ${taskOutputDir}/duplicates.txt
+
+  checkDuplicates:
+    action: !dev.marzahn.conventions.toolchain.copypaste.checkDuplicates
+      moduleName: ${module.name}
+      mainSources:
+        from: ${module.self}
+        compilations: [ main ]
+      report: ${tasks.findDuplicates.action.report}
+      baseline: ${module.rootDir}/config/cpd/baseline.txt
+
+  writeBaseline:
+    action: !dev.marzahn.conventions.toolchain.copypaste.writeBaseline
+      report: ${tasks.findDuplicates.action.report}
+      baseline: ${tasks.checkDuplicates.action.baseline}
+
+checks:
+  - name: copyPaste
+    performedBy: checkDuplicates
+
+commands:
+  - name: writeCopyPasteBaseline
+    performedBy: writeBaseline

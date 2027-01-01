@@ -6,8 +6,6 @@ import dev.detekt.api.Detektion
 import dev.detekt.api.FileProcessListener
 import dev.detekt.api.Issue
 import dev.detekt.api.SetupContext
-import dev.detekt.api.valueOrDefault
-import java.io.File
 import java.nio.file.Path
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
@@ -35,10 +33,7 @@ class KmpCommonUnusedImportFilter : FileProcessListener {
 
     override fun init(context: SetupContext) {
         basePath = context.basePath.toFile().canonicalFile.toPath()
-        sharedSourceRoots = context.config
-            .subConfig(CONVENTIONS_SECTION)
-            .valueOrDefault(SHARED_SOURCE_ROOTS_KEY, emptyList<String>())
-            .map { basePath.resolve(it).toFile().canonicalFile.toPath() }
+        sharedSourceRoots = context.sourceRoots("kmpSharedSourceRoots")
     }
 
     override fun onFinish(files: List<KtFile>, result: Detektion): Detektion {
@@ -53,7 +48,7 @@ class KmpCommonUnusedImportFilter : FileProcessListener {
     private fun sharedFilesByPath(files: List<KtFile>, result: Detektion): Map<Path, KtFile> {
         if (sharedSourceRoots.isEmpty() || result.issues.none(Issue::isUnusedImport)) return emptyMap()
         return files
-            .associateBy { File(it.virtualFilePath).canonicalFile.toPath() }
+            .associateBy { it.canonicalPath() }
             .filterKeys { filePath -> sharedSourceRoots.any { root -> filePath.startsWith(root) } }
     }
 
@@ -68,11 +63,6 @@ class KmpCommonUnusedImportFilter : FileProcessListener {
                 directive.textRange.endOffset == issue.location.text.end
         }
         return importDirective != null && isNeededByCommonCode(ktFile, importDirective)
-    }
-
-    private companion object {
-        const val CONVENTIONS_SECTION = "conventions"
-        const val SHARED_SOURCE_ROOTS_KEY = "kmpSharedSourceRoots"
     }
 }
 

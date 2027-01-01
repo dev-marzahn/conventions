@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Keeps a consumer on the latest conventions release: the catalog, plugins, rules, workflow refs and the Gradle wrapper move together in one pull request. Offers no compat build of kotlinx-datetime, which is for libraries that still need its old API.",
+  "description": "Keeps a consumer on the latest conventions release: the catalog, plugins, rules, workflow refs and the Gradle wrapper move together in one pull request. For an app on the Kotlin Toolchain fork, also moves the fork's pins in kotlin and kotlin.bat and the libraries in the module files. Offers no compat build of kotlinx-datetime, which is for libraries that still need its old API.",
   "customDatasources": {
     "conventions-gradle": {
       "defaultRegistryUrlTemplate": "https://cdn.jsdelivr.net/gh/dev-marzahn/conventions@latest/gradle-version.txt",
@@ -12,17 +12,35 @@
       "matchManagers": ["gradle-wrapper"],
       "overrideDatasource": "custom.conventions-gradle",
       "groupName": "conventions",
-      "separateMajorMinor": false
+      "separateMajorMinor": false,
+      "prPriority": 1,
+      "prConcurrentLimit": 0,
+      "prHourlyLimit": 0
     },
     {
-      "matchManagers": ["gradle"],
+      "matchManagers": ["gradle", "custom.regex"],
       "matchPackageNames": ["com.github.dev-marzahn.conventions:**"],
       "enabled": false
     },
     {
       "matchDepNames": ["dev-marzahn/conventions"],
       "groupName": "conventions",
-      "separateMajorMinor": false
+      "separateMajorMinor": false,
+      "prPriority": 1,
+      "prConcurrentLimit": 0,
+      "prHourlyLimit": 0
+    },
+    {
+      "matchPackageNames": ["dev-marzahn/kotlin-toolchain"],
+      "groupName": "kotlin-toolchain",
+      "separateMajorMinor": false,
+      "prPriority": 1,
+      "prConcurrentLimit": 0,
+      "prHourlyLimit": 0
+    },
+    {
+      "matchDatasources": ["maven"],
+      "defaultRegistryUrls": ["https://repo.maven.apache.org/maven2", "https://dl.google.com/android/maven2"]
     },
     {
       "matchPackageNames": ["org.jetbrains.kotlinx:kotlinx-datetime"],
@@ -36,6 +54,82 @@
       "matchStrings": ["['\"]com\\.github\\.dev-marzahn\\.conventions:[a-z-]+:(?<currentValue>\\d+\\.\\d+\\.\\d+)['\"]"],
       "depNameTemplate": "dev-marzahn/conventions",
       "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)(module|project)\\.yaml$/", "/\\.module-template\\.yaml$/"],
+      "matchStrings": ["com\\.github\\.dev-marzahn\\.conventions:[a-z-]+:(?<currentValue>\\d+\\.\\d+\\.\\d+)(?:['\"\\s,\\]}:]|$)"],
+      "depNameTemplate": "dev-marzahn/conventions",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)(module|project)\\.yaml$/", "/\\.module-template\\.yaml$/"],
+      "matchStrings": [
+        "(?:[-:][ \\t]+|[\\[{,]\\s*)['\"]?(?<depName>[A-Za-z0-9_][\\w.-]*:[A-Za-z0-9_][\\w.-]*):(?<currentValue>v?[0-9][^\\s:@'\"#,\\]}]*)"
+      ],
+      "datasourceTemplate": "maven"
+    },
+    {
+      "customType": "jsonata",
+      "fileFormat": "yaml",
+      "managerFilePatterns": ["/(^|/)(module|project)\\.yaml$/", "/\\.module-template\\.yaml$/"],
+      "matchStrings": [
+        "settings.kotlin.version[$type($) = \"string\" and $match($, /^[0-9]/)].{\"depName\": \"org.jetbrains.kotlin:kotlin-stdlib\", \"currentValue\": $}",
+        "settings.kotlin.ksp.version[$type($) = \"string\" and $match($, /^[0-9]/)].{\"depName\": \"com.google.devtools.ksp:symbol-processing-api\", \"currentValue\": $}",
+        "settings.kotlin.serialization.version[$type($) = \"string\" and $match($, /^[0-9]/)].{\"depName\": \"org.jetbrains.kotlinx:kotlinx-serialization-core\", \"currentValue\": $}",
+        "settings.compose.version[$type($) = \"string\" and $match($, /^[0-9]/)].{\"depName\": \"org.jetbrains.compose.runtime:runtime\", \"currentValue\": $}",
+        "settings.ktor.version[$type($) = \"string\" and $match($, /^[0-9]/)].{\"depName\": \"io.ktor:ktor-bom\", \"currentValue\": $}"
+      ],
+      "datasourceTemplate": "maven"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)kotlin(\\.bat)?$/"],
+      "matchStrings": ["kotlin_cli_version=(?<currentValue>\\d+\\.\\d+\\.\\d+)\\s[\\s\\S]*?kotlin_cli_release_tag=v\\d"],
+      "depNameTemplate": "kotlin-toolchain 1 version",
+      "packageNameTemplate": "dev-marzahn/kotlin-toolchain",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)kotlin(\\.bat)?$/"],
+      "matchStrings": [
+        "kotlin_cli_release_tag=(?<currentValue>v\\d+\\.\\d+\\.\\d+)\\s+(?:set )?kotlin_cli_macos_aarch64_sha256=(?<currentDigest>[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "kotlin-toolchain 2 tag, macOS",
+      "packageNameTemplate": "dev-marzahn/kotlin-toolchain",
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)kotlin(\\.bat)?$/"],
+      "matchStringsStrategy": "combination",
+      "matchStrings": [
+        "kotlin_cli_release_tag=(?<currentValue>v\\d+\\.\\d+\\.\\d+)\\s",
+        "[ \\n]kotlin_cli_sha256=(?<currentDigest>[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "kotlin-toolchain 3 JVM",
+      "packageNameTemplate": "dev-marzahn/kotlin-toolchain",
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)kotlin(\\.bat)?$/"],
+      "matchStringsStrategy": "combination",
+      "matchStrings": [
+        "kotlin_cli_release_tag=(?<currentValue>v\\d+\\.\\d+\\.\\d+)\\s",
+        "[ \\n]kotlin_cli_linux_x64_sha256=(?<currentDigest>[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "kotlin-toolchain 4 Linux",
+      "packageNameTemplate": "dev-marzahn/kotlin-toolchain",
+      "datasourceTemplate": "github-release-attachments",
       "versioningTemplate": "semver"
     }
   ]

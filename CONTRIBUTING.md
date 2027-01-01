@@ -69,7 +69,7 @@ auto-merges those updates.
 ## Building and checking
 
 You need JDK 17 or newer, Node.js with `npm` and `npx` (the version is in
-[the drift check's tests](docs/keeping-up.md#tests)), and an Android SDK with
+[the drift check's tests](docs/keeping-up.md#tests)), GnuPG (`gpg`), and an Android SDK with
 platforms 36 and 37.1, named by `ANDROID_HOME` or by `sdk.dir` in the repo's
 `local.properties`. The `check` job of a pull request runs this command, then
 builds and checks [the project in `toolchain/`](#the-project-in-toolchain):
@@ -95,6 +95,9 @@ The two builds share these files:
 | --- | --- | --- |
 | The versions | `gradle/libs.versions.toml` | `toolchain/gradle/libs.versions.toml` links to it |
 | The code of the `testing` artifact | `testing/src/main` | `toolchain/testing/src/main` links to it |
+| The code of the copy-paste check | `toolchain/plugins/copy-paste/src/shared` | The Gradle module `plugins` compiles it |
+| The detekt rules | `rules/src/main` | `toolchain/plugins/detekt-rules/src/main` links to it |
+| The shared detekt configs | `plugins/src/main/resources/dev/marzahn/conventions/gradle/` | `toolchain/plugins/detekt/resources/` links to them |
 
 A change to one of them can break both builds, so check both. Run the project
 in `toolchain/` from its folder:
@@ -123,13 +126,12 @@ license.
 | --- | --- |
 | A plugin | `plugins/<name>/`, and its line under `plugins` in `project.yaml` |
 | The modules every plugin is tried on: a JVM library, an Android app and a multiplatform library | `samples/jvm-library/`, `samples/android-app/`, `samples/kmp-library/` |
-| A module only one plugin needs | `samples/<plugin name>-sample/`, since two modules can't have the same folder name |
+| A module only one plugin needs | `samples/<plugin name>-<what it shows>/`, since two modules can't have the same folder name |
 | The docs of a plugin | `docs/toolchain/<plugin name>.md`, from the repo's root |
 
 `project.yaml` finds the modules in `plugins/` and `samples/` by itself. A
 plugin runs only on the modules that enable it, under `plugins` in their
-`module.yaml`. `plugins/wildcard-imports` is a small example: its check fails
-on a Kotlin file that imports a whole package.
+`module.yaml`.
 
 Each module with tests needs `testing`
 [in its test dependencies](docs/toolchain/test-tiers.md#adding-it), or as a
@@ -149,21 +151,29 @@ cd toolchain
 
 | Part | How it is tested |
 | --- | --- |
-| Catalog | `./gradlew :catalog:check` publishes the catalog [inside the checkout](#artifacts-the-tests-use), imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. |
+| Catalog | `./gradlew :catalog:check` publishes the catalog [inside the checkout](#artifacts-the-tests-use), imports it into the empty project in `catalog/consumer`, resolves every library and plugin alias there and checks that its wrapper task takes the Gradle version in `gradle-version.txt`. It also signs the catalog with a throwaway key, builds the project in `catalog/toolchain-consumer` with it on the [Kotlin Toolchain fork](docs/catalog.md#on-the-kotlin-toolchain-fork), and checks that the build refuses a changed catalog. Run that part alone with `./gradlew :catalog:testToolchainConsumer`. |
 | Plugins | Gradle TestKit tests in `plugins/src/test` build a small project with each plugin applied, from the catalog, plugins, rules and `testing` artifact published [inside the checkout](#artifacts-the-tests-use). Others there build no project: for example, `ChangedFilesTest` reads a small git repository. Run them all with `./gradlew :plugins:test`; the Android samples compile against the [Android SDK](#building-and-checking). |
 | The `testing` artifact | Unit tests in `testing/src/test` run sample JUnit 5 and JUnit 4 classes with and without a selection file, and with and without a limit. `TestImpactTest` compiles Kotlin samples and `ChangeReachTest` checks which tests a changed file selects. The `...WithoutGradleTest` classes start JUnit's console launcher in a process of its own. Run them with `./gradlew :testing:test`. |
 | Detekt rules | Unit tests in `rules/src/test`: each case a rule flags and each case it must stay silent on. They read the small `api-versions.xml` in `rules/src/test/resources` and need no Android SDK. Run one rule's tests with `./gradlew :rules:test --tests '*NewApi*'`. |
 | Workflows and actions | The `Workflow tests` workflow, labelled self-test runs and, for the prerelease, promotion, Android APK and Docker image workflows, real canaries and releases in a sandbox repository ([testing a change](docs/workflows.md#testing-a-change)). |
-| Dependency updates and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the [drift tests](docs/keeping-up.md#tests), the consumer preset tests (`keeping-up/preset.test.mjs`) and checks for this repo's Renovate rules, Dependabot coverage and action pins (`keeping-up/repo-renovate.test.mjs`). |
+| Dependency updates and drift check | `./gradlew :keeping-up:nodeTest`, part of `check`, runs the [drift tests](docs/keeping-up.md#tests), the consumer preset tests (`keeping-up/preset.test.mjs` and, for an app on the Kotlin Toolchain, `keeping-up/toolchain-preset.test.mjs`) and checks for this repo's Renovate rules, Dependabot coverage and action pins (`keeping-up/repo-renovate.test.mjs`). |
 
 Before a release, run it against every consumer's checkout without
 committing there: each still builds and passes its own check.
 
 ### Artifacts the tests use
 
-The catalog and plugin tests publish what they need to
+The catalog and plugin tests that run Gradle builds publish what they need to
 `build/checkout-repository` in the checkout and read it only from there, so two
 checkouts can run them at the same time. They never read Maven local.
+
+The project on the Kotlin Toolchain fork keeps its downloads, a JDK among them,
+in `catalog/build/toolchain-consumer/shared-cache`. Only the fork itself is
+stored outside the checkout, in its usual cache. The pin in the project's
+`project.yaml` is a published release; the test builds a copy that takes the
+checkout's catalog from a server on your machine. For third-party libraries, the
+fork can copy a file from Maven local instead of downloading it when the file's
+checksum matches the one in the library's repository.
 
 After you rename or remove a plugin or a module, run `./gradlew clean`.
 Publishing never deletes old files. A module's old artifact stays, so a test that

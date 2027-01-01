@@ -1,0 +1,19 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64 ]
+
+test-dependencies@jvm:
+  - //testing
+
+test-dependencies@android:
+  - //testing
+
+settings:
+  jvm:
+    release: 17
+  android:
+    namespace: dev.marzahn.conventions.samples.copypaste
+    minSdk: 31
+
+plugins:
+  copy-paste: enabled

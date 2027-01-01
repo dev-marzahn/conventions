@@ -34,12 +34,14 @@ internal data class CompilerError(val name: String, val message: String, val off
 context(_: KaSession)
 internal fun KtFile.compilerErrors(): List<CompilerError> =
     diagnostics().withCheckers(KaDiagnosticCheckerKind.COMMON)
-        .filter { it.severity == KaSeverity.ERROR && it.factoryName !in errorsUntilDetektSeparatesSourceSets }
+        .filter { it.severity == KaSeverity.ERROR && it.factoryName !in errorsInCodeDetektResolves }
         .map { CompilerError(it.factoryName, it.defaultMessage, it.textRanges.first().startOffset) }
         .toList()
 
 private val errorsUntilDetektSeparatesSourceSets =
     setOf("EXPECT_AND_ACTUAL_IN_THE_SAME_MODULE", "ACTUAL_WITHOUT_EXPECT")
+
+private val errorsInCodeDetektResolves = errorsUntilDetektSeparatesSourceSets + "PRE_RELEASE_CLASS"
 
 private fun CompilerError.findingIn(file: KtFile): Finding =
     Finding(Entity.from(file.findElementAt(offset) ?: file), "detekt can't resolve this code: $name: $message")

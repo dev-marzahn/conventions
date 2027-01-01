@@ -8,4 +8,5 @@ settings:
     release: 17
 
 plugins:
-  wildcard-imports: enabled
+  copy-paste: enabled
+  detekt: enabled
