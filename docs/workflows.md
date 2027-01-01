@@ -4192,6 +4192,8 @@ under 5 minutes, its time limit. To run a test the same way on your machine:
 ```
 
 `.github/workflow-tests/test.sh` checks the picking and the copies on a small repo.
+`.github/links/test_links.py` checks that every link in the repo leads to a file in it. It reads the whole repo, so it
+runs on every pull request.
 `.github/smoke/test.sh` judges recorded device logs.
 `.github/kotlin-smoke/test.sh` checks that an app that isn't shrunk fails the build, and that a walk ended at its limit
 names its last test lines. It has stand-ins for the `kotlin` script, `adb` and `timeout`.
