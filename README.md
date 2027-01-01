@@ -30,6 +30,7 @@ A consumer names one release tag, `X.Y.Z`, everywhere it uses this repo:
 | Where | Pin | The whole setup |
 | --- | --- | --- |
 | `settings.gradle.kts`, `versionCatalogs` | `from("com.github.dev-marzahn.conventions:catalog:X.Y.Z")` | [Importing the catalog](docs/catalog.md#importing-it) |
+| `project.yaml`, `catalogs`, in an app on the Kotlin Toolchain fork | `from: com.github.dev-marzahn.conventions:catalog:X.Y.Z` | [On the Kotlin Toolchain fork](docs/catalog.md#on-the-kotlin-toolchain-fork) |
 | `settings.gradle.kts`, `pluginManagement`, for every `conventions.*` id | `useModule("com.github.dev-marzahn.conventions:plugins:X.Y.Z")` | [Applying the plugins](docs/plugins.md#applying-them) |
 | A job in `.github/workflows/` | `uses: dev-marzahn/conventions/.github/workflows/<file>@X.Y.Z` | [Reusable workflows](docs/workflows.md) |
 | The test step of a Vitest repo's pull request job in `.github/workflows/` | `uses: dev-marzahn/conventions/.github/flaky-tests@X.Y.Z` | [Flaky tests in a Vitest repo](docs/workflows.md#in-a-vitest-repo) |
@@ -39,8 +40,9 @@ A build that applies `conventions.detekt` pins no rules artifact ([detekt](docs/
 pins the rules as in [turning the rules on](docs/rules.md#turning-the-rules-on).
 The Maven artifacts (`catalog`, `plugins`, `rules`, `testing`) resolve from this repo's GitHub Pages Maven repository
 (`https://dev-marzahn.github.io/conventions/maven`), PGP-signed and verified against the release key
-([verifying signatures](docs/catalog.md#verifying-signatures)); JitPack is an explicit opt-in for a Pages outage
-([JitPack fallback](docs/catalog.md#jitpack-fallback)).
+([with Gradle](docs/catalog.md#verifying-signatures),
+[on the Kotlin Toolchain fork](docs/catalog.md#checking-the-signature)). With Gradle only, JitPack is an explicit opt-in
+for a Pages outage ([JitPack fallback](docs/catalog.md#jitpack-fallback)).
 The [Renovate preset](docs/keeping-up.md#the-renovate-preset) needs the Renovate GitHub app and takes no pin.
 
 To try a change before it is tagged, see [CONTRIBUTING.md](CONTRIBUTING.md#building-and-checking), which also covers

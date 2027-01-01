@@ -750,9 +750,9 @@ It turns off the three checks that look for newer versions: `AndroidGradlePlugin
 Plugin or a library publishes a newer version. Renovate keeps the versions current instead. In this repo it updates
 the [catalog](catalog.md) ([Dependency updates](../CONTRIBUTING.md#dependency-updates)), and the
 [Renovate preset](keeping-up.md#the-renovate-preset) opens the pull request that brings each release into the app.
-The preset updates only the conventions pins; Renovate's own `gradle` manager updates the app's other libraries, so a
-Renovate config that restricts `enabledManagers` must keep `gradle`. A `lint.xml` needs no entry for these three
-checks.
+In an app on Gradle, Renovate's own `gradle` manager updates the other libraries, so a Renovate config that restricts
+`enabledManagers` must keep `gradle` and [the managers for the other pins](keeping-up.md#apps-that-restrict-the-managers).
+A `lint.xml` needs no entry for these three checks.
 
 In an app, `assembleRelease` and `bundleRelease` run full Lint before packaging. For each release variant,
 including flavors, `package<Variant>`, `package<Variant>Bundle` and `bundle<Variant>` depend on `lint<Variant>`.

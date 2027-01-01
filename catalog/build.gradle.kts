@@ -1,3 +1,6 @@
+import dev.marzahn.conventions.buildlogic.passAndroidSdk
+import dev.marzahn.conventions.buildlogic.skipUntilInputsChange
+
 plugins {
     base
     `version-catalog`
@@ -31,6 +34,11 @@ val resolvePublishedCatalog = tasks.register<Exec>("resolvePublishedCatalog") {
         "resolves every alias and checks the Gradle version its wrapper reads."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     dependsOn("publishAllPublicationsToCheckoutRepository")
+    inputs.files(
+        fileTree("consumer") { exclude("build", ".gradle", ".kotlin") },
+        fileTree(checkoutRepository) { include("**/catalog/${project.version}/**") },
+        rootProject.file("gradle/wrapper/gradle-wrapper.properties"),
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("gradleVersion", gradleVersion)
     workingDir = file("consumer")
     commandLine(
@@ -41,8 +49,31 @@ val resolvePublishedCatalog = tasks.register<Exec>("resolvePublishedCatalog") {
         "resolveCatalog",
         "checkWrapperVersion",
     )
+    skipUntilInputsChange()
+}
+
+val testToolchainConsumer = tasks.register<Exec>("testToolchainConsumer") {
+    description = "Builds a project on the Kotlin Toolchain fork with the catalog of this checkout, and checks that " +
+        "the build refuses a changed one."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    val generatedCatalog = tasks.generateCatalogAsToml.get()
+    val libraryAliases = versionCatalogs.named("conventions").libraryAliases.joinToString(",")
+    val testFile = "toolchain-consumer.test.mjs"
+    inputs.files(
+        generatedCatalog,
+        testFile,
+        fileTree("toolchain-consumer") { exclude("build") },
+        rootProject.file("keys/conventions-release.asc"),
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("libraryAliases", libraryAliases)
+    environment("CATALOG_FILE", generatedCatalog.outputFile.get().asFile.path)
+    environment("CATALOG_LIBRARIES", libraryAliases)
+    environment("WORK_DIRECTORY", layout.buildDirectory.dir("toolchain-consumer").get().asFile.path)
+    passAndroidSdk()
+    commandLine("node", "--test", testFile)
+    skipUntilInputsChange()
 }
 
 tasks.check {
-    dependsOn(resolvePublishedCatalog)
+    dependsOn(resolvePublishedCatalog, testToolchainConsumer)
 }

@@ -1,4 +1,4 @@
-import java.util.Properties
+import dev.marzahn.conventions.buildlogic.passAndroidSdk
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -73,12 +73,6 @@ kotlin.sourceSets.main {
     kotlin.srcDir(writePublishedCoordinates)
 }
 
-val androidSdk: Provider<String> = providers.environmentVariable("ANDROID_HOME").orElse(
-    providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.map { text ->
-        Properties().apply { load(text.reader()) }.getProperty("sdk.dir")
-    },
-)
-
 val checkoutRepository = file(publishing.repositories.named<MavenArtifactRepository>("checkout").get().url)
 
 val testClassesPerSampleBuildDaemon = 5L
@@ -96,9 +90,5 @@ tasks.test {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     val repositoryPath = checkoutRepository.path
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dconventions.checkoutRepository=$repositoryPath") })
-    val sdk = androidSdk
-    doFirst {
-        val sdkDir = sdk.orNull ?: error("Set ANDROID_HOME, or sdk.dir in local.properties, to build the Android samples.")
-        environment("ANDROID_HOME", sdkDir)
-    }
+    passAndroidSdk()
 }

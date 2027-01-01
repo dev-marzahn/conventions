@@ -1,3 +1,4 @@
+import dev.marzahn.conventions.buildlogic.androidSdk
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -37,6 +38,15 @@ tasks.test {
     val sharedConfig = rootProject.file("plugins/src/main/resources/dev/marzahn/conventions/gradle/detekt.yml")
     inputs.file(sharedConfig)
     systemProperty("conventions.sharedConfig", sharedConfig.path)
+    val androidPlatform = androidSdk().map { "$it/platforms/android-36" }
+    inputs.files(androidPlatform.map { listOf("$it/android.jar", "$it/data/api-versions.xml") }.orElse(emptyList()))
+        .withPropertyName("androidPlatform")
+        .withPathSensitivity(PathSensitivity.NAME_ONLY)
+    doFirst {
+        val platformDir = androidPlatform.orNull
+            ?: error("Set ANDROID_HOME, or sdk.dir in local.properties, to test NewApi.")
+        systemProperty("conventions.androidPlatform", platformDir)
+    }
 }
 
 publishing {
