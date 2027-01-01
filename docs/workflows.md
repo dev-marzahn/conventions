@@ -3992,7 +3992,8 @@ Add the `kotlin-smoke-self-test` label to a pull request to run `kotlin-smoke.ym
 pass. `crashing` walks it as a nightly, whose flag makes it crash at start. Each `broken` job has another walk: one
 freezes the app, one hangs until the walk's time limit, and one has only a skipped test. The run always ends red: it is
 right when its last job, `Only the planted breaks failed, each for its own cause`, passes. That job looks for each cause
-in the reports. The sample builds the feature flag plugin in `toolchain/plugins/feature-flags` through a link.
+in the reports. The sample links to the feature flag plugin and to `testing` in `toolchain/`, which the plugin's tests
+need.
 
 Add the `desktop-installers-self-test` label to a pull request to run `desktop-installers.yml` on the app in
 `.github/desktop-installers/sample`, then remove it. The caller `sample` builds and checks all five installers and has to

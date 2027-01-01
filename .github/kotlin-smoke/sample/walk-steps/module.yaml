@@ -3,8 +3,8 @@ product:
   platforms: [ android ]
 
 dependencies:
-  - $libs.androidx.test.runner: exported
-  - $libs.androidx.test.uiautomator: exported
+  - $conventions.androidx.test.runner: exported
+  - $conventions.androidx.test.uiautomator: exported
 
 settings:
   android:
