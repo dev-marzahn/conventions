@@ -19,7 +19,7 @@ NO_FAILED_TEST = "The reports name no failed or skipped test. Reports read: 1."
 NO_REPORT_PROVES_TESTS = "No test report of this run was found, so nothing shows that the tests ran."
 REPORT_WITHOUT_TESTS = "A test report holds no test, so nothing shows that the tests ran."
 NO_TEST_RAN = "No test ran: the test reports hold none, or only skipped ones."
-UNREADABLE_REPORT ="A test report could not be read, so nothing shows that its tests ran."
+UNREADABLE_REPORT = "A test report could not be read, so nothing shows that its tests ran."
 FAILED_TEST_IN_PASSED_RUN = "The test command passed, but its reports hold a failed test."
 STOPPED_COMMANDS = r"::stop-commands::(?P<token>[\w-]{36})\n(?P<printed>.*)::(?P=token)::\n"
 

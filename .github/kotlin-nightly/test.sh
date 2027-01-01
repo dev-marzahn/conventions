@@ -20,7 +20,7 @@ event=$(jq -n --arg clone_url "file://$work/remote" '{repository: {default_branc
 nightly() {
   FAILING=${failing:-} WITHOUT_TESTS=${without_tests:-} history=${history:-} run_workflow kotlin-nightly.yml "$event" "$@"
 }
-every_command='do fast-check on no channel, CI=false
+every_command='do fast-check on no channel, CI=true
 do heavy-tests on nightly, CI=true
 check lint on nightly, CI=true'
 
@@ -28,10 +28,16 @@ nightly passes 'a nightly where everything passes'
 calls_are "$every_command"
 log_has 'output tested=true'
 
-for command in 'do fast-check' 'do heavy-tests' 'check lint'; do
+for command in 'do heavy-tests' 'check lint'; do
   failing=$command nightly fails "a nightly where only ./kotlin $command fails"
   calls_are "$every_command"
 done
+
+failing='do fast-check' nightly fails 'a nightly with a failed fast test that the change cannot reach'
+calls_are "$every_command"
+log_has '::error::A fast test failed'
+log_has 'The test command failed'
+log_has 'CartTest#adds'
 
 without_tests='do heavy-tests' nightly fails 'a nightly in which no heavy test ran'
 log_has '::error::No test ran'

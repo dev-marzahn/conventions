@@ -92,14 +92,22 @@ requests and does all that this section asks for.
 [`kotlin-nightly.yml`](../workflows.md#a-nightly-with-the-kotlin-toolchain) runs `fast-check` and `heavy-tests` before a
 nightly is published. The rest is for a job of your own.
 
-To make every failed test count, set `CI=false`, as the nightly does: `CI=false ./kotlin do fast-check`. It then needs
-neither the history nor the steps below. `heavy-tests` fails on every failed test wherever it runs, but passes in a
-project that has no heavy test.
+`heavy-tests` fails on every failed test wherever it runs, but passes in a project that has no heavy test.
 
 Where `CI` is `true`, `fast-check` passes when only tests failed. It writes the failed tests to
-`build/flaky-tests/verdict.json`, each with whether the change can reach it, in the format that
-[`judge.sh`](../../.github/flaky-tests/judge.sh) reads. That script then passes or fails the job, by the rules for
-[flaky tests](../workflows.md#flaky-tests). **Without a step that runs it, a failed test passes unnoticed.**
+`build/flaky-tests/verdict.json`, each with whether the change can reach it. **Without a step that reads this file, a
+failed test passes unnoticed.** Choose which failed tests count:
+
+- **All but the flaky ones**, as on pull requests: run [`judge.sh`](../../.github/flaky-tests/judge.sh) on the file. It
+  passes or fails the job by the rules for [flaky tests](../workflows.md#flaky-tests).
+- **Every one**, as in the nightly: fail the job unless the list is empty.
+
+  ```sh
+  ./kotlin do fast-check && jq -e '.failures == []' build/flaky-tests/verdict.json
+  ```
+
+Leave `CI` as GitHub sets it. `CI=false` makes every failed test count too, but it also turns on
+[the time limit on fast tests](../quality.md#the-time-limit-on-fast-tests), which a slower runner can exceed.
 
 Anything else still fails `fast-check`: a compile error, a failed check of a plugin, or a test process that stopped early.
 

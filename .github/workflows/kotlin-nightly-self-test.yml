@@ -129,6 +129,7 @@ jobs:
 
           job_ended_in failure 'failed-fast-test / Run the fast check'
           says 'PlantedFailureTest#plantedFailure()'
+          says '##[error]A fast test failed, and in a nightly every failed test counts.'
           job_ended_in failure 'failed-fast-test / Run the heavy tests'
           says '##[error]No test ran: the test reports hold none, or only skipped ones.'
 
