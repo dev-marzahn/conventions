@@ -4342,10 +4342,13 @@ not run this test:
 able to push there with the protocol `gh` uses. Set git's `user.name` and `user.email` in your global config: the
 script commits in a fresh clone, which does not see an identity set only in this checkout.
 
-The script waits for unfinished sandbox runs, deletes every release in the sandbox and its `canary` tag, then pushes
-to the sandbox's `main`. Each push starts a canary through the workflows at `<commit>`. Its build job runs the
-app in `.github/prerelease/flags-fixture` with the conventions built from `<commit>` and the channel `canary`, and
-fails unless the app's canary-only flag is on. Its smoke job walks the app in `.github/smoke/fixture`.
+The script waits for unfinished sandbox runs and resets the sandbox. It deletes every release, drafts and versions such
+as `v1.0.0` included, and the tags `canary` and `nightly`. It keeps every other tag: the promotion and APK tests find
+the next free version from the version tags.
+
+The script then pushes to the sandbox's `main`. Each push starts a canary through the workflows at `<commit>`. Its build
+job runs the app in `.github/prerelease/flags-fixture` with the conventions built from `<commit>` and the channel
+`canary`, and fails unless the app's canary-only flag is on. Its smoke job walks the app in `.github/smoke/fixture`.
 Run one test at a time: they share the sandbox's `canary` channel. A test builds four canaries, in about 20 minutes.
 
 A pass exits 0 and prints a link to each run, then `Passed: the crash was stopped, its fix and the newest of the burst
