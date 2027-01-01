@@ -1,0 +1,5 @@
+product: jvm/lib
+
+plugins:
+  detekt: enabled
+  test-tiers: enabled

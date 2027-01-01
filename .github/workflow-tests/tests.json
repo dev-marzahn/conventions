@@ -100,7 +100,12 @@
       },
       {
         "script": ".github/kotlin-setup/test.sh",
-        "reads": [".github/command-setup/tests", ".github/workflows/kotlin-check.yml"]
+        "reads": [
+          ".github/command-setup/tests",
+          ".github/flaky-tests",
+          ".github/prerelease",
+          ".github/workflows/kotlin-check.yml"
+        ]
       }
     ],
     "Start of a desktop app": [

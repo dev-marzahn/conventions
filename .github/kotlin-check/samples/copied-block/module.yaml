@@ -1,0 +1,5 @@
+product: jvm/lib
+
+plugins:
+  copy-paste: enabled
+  test-tiers: enabled

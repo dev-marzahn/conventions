@@ -89,6 +89,9 @@ Without the variable, [the heavy test is left out](../quality.md#tests-started-w
 
 ## On CI
 
+The shared workflow [`kotlin-check.yml`](../workflows.md#a-check-with-the-kotlin-toolchain) runs `fast-check` on pull
+requests and does all that this section asks for. The rest is for a job of your own.
+
 Where `CI` is `true`, `fast-check` passes when only tests failed. It writes the failed tests to
 `build/flaky-tests/verdict.json`, each with whether the change can reach it, in the format that
 [`judge.sh`](../../.github/flaky-tests/judge.sh) reads. That script then passes or fails the job, by the rules for
