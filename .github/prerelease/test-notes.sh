@@ -87,6 +87,20 @@ grep -Fxq 'Nothing new.' "$work/nightly-notes.md"
 grep -Fq 'First change' "$work/nightly-notes.md"
 refuse_text 'Unreleased' "$work/nightly-notes.md"
 
+expect_group() {
+  local title=$1 expected=$2 parent commit group
+  parent=$(git -C "$repo" rev-parse HEAD)
+  commit=$(git -C "$repo" commit-tree -p "$parent" -m "$title" 'HEAD^{tree}')
+  group=$(cd "$repo" && RUNNER_TEMP="$tampered_cache" "$scripts/git-cliff.sh" --strip all "$parent..$commit" | sed -n 's/^### //p')
+  [[ $group == "$expected" ]] || { echo "'$title' is listed under '$group', not '$expected'" >&2; exit 1; }
+}
+expect_group 'build(gradle): a change' 'Build'
+expect_group 'build(workflows)!: a change' 'Build'
+expect_group 'docs(workflows): a change' 'Documentation'
+expect_group 'docs(catalog): a change' 'Documentation'
+expect_group 'feat(gradle): a change' 'Gradle plugins'
+expect_group 'fix(build): a change' 'Build'
+
 if (cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=tag.sort GIT_CONFIG_VALUE_0=badfield \
   RUNNER_TEMP="$tampered_cache" "$scripts/notes.sh" canary "$head" "" \
   https://example.com/o/r https://example.com/o/r/actions/runs/3) >"$work/failed-notes.md" 2>/dev/null; then
