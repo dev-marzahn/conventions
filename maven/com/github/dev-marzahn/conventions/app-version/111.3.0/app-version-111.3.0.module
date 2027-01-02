@@ -1,0 +1,67 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "app-version",
+    "version": "111.3.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "kotlinToolchain": {
+      "version": "100.4.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "app-version-111.3.0.jar",
+          "url": "app-version-111.3.0.jar",
+          "size": 14412,
+          "sha512": "fd68790f9486a81cd60f997554f76f8829f58de82bdb69cdabf86ecedb53e233870c4850f019edea2cdc72853c154195378c46ac2398f293a331c55421af79d8",
+          "sha256": "094e016c4c40a0b020b5e4b0ceacdebad1f5d9bbed5f00705b1b428ed9388beb",
+          "sha1": "67f2be8bdcd728ab0354ec97035cc2b3fcfd7e4d",
+          "md5": "fbb01520361f0ff8701051cbd4359670"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "app-version-111.3.0.jar",
+          "url": "app-version-111.3.0.jar",
+          "size": 14412,
+          "sha512": "fd68790f9486a81cd60f997554f76f8829f58de82bdb69cdabf86ecedb53e233870c4850f019edea2cdc72853c154195378c46ac2398f293a331c55421af79d8",
+          "sha256": "094e016c4c40a0b020b5e4b0ceacdebad1f5d9bbed5f00705b1b428ed9388beb",
+          "sha1": "67f2be8bdcd728ab0354ec97035cc2b3fcfd7e4d",
+          "md5": "fbb01520361f0ff8701051cbd4359670"
+        }
+      ]
+    }
+  ]
+}

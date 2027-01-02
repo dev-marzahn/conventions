@@ -1,0 +1,74 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.github.dev-marzahn.conventions",
+    "module": "feature-flags",
+    "version": "111.3.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "kotlinToolchain": {
+      "version": "100.4.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "feature-flags-111.3.0.jar",
+          "url": "feature-flags-111.3.0.jar",
+          "size": 16228,
+          "sha512": "72a1ddb6813f47604e888959b614888fd2e32948757e48472588001ecc7b89db48f1c41a3e6f030f52d3839febfd8a1d08ba4c10ad095594609d8939093d65df",
+          "sha256": "b55f7d061732c60c534a138700004719e75995c4c985db8f114f8c1b66006199",
+          "sha1": "ad911512205a174d4d3f071556a5ecfd3d9f7b6c",
+          "md5": "639d6c648bff53a9aa8afe1c21950d0f"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "org.tomlj",
+          "module": "tomlj",
+          "version": {
+            "requires": "2.2.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "feature-flags-111.3.0.jar",
+          "url": "feature-flags-111.3.0.jar",
+          "size": 16228,
+          "sha512": "72a1ddb6813f47604e888959b614888fd2e32948757e48472588001ecc7b89db48f1c41a3e6f030f52d3839febfd8a1d08ba4c10ad095594609d8939093d65df",
+          "sha256": "b55f7d061732c60c534a138700004719e75995c4c985db8f114f8c1b66006199",
+          "sha1": "ad911512205a174d4d3f071556a5ecfd3d9f7b6c",
+          "md5": "639d6c648bff53a9aa8afe1c21950d0f"
+        }
+      ]
+    }
+  ]
+}
