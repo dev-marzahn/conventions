@@ -251,14 +251,15 @@ one. Of a plugin, the old marker files stay.
 
 ## Commits
 
-Conventional commits, scoped by area, so the release notes group by it:
+Conventional commits, and every title names its area in the scope. The release
+notes group by area, except that `build` and `docs` commits have a group each:
 
 - `feat(gradle): ...`, `fix(gradle): ...` for the plugins
 - `feat(catalog): ...` for the catalog and the Gradle version
 - `feat(detekt): ...` for the rules
 - `feat(workflows): ...` for the workflows
-- `build: ...` for this repo's own build
-- `docs: ...` for the docs
+- `build(<area>): ...` for this repo's own build, for example `build(gradle): ...`
+- `docs(<area>): ...` for the docs, for example `docs(workflows): ...`
 
 For a squash merge, mark a breaking change with `!` in the PR title
 (`feat(gradle)!: ...`). In the PR body, tell consumers what to change under

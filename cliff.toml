@@ -31,13 +31,13 @@ commit_preprocessors = [
 ]
 commit_parsers = [
   { message = "^(chore|ci|test|style)", skip = true },
+  { message = '^build[(!:]', group = "<!-- 4 -->Build" },
+  { message = '^docs[(!:]', group = "<!-- 5 -->Documentation" },
   { field = "scope", pattern = "^gradle$", group = "<!-- 0 -->Gradle plugins" },
   { field = "scope", pattern = "^catalog$", group = "<!-- 1 -->Version catalog" },
   { field = "scope", pattern = "^detekt$", group = "<!-- 2 -->Detekt rules" },
   { field = "scope", pattern = "^workflows$", group = "<!-- 3 -->Workflows" },
   { field = "scope", pattern = "^build$", group = "<!-- 4 -->Build" },
   { field = "scope", pattern = "^docs$", group = "<!-- 5 -->Documentation" },
-  { message = '^build[(!:]', group = "<!-- 4 -->Build" },
-  { message = '^docs[(!:]', group = "<!-- 5 -->Documentation" },
   { message = ".*", group = "<!-- 6 -->Other" },
 ]
