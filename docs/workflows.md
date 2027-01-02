@@ -887,9 +887,10 @@ you can remove it. Take it out of the `needs` of your other jobs too.
 
 #### Device tests with the Kotlin Toolchain
 
-Device tests are in a module of their own with the product `android/test`, which drives the app from outside or calls a
-library. Tests in the app's own module run without a device: the fork can't run a test inside the app's process on one
-([its limits](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.1.0/docs/src/user-guide/product-types/android-test.md#limitations)).
+Device tests are in a module of their own with the product `android/test`. It drives the app from outside, calls a
+library or, from version `100.4.0` of the fork,
+[runs its tests inside the app](https://github.com/dev-marzahn/kotlin-toolchain/blob/v100.4.0/docs/src/user-guide/product-types/android-test.md#testing-inside-the-application).
+Tests in the app's own module run without a device.
 
 This `device-tests/module.yaml` tests an app in the folder `android-app`, in a project that
 [imports the catalog](catalog.md#on-the-kotlin-toolchain-fork). The tests are in `device-tests/src`:
